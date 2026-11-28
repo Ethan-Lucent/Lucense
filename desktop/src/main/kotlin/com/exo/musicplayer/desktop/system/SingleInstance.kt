@@ -60,7 +60,13 @@ object SingleInstance {
     internal fun listen(file: File, onArrive: (List<String>) -> Unit): ServerSocket? {
         val server = runCatching { ServerSocket(0, 8, InetAddress.getLoopbackAddress()) }.getOrNull() ?: return null
         val token = UUID.randomUUID().toString()
-        runCatching { file.writeText("${server.localPort}\n$token\n") }
+        runCatching {
+            file.writeText("${server.localPort}\n$token\n")
+            file.setReadable(false, false)
+            file.setWritable(false, false)
+            file.setReadable(true, true)
+            file.setWritable(true, true)
+        }
         thread(isDaemon = true, name = "lucense-single-instance") {
             while (true) {
                 val socket = runCatching { server.accept() }.getOrNull() ?: break

@@ -24,7 +24,7 @@ fun Wallpaper(image: ImageBitmap?, dim: Float, modifier: Modifier = Modifier) {
             contentDescription = null,
             modifier = Modifier.matchParentSize(),
             contentScale = ContentScale.Crop,
-            filterQuality = FilterQuality.High
+            filterQuality = FilterQuality.Medium
         )
         Box(Modifier.matchParentSize().background(Palette.Base.copy(alpha = dim)))
     }

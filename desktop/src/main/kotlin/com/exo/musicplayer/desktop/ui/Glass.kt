@@ -1,12 +1,13 @@
 package com.exo.musicplayer.desktop.ui
 
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -18,46 +19,80 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
-import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Canvas as GraphicsCanvas
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.ImageShader
+import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.asSkiaBitmap
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.GlobalPositionAwareModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.invalidateDraw
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeStyle
-import dev.chrisbanes.haze.HazeTint
-import dev.chrisbanes.haze.hazeEffect
 import kotlinx.coroutines.delay
+import org.jetbrains.skia.Bitmap
+import org.jetbrains.skia.FilterMipmap
+import org.jetbrains.skia.FilterMode
+import org.jetbrains.skia.FilterTileMode
+import org.jetbrains.skia.Image
+import org.jetbrains.skia.ImageFilter
+import org.jetbrains.skia.MipmapMode
+import org.jetbrains.skia.Paint
+import org.jetbrains.skia.Rect
+import org.jetbrains.skia.Surface
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.random.Random
 
 /**
  * Liquid glass: the window as panes of frosted glass floating over a soft
  * field of the theme's colours, after the look Apple calls Liquid Glass.
  *
- * Each pane blurs what is behind it - the colour field, or the wallpaper -
+ * Each pane frosts what is behind it - the colour field, or the wallpaper -
  * and tints it with the theme, so the colours glow through without getting
  * in the way of the text. Its edge catches the light at the top left, a sheen
  * runs along its top, and a soft shadow lifts it off the background. Inside a
  * pane, panels, buttons and fields are thinner glass: see-through, with the
  * same lit edge, and rounder than the solid look.
  *
- * The blur is Haze's (github.com/chrisbanes/haze), which does on Skia what
- * the platform does for Apple's.
+ * Instead of running a full-resolution per-pane offscreen RenderEffect blur on
+ * every repaint (which covered the window three to four times over and stalled
+ * Windows machines on every scroll, hover or animation tick), the window shares
+ * one [GlassBackdrop]:
+ * - Over the drifting [ColourField], the four radial lights are already soft at
+ *   full-window radius, so panes composite directly over them with tint, frost
+ *   grain, top sheen and lit edge — zero blur passes and zero offscreen layers.
+ * - Over a static [Wallpaper], the cropped, dimmed picture is blurred once at a
+ *   reduced resolution into a cached [ImageBitmap] (rebuilt only when the
+ *   wallpaper, dim, base colour, blur radius or window size changes). Each pane
+ *   blits only its own aligned slice of that cached bitmap.
  */
 object Glass {
     /** Whether the window is drawn as glass; set from the setting. */
@@ -111,8 +146,49 @@ object Glass {
     val GAP = 10.dp
 }
 
-/** What the panes blur: the colour field or wallpaper behind everything. Null when not glass. */
-val LocalGlass = staticCompositionLocalOf<HazeState?> { null }
+/**
+ * Shared backdrop state for the liquid-glass panes inside one window.
+ *
+ * Holds the window's bounds and caches one downscaled blurred copy of the
+ * wallpaper (when one is set), so every pane blits its own slice without
+ * running a per-pane blur or offscreen layer on each repaint.
+ */
+class GlassBackdrop {
+    internal var wallpaper by mutableStateOf<ImageBitmap?>(null)
+        private set
+    internal var wallpaperDim by mutableFloatStateOf(0f)
+        private set
+    internal var rootPosition by mutableStateOf(Offset.Zero)
+        private set
+    internal var rootSize by mutableStateOf(IntSize.Zero)
+        private set
+
+    private val blurredWallpaper = BlurredWallpaperCache()
+
+    internal fun update(wallpaper: ImageBitmap?, dim: Float) {
+        if (this.wallpaper !== wallpaper) this.wallpaper = wallpaper
+        if (this.wallpaperDim != dim) this.wallpaperDim = dim
+    }
+
+    internal fun updateBounds(position: Offset, size: IntSize) {
+        if (rootPosition != position) rootPosition = position
+        if (rootSize != size) rootSize = size
+    }
+
+    internal fun blurredWallpaper(
+        base: Color,
+        blurRadiusPx: Float,
+        width: Int,
+        height: Int,
+        tint: Color
+    ): ImageBitmap? {
+        val wp = wallpaper ?: return null
+        return blurredWallpaper.getTinted(wp, wallpaperDim * 0.6f, base, blurRadiusPx, width, height, tint)
+    }
+}
+
+/** What the panes frost: the colour field or wallpaper behind everything. Null when not glass. */
+val LocalGlass = staticCompositionLocalOf<GlassBackdrop?> { null }
 
 /** Light catching the edge: brightest at the top left, fading, a little back at the bottom right. */
 fun glassEdge(strength: Float = 1f): Brush {
@@ -130,12 +206,12 @@ fun glassEdge(strength: Float = 1f): Brush {
 }
 
 /**
- * A pane of glass: what is behind it blurred and tinted with [tint], an edge
+ * A pane of glass: what is behind it frosted and tinted with [tint], an edge
  * that catches the light, a sheen along the top and a soft shadow. Without a
- * [state] to blur, it is the tint alone, nearly solid.
+ * [state] behind it, it is the tint alone, nearly solid.
  */
 fun Modifier.glassPane(
-    state: HazeState?,
+    state: GlassBackdrop?,
     shape: Shape,
     tint: Color,
     tintAlpha: Float = 0.5f,
@@ -143,33 +219,305 @@ fun Modifier.glassPane(
 ): Modifier = this
     .then(if (shadow > 0.dp) Modifier.shadow(shadow, shape, clip = false, ambientColor = Color.Black.copy(alpha = 0.45f), spotColor = Color.Black.copy(alpha = 0.45f)) else Modifier)
     .clip(shape)
-    .then(
-        if (state != null) {
-            Modifier.hazeEffect(
-                state,
-                HazeStyle(
-                    backgroundColor = Palette.Base,
-                    // Read here, so a pane follows the see-through slider as it moves.
-                    tint = HazeTint(tint.copy(alpha = Glass.tint(tintAlpha))),
-                    blurRadius = Glass.blur(),
-                    noiseFactor = 0.03f
-                )
-            )
-        } else {
-            Modifier.background(tint.copy(alpha = 0.92f))
-        }
-    )
-    .drawBehind {
-        // The sheen: a little light along the top of the pane.
-        drawRect(
-            Brush.verticalGradient(
-                0f to Color.White.copy(alpha = 0.07f),
-                0.28f to Color.Transparent,
-                endY = size.height
-            )
-        )
-    }
+    .then(GlassPaneElement(state, tint, tintAlpha))
     .border(1.dp, glassEdge(), shape)
+
+private data class GlassPaneElement(
+    val state: GlassBackdrop?,
+    val tint: Color,
+    val tintAlpha: Float
+) : ModifierNodeElement<GlassPaneNode>() {
+    override fun create(): GlassPaneNode = GlassPaneNode(state, tint, tintAlpha)
+
+    override fun update(node: GlassPaneNode) {
+        val changed = node.state !== state || node.tint != tint || node.tintAlpha != tintAlpha
+        node.state = state
+        node.tint = tint
+        node.tintAlpha = tintAlpha
+        if (changed) node.invalidateDraw()
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "glassPane"
+    }
+}
+
+private class GlassPaneNode(
+    var state: GlassBackdrop?,
+    var tint: Color,
+    var tintAlpha: Float
+) : Modifier.Node(), DrawModifierNode, GlobalPositionAwareModifierNode {
+
+    private var positionInRoot: Offset = Offset.Zero
+
+    override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
+        val pos = coordinates.positionInRoot()
+        if (pos != positionInRoot) {
+            positionInRoot = pos
+            if (state?.wallpaper != null) invalidateDraw()
+        }
+    }
+
+    override fun ContentDrawScope.draw() {
+        val backdrop = state
+        if (backdrop != null) {
+            val paneTint = tint.copy(alpha = Glass.tint(tintAlpha))
+            val rootSize = backdrop.rootSize
+            val hasWallpaper = backdrop.wallpaper != null && rootSize.width > 0 && rootSize.height > 0
+            if (hasWallpaper) {
+                val blurPx = Glass.blur().toPx()
+                val blurred = backdrop.blurredWallpaper(Palette.Base, blurPx, rootSize.width, rootSize.height, paneTint)
+                if (blurred != null) {
+                    val dx = positionInRoot.x - backdrop.rootPosition.x
+                    val dy = positionInRoot.y - backdrop.rootPosition.y
+                    withTransform({ translate(left = -dx, top = -dy) }) {
+                        drawImage(
+                            image = blurred,
+                            dstSize = rootSize,
+                            filterQuality = FilterQuality.Low
+                        )
+                    }
+                } else {
+                    drawRect(paneTint)
+                }
+            } else {
+                // Over the drifting ColourField, the four radial lights are already soft:
+                // composite the pane tint directly without an extra offscreen blur pass.
+                drawRect(paneTint)
+            }
+            drawRect(frostNoise, alpha = 0.03f)
+        } else {
+            drawRect(tint.copy(alpha = 0.92f))
+        }
+        // The sheen: a little light along the top of the pane (only the top 28% has alpha > 0).
+        val sheenHeight = size.height * 0.28f
+        if (sheenHeight > 0f) {
+            drawRect(
+                Brush.verticalGradient(
+                    0f to Color.White.copy(alpha = 0.07f),
+                    1f to Color.Transparent,
+                    endY = sheenHeight
+                ),
+                size = Size(size.width, sheenHeight)
+            )
+        }
+        drawContent()
+    }
+}
+
+/** Subtle frosted-glass grain, built once as a tileable 128x128 bitmap. */
+private val frostNoise: ShaderBrush by lazy {
+    val side = 128
+    val random = Random(42)
+    val bytes = ByteArray(side * side * 4)
+    var i = 0
+    while (i < bytes.size) {
+        val v = random.nextInt(256).toByte()
+        bytes[i] = v
+        bytes[i + 1] = v
+        bytes[i + 2] = v
+        bytes[i + 3] = 0xFF.toByte()
+        i += 4
+    }
+    val bmp = Bitmap()
+    bmp.allocN32Pixels(side, side, true)
+    bmp.installPixels(bytes)
+    bmp.setImmutable()
+    val image = Image.makeFromBitmap(bmp).use { it.toComposeImageBitmap() }
+    ShaderBrush(ImageShader(image, TileMode.Repeated, TileMode.Repeated))
+}
+
+/**
+ * Two-stage cache for the blurred wallpaper behind liquid-glass panes.
+ *
+ * Stage 1 crops and dims the wallpaper once at reduced resolution ([BLUR_LONG_SIDE]),
+ * matching [Wallpaper]'s `ContentScale.Crop`. Stage 2 applies Skia's clamped
+ * Gaussian blur at the scaled sigma. Steady frames hit Stage 2 directly (zero
+ * blur work); dragging the see-through slider hits Stage 1 and only re-blurs
+ * the small surface (~1-2 ms even on CPU).
+ */
+internal class BlurredWallpaperCache {
+    private var cropped: ImageBitmap? = null
+    private var cropWallpaper: ImageBitmap? = null
+    private var cropDim: Float = Float.NaN
+    private var cropBase: Color = Color.Unspecified
+    private var cropW: Int = 0
+    private var cropH: Int = 0
+
+    private var blurred: ImageBitmap? = null
+    private var blurSource: ImageBitmap? = null
+    private var blurSigmaBucket: Int = -1
+
+    // Stage 3: per-pane tinted copies of Stage 2 (at most 3-4 distinct pane tints exist),
+    // turning each pane's background into a single opaque drawImage blit instead of a
+    // full-pane blit plus a full-pane translucent alpha blend.
+    private var tintedSource: ImageBitmap? = null
+    private val tinted = LinkedHashMap<Int, ImageBitmap>(8, 0.75f, true)
+
+    /** How many times a new blur was rasterised; for tests to verify steady frames do none. */
+    internal var blurBuilds: Int = 0
+        private set
+
+    fun getTinted(
+        wallpaper: ImageBitmap,
+        dim: Float,
+        base: Color,
+        blurRadiusPx: Float,
+        rootWidth: Int,
+        rootHeight: Int,
+        tint: Color
+    ): ImageBitmap {
+        val baseBlurred = get(wallpaper, dim, base, blurRadiusPx, rootWidth, rootHeight)
+        if (tintedSource !== baseBlurred) {
+            tinted.clear()
+            tintedSource = baseBlurred
+        }
+        val argb = tint.toArgb()
+        tinted[argb]?.let { return it }
+        val built = buildTinted(baseBlurred, argb)
+        if (tinted.size >= MAX_TINTED_ENTRIES) {
+            val eldest = tinted.keys.firstOrNull()
+            if (eldest != null) tinted.remove(eldest)
+        }
+        tinted[argb] = built
+        return built
+    }
+
+    private fun buildTinted(source: ImageBitmap, tintArgb: Int): ImageBitmap {
+        val sw = source.width
+        val sh = source.height
+        val surface = Surface.makeRasterN32Premul(sw, sh)
+        try {
+            val canvas = surface.canvas
+            Image.makeFromBitmap(source.asSkiaBitmap()).use { src ->
+                canvas.drawImage(src, 0f, 0f)
+            }
+            Paint().use { p ->
+                p.color = tintArgb
+                canvas.drawRect(Rect.makeWH(sw.toFloat(), sh.toFloat()), p)
+            }
+            return surface.makeImageSnapshot().use { it.toComposeImageBitmap() }
+        } finally {
+            surface.close()
+        }
+    }
+
+    fun get(
+        wallpaper: ImageBitmap,
+        dim: Float,
+        base: Color,
+        blurRadiusPx: Float,
+        rootWidth: Int,
+        rootHeight: Int
+    ): ImageBitmap {
+        val w = rootWidth.coerceAtLeast(1)
+        val h = rootHeight.coerceAtLeast(1)
+        val shrink = max(1f, max(w, h) / BLUR_LONG_SIDE)
+        val sw = (w / shrink).roundToInt().coerceAtLeast(1)
+        val sh = (h / shrink).roundToInt().coerceAtLeast(1)
+
+        val stage1 = if (
+            cropped != null &&
+            cropWallpaper === wallpaper &&
+            cropDim == dim &&
+            cropBase == base &&
+            cropW == sw &&
+            cropH == sh
+        ) {
+            cropped!!
+        } else {
+            buildCropped(wallpaper, dim, base, sw, sh).also {
+                cropped = it
+                cropWallpaper = wallpaper
+                cropDim = dim
+                cropBase = base
+                cropW = sw
+                cropH = sh
+                blurred = null
+                blurSource = null
+            }
+        }
+
+        // Standard Skia radius-to-sigma conversion, scaled down to the reduced surface.
+        val sigma = if (blurRadiusPx > 0f) (0.57735f * blurRadiusPx + 0.5f) / shrink else 0f
+        if (sigma <= 0.1f) return stage1
+
+        // Quantise to 0.25 px steps so tiny density jitter does not miss the cache.
+        val bucket = (sigma * 4f).roundToInt()
+        if (blurred != null && blurSource === stage1 && blurSigmaBucket == bucket) {
+            return blurred!!
+        }
+        blurBuilds++
+        return buildBlurred(stage1, bucket / 4f).also {
+            blurred = it
+            blurSource = stage1
+            blurSigmaBucket = bucket
+        }
+    }
+
+    private fun buildCropped(wallpaper: ImageBitmap, dim: Float, base: Color, sw: Int, sh: Int): ImageBitmap {
+        val imgW = wallpaper.width.toFloat().coerceAtLeast(1f)
+        val imgH = wallpaper.height.toFloat().coerceAtLeast(1f)
+        val dstW = sw.toFloat()
+        val dstH = sh.toFloat()
+        val scale = max(dstW / imgW, dstH / imgH)
+        val srcW = dstW / scale
+        val srcH = dstH / scale
+        val srcLeft = (imgW - srcW) * 0.5f
+        val srcTop = (imgH - srcH) * 0.5f
+        val surface = Surface.makeRasterN32Premul(sw, sh)
+        try {
+            val canvas = surface.canvas
+            canvas.clear(base.toArgb())
+            Image.makeFromBitmap(wallpaper.asSkiaBitmap()).use { src ->
+                canvas.drawImageRect(
+                    src,
+                    Rect.makeXYWH(srcLeft, srcTop, srcW, srcH),
+                    Rect.makeWH(dstW, dstH),
+                    SMOOTH_SAMPLING,
+                    null,
+                    true
+                )
+            }
+            if (dim > 0f) {
+                Paint().use { p ->
+                    p.color = base.copy(alpha = dim.coerceIn(0f, 1f)).toArgb()
+                    canvas.drawRect(Rect.makeWH(dstW, dstH), p)
+                }
+            }
+            return surface.makeImageSnapshot().use { it.toComposeImageBitmap() }
+        } finally {
+            surface.close()
+        }
+    }
+
+    private fun buildBlurred(stage1: ImageBitmap, sigma: Float): ImageBitmap {
+        val sw = stage1.width
+        val sh = stage1.height
+        val surface = Surface.makeRasterN32Premul(sw, sh)
+        try {
+            val canvas = surface.canvas
+            Image.makeFromBitmap(stage1.asSkiaBitmap()).use { src ->
+                ImageFilter.makeBlur(sigma, sigma, FilterTileMode.CLAMP).use { filter ->
+                    Paint().use { p ->
+                        p.imageFilter = filter
+                        canvas.drawImage(src, 0f, 0f, p)
+                    }
+                }
+            }
+            return surface.makeImageSnapshot().use { it.toComposeImageBitmap() }
+        } finally {
+            surface.close()
+        }
+    }
+
+    companion object {
+        /** Longest side of the cached blurred wallpaper, in pixels. */
+        internal const val BLUR_LONG_SIDE = 480f
+        private const val MAX_TINTED_ENTRIES = 8
+        private val SMOOTH_SAMPLING = FilterMipmap(FilterMode.LINEAR, MipmapMode.LINEAR)
+    }
+}
 
 /**
  * Thinner glass, for what sits on a pane: a panel, a button, a field. It
@@ -215,8 +563,23 @@ fun Modifier.floating(corner: Dp): Modifier =
 
 /** What the glass floats over: the wallpaper when there is one, else a slowly drifting field of the theme's colours. */
 @Composable
-fun GlassBackground(wallpaper: ImageBitmap?, dim: Float, modifier: Modifier = Modifier) {
-    Box(modifier.background(Palette.Base)) {
+fun GlassBackground(
+    wallpaper: ImageBitmap?,
+    dim: Float,
+    modifier: Modifier = Modifier,
+    backdrop: GlassBackdrop? = null
+) {
+    if (backdrop != null) {
+        SideEffect { backdrop.update(wallpaper, dim) }
+    }
+    val hostModifier = if (backdrop != null) {
+        modifier.onGloballyPositioned { coords ->
+            backdrop.updateBounds(coords.positionInRoot(), coords.size)
+        }
+    } else {
+        modifier
+    }
+    Box(hostModifier.background(Palette.Base)) {
         if (wallpaper != null) {
             // Dimmed less than behind solid panes: the glass does its own dimming.
             Wallpaper(wallpaper, dim * 0.6f, Modifier.matchParentSize())
@@ -228,17 +591,18 @@ fun GlassBackground(wallpaper: ImageBitmap?, dim: Float, modifier: Modifier = Mo
 
 /**
  * Four soft lights in the theme's colours, drifting a full slow circle about
- * once a minute. Redrawn fifteen times a second, and not at all while the
- * window isn't in front: every redraw is a blur for every pane.
+ * once a minute. Drawn in its own graphics layer with the phase read only in
+ * the draw pass, so each tick repaints the glow without recomposing or
+ * re-recording the panes in front, and pauses while the window isn't focused.
  */
 @Composable
 private fun ColourField(modifier: Modifier) {
     val focused = LocalWindowInfo.current.isWindowFocused
-    var phase by remember { mutableFloatStateOf(0f) }
+    val phase = remember { mutableFloatStateOf(0f) }
     LaunchedEffect(focused) {
         while (focused) {
-            delay(66)
-            phase = (phase + 0.0011f) % 1f
+            delay(80)
+            phase.floatValue = (phase.floatValue + 0.00133f) % 1f
         }
     }
     val light = Palette.Base.luminance() > 0.5f
@@ -248,19 +612,29 @@ private fun ColourField(modifier: Modifier) {
     }
     val base = Palette.Base
     val cache = remember { GlowCache() }
-    Canvas(modifier) { cache.draw(this, base, lights, phase, light) }
+    Spacer(
+        modifier
+            .graphicsLayer()
+            .drawBehind { cache.draw(this, base, lights, phase.floatValue, light) }
+    )
 }
 
 /**
- * The glow drawn small and stretched to the window. It is soft all over, so a
- * quarter of the pixels show it just as well, and it only changes fifteen times
- * a second while the window repaints sixty: at screen size, four big gradients
- * every repaint cost more than a frame on a machine that draws on the CPU
- * (about 150 ms at 2560 x 1440 against under 10 for the stretch).
+ * The glow drawn small and stretched to the window. It is soft all over (four
+ * huge radial gradients), so 320 px on the longest side shows it just as well
+ * with 4x fewer pixels to rasterise and upload than 640 px, and it only
+ * changes twelve times a second while the window repaints sixty.
  */
 internal class GlowCache {
+    private val drawScope = CanvasDrawScope()
+    private val unitDensity = Density(1f)
     private var small: ImageBitmap? = null
-    private var key: List<Any>? = null
+    private var lastW: Int = 0
+    private var lastH: Int = 0
+    private var lastBase: Color = Color.Unspecified
+    private var lastLights: List<Color>? = null
+    private var lastPhase: Float = Float.NaN
+    private var lastLight: Boolean = false
 
     fun draw(scope: DrawScope, base: Color, lights: List<Color>, phase: Float, light: Boolean) = with(scope) {
         val w = size.width.toInt().coerceAtLeast(1)
@@ -268,21 +642,33 @@ internal class GlowCache {
         val shrink = max(1f, max(w, h) / GLOW_LONG_SIDE)
         val sw = (w / shrink).toInt().coerceAtLeast(1)
         val sh = (h / shrink).toInt().coerceAtLeast(1)
-        val now = listOf(sw, sh, base, lights, phase, light)
-        if (small == null || key != now) {
+        if (
+            small == null ||
+            lastW != sw ||
+            lastH != sh ||
+            lastBase != base ||
+            lastLights != lights ||
+            lastPhase != phase ||
+            lastLight != light
+        ) {
             val image = small?.takeIf { it.width == sw && it.height == sh } ?: ImageBitmap(sw, sh)
-            CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, GraphicsCanvas(image), Size(sw.toFloat(), sh.toFloat())) {
+            drawScope.draw(unitDensity, LayoutDirection.Ltr, GraphicsCanvas(image), Size(sw.toFloat(), sh.toFloat())) {
                 drawGlassGlow(base, lights, phase, light)
             }
             small = image
-            key = now
+            lastW = sw
+            lastH = sh
+            lastBase = base
+            lastLights = lights
+            lastPhase = phase
+            lastLight = light
         }
         drawImage(small!!, dstSize = IntSize(w, h), filterQuality = FilterQuality.Low)
     }
 }
 
 /** The longest side of the small glow, in pixels. */
-private const val GLOW_LONG_SIDE = 640f
+private const val GLOW_LONG_SIDE = 320f
 
 /**
  * The glow itself: [lights] (as [glassLights] returns them) drifting about

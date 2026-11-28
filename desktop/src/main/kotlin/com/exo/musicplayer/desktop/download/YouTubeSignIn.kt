@@ -130,6 +130,7 @@ object YouTubeSignIn {
         runs.listFiles()?.filter { now - it.lastModified() > RUN_COPY_KEPT_MS }?.forEach { it.delete() }
         val copy = File(runs, "${if (ours) KEPT_RUN else OTHER_RUN}${System.nanoTime()}.txt")
         from.copyTo(copy, overwrite = true)
+        restrictOwnerOnly(copy)
         return copy
     }
 
@@ -201,9 +202,22 @@ object YouTubeSignIn {
         }
         val next = File(dir, "cookies.next")
         next.writeText(text)
+        restrictOwnerOnly(next)
         Files.move(next.toPath(), kept.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+        restrictOwnerOnly(kept)
         if (from != null) keptFrom.writeText(from.name)
         return true
+    }
+
+    /** Restricts cookie files to owner-only read/write (0600) on POSIX filesystems. */
+    private fun restrictOwnerOnly(file: File) {
+        runCatching {
+            file.setReadable(false, false)
+            file.setWritable(false, false)
+            file.setExecutable(false, false)
+            file.setReadable(true, true)
+            file.setWritable(true, true)
+        }
     }
 
     /** The domain a cookies.txt line is for, or null for a comment or a blank line. */

@@ -5,8 +5,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.LocalContextMenuRepresentation
-import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.HazeState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -184,18 +182,18 @@ fun DesktopApp(
             .fillMaxSize()
             .dragAndDropTarget(shouldStartDragAndDrop = { true }, target = dropTarget)
     ) {
-        // Liquid glass: panes that blur what is behind them, over a field of
+        // Liquid glass: panes that frost what is behind them, over a field of
         // the theme's colours or the wallpaper. Otherwise the solid layers.
         val glass = Glass.on
-        val glassState = remember { HazeState() }
+        val glassBackdrop = remember { GlassBackdrop() }
         if (glass) {
-            GlassBackground(controller.wallpaper, controller.wallpaperDim, Modifier.matchParentSize().hazeSource(glassState))
+            GlassBackground(controller.wallpaper, controller.wallpaperDim, Modifier.matchParentSize(), glassBackdrop)
         } else {
             Wallpaper(controller.wallpaper, controller.wallpaperDim, Modifier.matchParentSize())
         }
         // Every right-click menu, text fields' included, is Lucense's own (LucenseMenu.kt).
         CompositionLocalProvider(
-            LocalGlass provides glassState.takeIf { glass },
+            LocalGlass provides glassBackdrop.takeIf { glass },
             LocalContextMenuRepresentation provides LucenseContextMenu
         ) {
         // The window's width in the steps the layout changes at, so resizing it

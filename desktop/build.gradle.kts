@@ -43,7 +43,6 @@ dependencies {
     // Room is Android-only; the desktop build talks to the same SQLite file
     // shape through JDBC so a library can be moved between the two.
     implementation(libs.sqlite.jdbc)
-    implementation(libs.haze)
     implementation(libs.jaudiotagger)
     implementation(libs.org.json)
 
@@ -277,63 +276,82 @@ tasks.matching { it.name == "createDistributable" || it.name == "createReleaseDi
     // Kept inside the task: a value of the script itself can't go in the configuration cache.
     val linuxTools = listOf("yt-dlp", "ffmpeg", "qjs", "spotdl")
     doLast {
-        if (!System.getProperty("os.name").lowercase().contains("linux")) return@doLast
-        val resources = image.get().asFile.resolve("Lucense/lib/app/resources")
-        linuxTools.map { resources.resolve(it) }.filter { it.isFile }.forEach { it.setExecutable(true, false) }
+        val osName = System.getProperty("os.name").lowercase()
+        val isLinux = osName.contains("linux")
+        val isWindows = osName.contains("windows")
+        if (!isLinux && !isWindows) return@doLast
+        if (isLinux) {
+            val resources = image.get().asFile.resolve("Lucense/lib/app/resources")
+            linuxTools.map { resources.resolve(it) }.filter { it.isFile }.forEach { it.setExecutable(true, false) }
+        }
 
-        // A faster start: a class archive for the packaged runtime.
+        // A faster start: a class archive (AppCDS) for the packaged runtime on both Linux and Windows.
         //
         // jpackage's trimmed runtime has no class archive, so every launch loads and
         // checks some ten thousand classes - Java's own, Compose's, Skiko's and ours -
-        // from the jars before the first window can open. Measured here: the window
+        // from the jars before the first window can open. Measured on Linux: the window
         // opens at 2.45 s without an archive and 1.65 s with one, whether the archive
         // was made from an empty library or a full one, and from the folder it was
-        // made in or a copy moved elsewhere (an install under /opt).
+        // made in or a copy moved elsewhere.
         //
         // The runtime has no `java` to dump one with, so the app's own launcher does
         // it, told what to do through JAVA_TOOL_OPTIONS: once to note which classes a
-        // run really loads, once to write them into the archive the runtime looks for
-        // by itself (lib/server/classes.jsa), so the launch needs no flag for it. It
-        // needs a display, because the first run is the real window; without one, or
-        // if anything goes wrong, the build carries on and the app starts as slowly as
-        // before. A mismatched archive (the jars changed) is skipped by the JVM, never
-        // an error, so a stale one costs speed and nothing else.
+        // run really loads, once to write them into the default archive path the runtime
+        // looks for by itself (lib/runtime/lib/server/classes.jsa on Linux,
+        // runtime/bin/server/classes.jsa on Windows), so the launch needs no extra flag.
+        // It needs a display, because the first run opens the real window; without one,
+        // or if anything goes wrong, the build carries on and the app starts normally.
         val app = image.get().asFile.resolve("Lucense")
-        val launcher = app.resolve("bin/Lucense")
-        val archive = app.resolve("lib/runtime/lib/server/classes.jsa")
+        val launcher = app.resolve(if (isWindows) "Lucense.exe" else "bin/Lucense")
+        val archive = app.resolve(if (isWindows) "runtime/bin/server/classes.jsa" else "lib/runtime/lib/server/classes.jsa")
         if (!launcher.isFile) return@doLast
-        if (System.getenv("DISPLAY").isNullOrBlank()) {
+        if (isLinux && System.getenv("DISPLAY").isNullOrBlank()) {
             logger.warn("No display, so no class archive: the app will start more slowly. Run under xvfb-run to make one.")
             return@doLast
         }
         val scratch = Files.createTempDirectory("lucense-cds").toFile()
         try {
+            fun flag(name: String, path: String): String {
+                val arg = "$name=$path"
+                return if (' ' in arg) "\"$arg\"" else arg
+            }
             fun launch(options: String): Process = ProcessBuilder(launcher.absolutePath)
                 .redirectErrorStream(true)
                 .redirectOutput(File(scratch, "output-${System.nanoTime()}.txt"))
                 .apply {
                     // Its own data folder, so it is never the running Lucense and touches nobody's library.
-                    environment()["XDG_DATA_HOME"] = scratch.absolutePath
+                    if (isWindows) {
+                        environment()["LOCALAPPDATA"] = scratch.absolutePath
+                        environment()["APPDATA"] = scratch.absolutePath
+                    } else {
+                        environment()["XDG_DATA_HOME"] = scratch.absolutePath
+                    }
                     environment()["JAVA_TOOL_OPTIONS"] = options
                 }
                 .start()
             val classes = File(scratch, "classes.lst")
-            val training = launch("-XX:DumpLoadedClassList=${classes.absolutePath}")
-            // Long enough to open the window and settle; if it ends sooner it didn't work.
-            val endedEarly = training.waitFor(12, TimeUnit.SECONDS)
-            training.destroy()
-            if (!training.waitFor(15, TimeUnit.SECONDS)) training.destroyForcibly()
-            if (endedEarly || !classes.isFile || classes.length() == 0L) {
-                logger.warn("The training run didn't stay up, so no class archive: the app will start more slowly.")
+            val training = launch(
+                "-Dlucense.cds.training=true ${flag("-XX:DumpLoadedClassList", classes.absolutePath)}"
+            )
+            // Training run exits cleanly after ~5 s once the first frames have painted;
+            // clean exit ensures HotSpot flushes classes.lst on Windows as well as Linux.
+            if (!training.waitFor(25, TimeUnit.SECONDS)) {
+                training.destroy()
+                if (!training.waitFor(10, TimeUnit.SECONDS)) training.destroyForcibly()
+            }
+            if (!classes.isFile || classes.length() == 0L) {
+                logger.warn("The training run didn't write a class list, so no class archive: the app will start more slowly.")
                 return@doLast
             }
             val dump = launch(
-                "-Xshare:dump -XX:SharedClassListFile=${classes.absolutePath} -XX:SharedArchiveFile=${archive.absolutePath}"
+                "-Xshare:dump ${flag("-XX:SharedClassListFile", classes.absolutePath)} ${flag("-XX:SharedArchiveFile", archive.absolutePath)}"
             )
             if (!dump.waitFor(180, TimeUnit.SECONDS)) dump.destroyForcibly()
             if (dump.exitValue() != 0 || !archive.isFile) {
                 archive.delete()
                 logger.warn("The class archive wasn't written, so the app will start more slowly.")
+            } else {
+                logger.lifecycle("AppCDS class archive written: ${archive.absolutePath} (${archive.length() / (1024 * 1024)} MB)")
             }
         } finally {
             scratch.deleteRecursively()
@@ -350,6 +368,15 @@ listOf("", "Release").forEach { variant ->
             // then gives the menu entry - and so the dock and Alt+Tab - Java's own Duke
             // icon. jpackage takes --icon fine alongside --app-image.
             freeArgs.addAll("--icon", project.layout.projectDirectory.file("icons/lucense.png").asFile.absolutePath)
+        }
+    }
+    tasks.matching { it.name == "package${variant}Msi" || it.name == "package${variant}Exe" }.configureEach {
+        val image = tasks.named<org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask>("create${variant}Distributable")
+        (this as org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask).apply {
+            dependsOn(image)
+            // Package the already-built app image so the Windows installer ships the AppCDS
+            // class archive (runtime/bin/server/classes.jsa) too.
+            appImage.set(image.flatMap { it.destinationDir.dir("Lucense") })
         }
     }
 }
