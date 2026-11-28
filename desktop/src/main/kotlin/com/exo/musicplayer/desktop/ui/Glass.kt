@@ -166,7 +166,11 @@ class GlassBackdrop {
     private val blurredWallpaper = BlurredWallpaperCache()
 
     internal fun update(wallpaper: ImageBitmap?, dim: Float) {
-        if (this.wallpaper !== wallpaper) this.wallpaper = wallpaper
+        if (this.wallpaper !== wallpaper) {
+            this.wallpaper = wallpaper
+            // Release all cached cropped/blurred/tinted bitmaps immediately when wallpaper is removed.
+            if (wallpaper == null) blurredWallpaper.clear()
+        }
         if (this.wallpaperDim != dim) this.wallpaperDim = dim
     }
 
@@ -357,6 +361,21 @@ internal class BlurredWallpaperCache {
     /** How many times a new blur was rasterised; for tests to verify steady frames do none. */
     internal var blurBuilds: Int = 0
         private set
+
+    /** Releases all cached wallpaper bitmaps so removing a wallpaper frees its RAM immediately. */
+    fun clear() {
+        cropped = null
+        cropWallpaper = null
+        cropDim = Float.NaN
+        cropBase = Color.Unspecified
+        cropW = 0
+        cropH = 0
+        blurred = null
+        blurSource = null
+        blurSigmaBucket = -1
+        tintedSource = null
+        tinted.clear()
+    }
 
     fun getTinted(
         wallpaper: ImageBitmap,

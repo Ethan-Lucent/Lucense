@@ -39,10 +39,24 @@ internal interface DownloadEngine {
 
     /** Reads a Spotify, SoundCloud or Apple Music track/album/playlist directly without yt-dlp. */
     suspend fun readLink(url: String): PlaylistLinks.Outcome = PlaylistLinks.read(url)
+    /** Kills any active download subprocesses (called on app exit). */
+    fun stopAll() {}
 }
 
 /** The real thing. */
 internal class YtDlpEngine(private val youtube: DesktopYouTubeBackend) : DownloadEngine {
+
+    private val active = java.util.concurrent.ConcurrentHashMap.newKeySet<Process>()
+
+    private fun track(process: Process) {
+        active += process
+        process.onExit().whenComplete { p, _ -> active -= p }
+    }
+
+    override fun stopAll() {
+        active.forEach { p -> runCatching { p.destroyForcibly() } }
+        active.clear()
+    }
 
     override suspend fun download(
         target: String,
@@ -61,7 +75,8 @@ internal class YtDlpEngine(private val youtube: DesktopYouTubeBackend) : Downloa
         wholePlaylist = wholePlaylist,
         quality = quality,
         cutNonMusic = cutNonMusic,
-        onProgress = onProgress
+        onProgress = onProgress,
+        registerProcess = ::track
     )
 
     override suspend fun downloadSpotify(
@@ -75,7 +90,8 @@ internal class YtDlpEngine(private val youtube: DesktopYouTubeBackend) : Downloa
         destination = destination,
         format = format,
         quality = quality,
-        onProgress = onProgress
+        onProgress = onProgress,
+        registerProcess = ::track
     )
 
     override suspend fun playlist(url: String): Pair<YtDlpFlatSearch.Playlist?, String?> = youtube.playlist(url)

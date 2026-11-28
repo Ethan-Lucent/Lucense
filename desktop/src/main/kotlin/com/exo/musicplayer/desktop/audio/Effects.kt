@@ -69,6 +69,11 @@ class TimeStretcher(private val sampleRate: Int = 44_100) {
         primed = false
         skipCarry = 0.0
         previous.fill(0f)
+        // Release stretch scratch arrays whenever playback is at normal 1x speed.
+        if (factor in 0.999f..1.001f) {
+            pending = FloatArray(0)
+            output = FloatArray(0)
+        }
     }
 
     fun process(input: FloatArray): FloatArray {

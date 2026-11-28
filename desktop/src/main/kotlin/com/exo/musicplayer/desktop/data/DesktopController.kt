@@ -1381,8 +1381,18 @@ class DesktopController(parent: CoroutineScope) {
     }
 
     /** Longest edge 2560: sharp on a 1440p window, a fraction of a 4K photo's memory. */
-    private fun decodeWallpaper(file: File): ImageBitmap? =
-        Thumbnails.decodeScaled(file.readBytes(), maxEdge = 2560)
+    /** Scales wallpaper to the display's max dimension (1920–2560 px) so 1080p screens don't pay QHD RAM. */
+    private fun decodeWallpaper(file: File): ImageBitmap? {
+        val screenMax = runCatching {
+            val env = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment()
+            env.screenDevices.maxOfOrNull { dev ->
+                val mode = dev.displayMode
+                maxOf(mode.width, mode.height)
+            }
+        }.getOrNull() ?: 1920
+        val maxEdge = screenMax.coerceIn(1920, 2560)
+        return Thumbnails.decodeScaled(file.readBytes(), maxEdge = maxEdge)
+    }
 
     // ---- Proxy --------------------------------------------------------------
 
@@ -1828,6 +1838,7 @@ class DesktopController(parent: CoroutineScope) {
             songNotifications?.show(track.title, track.displayArtist, cover.ifBlank { null })
         }
         if (track != null && key != null && cover == null) {
+            if (desktopCovers.size > DESKTOP_COVERS_KEPT * 2) desktopCovers.clear()
             desktopCovers[key] = ""
             scope.launch {
                 val file = withContext(Dispatchers.IO) { coverForDesktop(track) } ?: return@launch
@@ -4301,7 +4312,11 @@ class DesktopController(parent: CoroutineScope) {
         downloader.downloadSong(artist, title, durationMs)
     fun downloadMatch(match: MusicMatch) = downloader.downloadMatch(match)
     fun retryDownload(id: Long) = downloader.retryDownload(id)
-    fun clearFinishedDownloads() = downloader.clearFinishedDownloads()
+    fun clearFinishedDownloads() {
+        downloader.clearFinishedDownloads()
+        val activeIds = downloader.downloads.map { it.id }.toSet()
+        discoverDownloads.entries.removeIf { it.value !in activeIds }
+    }
     fun chooseDownloadDir(dir: File) = downloader.chooseDownloadDir(dir)
 
     // ---- Selecting several tracks -------------------------------------------
@@ -4855,6 +4870,10 @@ class DesktopController(parent: CoroutineScope) {
     fun closeToTray(): Boolean {
         if (!keepInTray || !trayAvailable) return false
         windowShown = false
+        // Shed large 256px covers & remote thumbnails while hidden in the tray;
+        // disk thumbs reload in <1 ms when the window comes back.
+        Covers.trimForTray()
+        com.exo.musicplayer.desktop.ui.RemoteImages.clear()
         if (trayMiniPlayer && !miniPlayer) {
             miniPlayer = true
             miniPlayerFromTray = true
@@ -5139,6 +5158,10 @@ class DesktopController(parent: CoroutineScope) {
     fun release() {
         presence.stop()
         watcher.stop()
+        preview.release()
+        downloader.stopAll()
+        YouTubeAhead.clear()
+        ProxyRelay.stop()
         rememberPlace()
         mediaKeys.unbind()
         hotkey.unbind()

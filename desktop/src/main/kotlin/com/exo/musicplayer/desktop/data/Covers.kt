@@ -50,14 +50,22 @@ object Covers {
      */
     const val SMALL_EDGE = 80
 
-    /** About 1,900 different row covers: a whole library, for most. */
-    private const val SMALL_BUDGET = 48L * 1024 * 1024
+    /** About 800 unique album row covers (~8,000+ songs sharing album art). */
+    private const val SMALL_BUDGET = 20L * 1024 * 1024
+
+    /** About 64 unique 256px album covers (~600–900 songs, deduplicated by picture digest). */
+    private const val LARGE_BUDGET = 16L * 1024 * 1024
 
     /** Songs [warm] works on at once: quick, and leaving the rest of the machine alone. */
     private const val WARMERS = 3
 
-    /** Covers at [Thumbnails.MAX_EDGE], by song. */
-    private val memory = Thumbnails.ByteBudgetCache()
+    /**
+     * Covers at [Thumbnails.MAX_EDGE], deduplicated by picture digest just like [small],
+     * so tracks from the same album share a single 256px bitmap instead of storing
+     * 10–20 duplicate copies in RAM.
+     */
+    private val memory = Thumbnails.ByteBudgetCache(LARGE_BUDGET)
+    private val largeOf = ConcurrentHashMap<String, String>()
 
     /**
      * Row covers, held by picture rather than by song - an album's songs share
@@ -93,7 +101,7 @@ object Covers {
     /** The cover in memory at the size [edge] (pixels) asks for, or null. */
     fun cached(track: DesktopTrack, edge: Int = Thumbnails.MAX_EDGE): ImageBitmap? {
         val path = track.file.absolutePath
-        return if (edge <= SMALL_EDGE) smallOf[path]?.let { small[it] } else memory[path]
+        return if (edge <= SMALL_EDGE) smallOf[path]?.let { small[it] } else largeOf[path]?.let { memory[it] }
     }
 
     fun knownMissing(track: DesktopTrack): Boolean = track.file.absolutePath in misses
@@ -194,7 +202,7 @@ object Covers {
         // Embedding changed the song, and with it the key its covers are kept under.
         disk.keyOf(track.file)?.let { key -> runCatching { disk.write(key, entry.sizes) } }
         misses -= path
-        memory[path] = bitmap
+        keepLarge(path, entry.sizes.large, bitmap)
         keepSmall(path, entry.sizes.small)
         revision++
         true
@@ -202,15 +210,22 @@ object Covers {
 
     fun forget(track: DesktopTrack) {
         val path = track.file.absolutePath
-        memory -= path
+        largeOf.remove(path)
         smallOf.remove(path)
         misses -= path
         disk.keyOf(track.file)?.let(disk::forget)
     }
 
+    /** Lets go of large 256px covers while minimized to the tray; they reload in <1 ms from disk on reopen. */
+    fun trimForTray() {
+        memory.clear()
+        largeOf.clear()
+    }
+
     /** Lets go of everything held in memory, as at a fresh start; what is on disk stays. */
     internal fun clearMemory() {
         memory.clear()
+        largeOf.clear()
         small.clear()
         smallOf.clear()
         misses.clear()
@@ -259,14 +274,22 @@ object Covers {
 
     private fun loadLarge(track: DesktopTrack): ImageBitmap? {
         val path = track.file.absolutePath
-        memory[path]?.let { return it }
+        largeOf[path]?.let { memory[it] }?.let { return it }
         if (path in misses) return null
         val key = disk.keyOf(track.file)
         val bytes = key?.let { disk.read(it, CoverThumbs.Size.LARGE) }
             ?: render(track, key)?.large
             ?: return null
-        val bitmap = Thumbnails.decodeScaled(bytes) ?: return null
-        memory[path] = bitmap
+        return keepLarge(path, bytes)
+    }
+
+    /** A 256px cover decoded once per unique picture digest, however many tracks share it. */
+    private fun keepLarge(path: String, bytes: ByteArray, decoded: ImageBitmap? = null): ImageBitmap? {
+        val picture = CoverThumbs.digest(bytes)
+        val bitmap = memory[picture]
+            ?: (decoded ?: Thumbnails.decodeScaled(bytes))?.also { memory[picture] = it }
+            ?: return null
+        largeOf[path] = picture
         return bitmap
     }
 

@@ -9,6 +9,7 @@ import com.exo.musicplayer.desktop.data.NetworkProxy
 import com.exo.musicplayer.desktop.data.ToolPaths
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.util.concurrent.TimeUnit
 
 /**
  * YouTube search through the bundled yt-dlp.
@@ -18,10 +19,9 @@ import kotlinx.coroutines.withContext
  * that performs the download, so if a search works the download will too, and
  * it keeps working when every public front-end is down.
  *
- * Stream resolution lives here as well, for previews. It is a second process
- * and a slower one (about six seconds, because it has to run YouTube's player
- * JS to sign the URL), which is why the UI shows the row as loading rather than
- * pretending the tap was instant.
+ * Every subprocess drains stderr concurrently (preventing pipe-buffer deadlocks),
+ * enforces a hard timeout, and destroys the child process in finally so a hung
+ * or cancelled call never leaks an orphan yt-dlp process.
  */
 class DesktopYouTubeBackend : YouTubeBackend {
 
@@ -31,6 +31,53 @@ class DesktopYouTubeBackend : YouTubeBackend {
         flatSearch(YtDlpFlatSearch.target(query, limit), label)
 
     /**
+     * Runs yt-dlp with [args], draining stdout and stderr concurrently, enforcing [timeoutSeconds],
+     * and destroying the process on timeout/cancellation. Returns (stdout, firstErrorLine).
+     */
+    private fun runYtDlp(args: List<String>, timeoutSeconds: Long, captureError: Boolean = true): Pair<String, String?> {
+        val process = ProcessBuilder(args)
+            .redirectErrorStream(false)
+            .also(NetworkProxy::configure)
+            .start()
+        var errors = ""
+        val drain = Thread({
+            errors = runCatching {
+                if (captureError) {
+                    process.errorStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                } else {
+                    process.errorStream.use { input ->
+                        val buf = ByteArray(4096)
+                        while (input.read(buf) >= 0) { /* discard */ }
+                    }
+                    ""
+                }
+            }.getOrDefault("")
+        }, "yt-dlp-stderr").apply { isDaemon = true; start() }
+
+        // Watchdog kills a stalled yt-dlp even if stdout read() is blocked in native I/O.
+        val watchdog = Thread({
+            if (!runCatching { process.waitFor(timeoutSeconds, TimeUnit.SECONDS) }.getOrDefault(false)) {
+                process.destroyForcibly()
+            }
+        }, "yt-dlp-timeout").apply { isDaemon = true; start() }
+
+        try {
+            val out = process.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            if (!process.waitFor(5, TimeUnit.SECONDS)) process.destroyForcibly()
+            drain.join(2_000)
+            val err = if (captureError) {
+                errors.lineSequence().map { it.trim() }.firstOrNull { it.startsWith("ERROR") }
+            } else {
+                null
+            }
+            return out to err
+        } finally {
+            watchdog.interrupt()
+            if (process.isAlive) process.destroyForcibly()
+        }
+    }
+
+    /**
      * Every song of a list read in full, for a SoundCloud set whose flat
      * listing names none of them: yt-dlp's printed lines, or why not.
      */
@@ -38,22 +85,17 @@ class DesktopYouTubeBackend : YouTubeBackend {
         val exe = ToolPaths.ytDlp
         if (!exe.isFile) return@withContext null to "yt-dlp is missing from this installation."
         runCatching {
-            val process = ProcessBuilder(
+            val (out, err) = runYtDlp(
                 buildList {
                     add(exe.absolutePath)
                     add(url)
                     addAll(PlaylistLinks.PRINT_ARGUMENTS)
                     addAll(NetworkProxy.ytDlpArgs() + YouTubeSignIn.ytDlpArgs())
                     addAll(YT_DLP_NETWORK)
-                }
-            ).redirectErrorStream(false).also(NetworkProxy::configure).start()
-            var errors = ""
-            val drain = Thread { errors = runCatching { process.errorStream.bufferedReader().readText() }.getOrDefault("") }
-                .apply { isDaemon = true; start() }
-            val out = process.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            process.waitFor()
-            drain.join(2_000)
-            out.takeIf { it.isNotBlank() } to errors.lineSequence().map { it.trim() }.firstOrNull { it.startsWith("ERROR") }
+                },
+                timeoutSeconds = LONG_TIMEOUT_SECONDS
+            )
+            out.takeIf { it.isNotBlank() } to err
         }.getOrElse { null to it.message }
     }
 
@@ -66,7 +108,7 @@ class DesktopYouTubeBackend : YouTubeBackend {
         if (!exe.isFile) return@withContext null to "yt-dlp is missing from this installation."
 
         runCatching {
-            val process = ProcessBuilder(
+            val (json, err) = runYtDlp(
                 buildList {
                     add(exe.absolutePath)
                     add(url)
@@ -74,19 +116,10 @@ class DesktopYouTubeBackend : YouTubeBackend {
                     limit?.let { addAll(listOf("--playlist-end", "$it")) }
                     addAll(NetworkProxy.ytDlpArgs() + YouTubeSignIn.ytDlpArgs())
                     addAll(YT_DLP_NETWORK)
-                }
-            ).redirectErrorStream(false).also(NetworkProxy::configure).start()
-
-            // Read alongside stdout: a long playlist's warnings would otherwise
-            // fill the pipe and stall the process before the document is out.
-            var errors = ""
-            val drain = Thread { errors = runCatching { process.errorStream.bufferedReader().readText() }.getOrDefault("") }
-                .apply { isDaemon = true; start() }
-            val json = process.inputStream.bufferedReader().use { it.readText() }
-            process.waitFor()
-            drain.join(2_000)
-            YtDlpFlatSearch.parsePlaylist(json, label) to
-                errors.lineSequence().map { it.trim() }.firstOrNull { it.startsWith("ERROR") }
+                },
+                timeoutSeconds = PLAYLIST_TIMEOUT_SECONDS
+            )
+            YtDlpFlatSearch.parsePlaylist(json, label) to err
         }.getOrElse { null to it.message }
     }
 
@@ -98,23 +131,17 @@ class DesktopYouTubeBackend : YouTubeBackend {
         val exe = ToolPaths.ytDlp
         if (!exe.isFile) return@withContext null to "yt-dlp is missing from this installation."
         runCatching {
-            val process = ProcessBuilder(
+            val (json, err) = runYtDlp(
                 buildList {
                     add(exe.absolutePath)
                     add(YtDlpFlatSearch.HOME_FEED)
                     addAll(YtDlpFlatSearch.feedArguments(limit))
                     addAll(NetworkProxy.ytDlpArgs() + YouTubeSignIn.ytDlpArgs())
                     addAll(YT_DLP_NETWORK)
-                }
-            ).redirectErrorStream(false).also(NetworkProxy::configure).start()
-            var errors = ""
-            val drain = Thread { errors = runCatching { process.errorStream.bufferedReader().readText() }.getOrDefault("") }
-                .apply { isDaemon = true; start() }
-            val json = process.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            process.waitFor()
-            drain.join(2_000)
-            YtDlpFlatSearch.parseFeed(json, label) to
-                errors.lineSequence().map { it.trim() }.firstOrNull { it.startsWith("ERROR") }
+                },
+                timeoutSeconds = PLAYLIST_TIMEOUT_SECONDS
+            )
+            YtDlpFlatSearch.parseFeed(json, label) to err
         }.getOrElse { null to it.message }
     }
 
@@ -124,35 +151,23 @@ class DesktopYouTubeBackend : YouTubeBackend {
             if (!exe.isFile) return@withContext emptyList()
 
             runCatching {
-                val process = ProcessBuilder(
+                val (json, _) = runYtDlp(
                     buildList {
                         add(exe.absolutePath)
                         add(target)
                         addAll(YtDlpFlatSearch.ARGUMENTS)
                         addAll(NetworkProxy.ytDlpArgs() + YouTubeSignIn.ytDlpArgs())
                         addAll(YT_DLP_NETWORK)
-                    }
+                    },
+                    timeoutSeconds = SEARCH_TIMEOUT_SECONDS,
+                    captureError = false
                 )
-                    // Kept apart, unlike the download path: stderr carries
-                    // deprecation notices that would corrupt the JSON document
-                    // if they were folded into stdout.
-                    .redirectErrorStream(false)
-                    .also(NetworkProxy::configure)
-                    .start()
-
-                val json = process.inputStream.bufferedReader().use { it.readText() }
-                process.errorStream.use { it.readBytes() }
-                process.waitFor()
                 YtDlpFlatSearch.parse(json, label)
             }.getOrDefault(emptyList())
         }
 
     /**
      * Resolves a direct, playable audio URL for [videoId].
-     *
-     * What comes back is a signed googlevideo.com URL, usually Opus in a WebM
-     * container, valid for a few hours. ffmpeg decodes it for playback; nothing
-     * is written to disk, because a preview is not a download.
      */
     suspend fun audioStreamUrl(
         videoId: String,
@@ -168,25 +183,24 @@ class DesktopYouTubeBackend : YouTubeBackend {
         if (!exe.isFile) return@withContext null
 
         runCatching {
-            val process = ProcessBuilder(
-                exe.absolutePath,
-                page,
-                // The preview only has to be recognisable, so the smallest
-                // rendition is the right one - it starts sooner.
-                "-f", quality.formatSelector,
-                "-g",
-                "--no-warnings",
-                "--no-playlist",
-                "--ignore-config",
-                *(ytDlpJsEngine() + NetworkProxy.ytDlpArgs() + YouTubeSignIn.ytDlpArgs() + YT_DLP_NETWORK).toTypedArray()
-            ).redirectErrorStream(false).also(NetworkProxy::configure).start()
-
-            val out = process.inputStream.bufferedReader().use { it.readText() }
-            process.errorStream.use { it.readBytes() }
-            process.waitFor()
-            // -g prints one URL per selected stream; audio-only selectors give
-            // exactly one, but take the first either way.
+            val (out, _) = runYtDlp(
+                buildList {
+                    add(exe.absolutePath)
+                    add(page)
+                    addAll(listOf("-f", quality.formatSelector, "-g", "--no-warnings", "--no-playlist", "--ignore-config"))
+                    addAll(ytDlpJsEngine() + NetworkProxy.ytDlpArgs() + YouTubeSignIn.ytDlpArgs() + YT_DLP_NETWORK)
+                },
+                timeoutSeconds = STREAM_TIMEOUT_SECONDS,
+                captureError = false
+            )
             out.lineSequence().map { it.trim() }.firstOrNull { it.startsWith("http") }
         }.getOrNull()
+    }
+
+    private companion object {
+        const val SEARCH_TIMEOUT_SECONDS = 45L
+        const val STREAM_TIMEOUT_SECONDS = 60L
+        const val PLAYLIST_TIMEOUT_SECONDS = 120L
+        const val LONG_TIMEOUT_SECONDS = 300L
     }
 }

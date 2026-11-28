@@ -145,9 +145,16 @@ object YtDlp {
             val process = ProcessBuilder(exe.absolutePath, "--version")
                 .redirectErrorStream(true)
                 .start()
-            val text = process.inputStream.bufferedReader().use { it.readText() }.trim()
-            process.waitFor()
-            text.takeIf { it.isNotBlank() }
+            try {
+                val text = process.inputStream.bufferedReader().use { it.readText() }.trim()
+                if (!process.waitFor(15, java.util.concurrent.TimeUnit.SECONDS)) {
+                    process.destroyForcibly()
+                    return@runCatching null
+                }
+                text.takeIf { it.isNotBlank() }
+            } finally {
+                if (process.isAlive) process.destroyForcibly()
+            }
         }.getOrNull()
     }
 
@@ -259,10 +266,19 @@ object YtDlp {
                         .also(NetworkProxy::configure)
                         .start()
                     registerProcess(process)
-                    process.inputStream.bufferedReader().forEachLine { line ->
-                        onProgress(DownloadProgress(percentOf(line), line.trim()))
+                    try {
+                        process.inputStream.bufferedReader().useLines { lines ->
+                            lines.forEach { line ->
+                                onProgress(DownloadProgress(percentOf(line), line.trim()))
+                            }
+                        }
+                        return process.waitFor()
+                    } finally {
+                        if (process.isAlive) {
+                            process.destroy()
+                            if (!process.waitFor(2, java.util.concurrent.TimeUnit.SECONDS)) process.destroyForcibly()
+                        }
                     }
-                    return process.waitFor()
                 }
 
                 var code = if (kept != null) run(listOf("--load-info-json", kept.info.absolutePath)) else run(listOf(target))
@@ -322,11 +338,20 @@ object YtDlp {
                 registerProcess(process)
                 // spotdl's Linux build needs glibc 2.38: Ubuntu 22.04 and Debian 12 are older.
                 var systemTooOld = false
-                process.inputStream.bufferedReader().forEachLine { line ->
-                    if ("GLIBC_" in line && "not found" in line) systemTooOld = true
-                    onProgress(DownloadProgress(null, line.trim()))
+                val code = try {
+                    process.inputStream.bufferedReader().useLines { lines ->
+                        lines.forEach { line ->
+                            if ("GLIBC_" in line && "not found" in line) systemTooOld = true
+                            onProgress(DownloadProgress(null, line.trim()))
+                        }
+                    }
+                    process.waitFor()
+                } finally {
+                    if (process.isAlive) {
+                        process.destroy()
+                        if (!process.waitFor(2, java.util.concurrent.TimeUnit.SECONDS)) process.destroyForcibly()
+                    }
                 }
-                val code = process.waitFor()
                 code to if (systemTooOld) {
                     "Spotify links need a newer Linux than this one: spotdl, which reads them, needs glibc 2.38 " +
                         "or later (Ubuntu 24.04, Fedora 39, Debian 13). Type the artist and song name instead."

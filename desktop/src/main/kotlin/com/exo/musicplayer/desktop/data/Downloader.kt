@@ -391,7 +391,7 @@ internal class Downloader(
                         tally.withLock { report(video.title) }
 
                         val fetched = fetch(video.watchUrl, wholePlaylist = false) { progress ->
-                            if (progress.line.isNotBlank()) downloadLog = (downloadLog + progress.line).takeLast(200)
+                            if (progress.percent == null) appendLog(progress.line)
                         }
                         val files = fetched.result.getOrDefault(emptyList())
 
@@ -849,7 +849,7 @@ internal class Downloader(
                         tally.withLock { report(item.display) }
 
                         val fetched = fetch(targetUrl, wholePlaylist = false) { progress ->
-                            if (progress.line.isNotBlank()) downloadLog = (downloadLog + progress.line).takeLast(200)
+                            if (progress.percent == null) appendLog(progress.line)
                         }
                         val files = fetched.result.getOrDefault(emptyList())
 
@@ -992,10 +992,15 @@ internal class Downloader(
         provider = match.provider.takeIf { it.isNotBlank() }
     )
 
-    private fun onDownloadProgress(id: Long, progress: DownloadProgress) {
-        if (progress.line.isNotBlank()) {
-            downloadLog = (downloadLog + progress.line).takeLast(200)
+    private fun appendLog(line: String) {
+        if (line.isBlank()) return
+        synchronized(queueLock) {
+            downloadLog = (downloadLog + line).takeLast(200)
         }
+    }
+
+    private fun onDownloadProgress(id: Long, progress: DownloadProgress) {
+        if (progress.percent == null) appendLog(progress.line)
         update(id) {
             progress.percent?.let { percent -> it.percent = percent }
             if (progress.line.startsWith("[ExtractAudio]")) it.status = "Converting…"
@@ -1029,12 +1034,14 @@ internal class Downloader(
             toolNote = "Install yt-dlp first — one click, about 12 MB."
             return
         }
+        synchronized(coverTallies) { coverTallies.remove(id) }
         update(id) {
             it.done = false
             it.failed = false
             it.percent = 0f
             it.status = "Waiting…"
             it.note = null
+            it.cover = null
             it.missed = 0
         }
         scope.launch {
@@ -1048,8 +1055,20 @@ internal class Downloader(
         }
     }
 
-    fun clearFinishedDownloads() = synchronized(queueLock) {
-        downloads = downloads.filterNot { it.done }
+    fun clearFinishedDownloads() {
+        val removedIds = synchronized(queueLock) {
+            val (done, active) = downloads.partition { it.done }
+            downloads = active
+            done.map { it.id }
+        }
+        if (removedIds.isNotEmpty()) {
+            synchronized(coverTallies) { removedIds.forEach(coverTallies::remove) }
+        }
+    }
+
+    /** Kills any running download subprocesses when the app quits. */
+    fun stopAll() {
+        engine.stopAll()
     }
 
     fun chooseDownloadDir(dir: File) {

@@ -129,7 +129,7 @@ object Thumbnails {
                 )
                 val snapshot = surface.makeImageSnapshot()
                 try {
-                    snapshot.encodeToData(EncodedImageFormat.JPEG, 92)?.bytes ?: bytes
+                    snapshot.encodeToData(EncodedImageFormat.JPEG, 92)?.use { it.bytes } ?: bytes
                 } finally {
                     snapshot.close()
                 }

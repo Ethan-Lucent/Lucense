@@ -144,47 +144,73 @@ object FolderLibrary {
     private val BITRATES = intArrayOf(0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 0)
     private val SAMPLE_RATES = intArrayOf(44100, 48000, 32000, 0)
 
+    /**
+     * Counts MPEG frames by streaming through a 64 KB buffer instead of reading
+     * the whole file (up to 200 MB) into a single ByteArray on the heap.
+     */
     private fun mp3Millis(file: File): Long {
-        if (file.length() > 200L * 1024 * 1024) return 0L
-        val bytes = file.readBytes()
-        var at = 0
-        if (bytes.size > 10 && bytes[0] == 'I'.code.toByte() &&
-            bytes[1] == 'D'.code.toByte() && bytes[2] == '3'.code.toByte()
-        ) {
-            at = 10 + (((bytes[6].toInt() and 0x7f) shl 21) or ((bytes[7].toInt() and 0x7f) shl 14) or
-                ((bytes[8].toInt() and 0x7f) shl 7) or (bytes[9].toInt() and 0x7f))
-            // A damaged tag can claim to be longer than the whole file, which
-            // would leave nothing to count. The frames are still in there.
-            if (at >= bytes.size - 4) at = 0
+        val fileLen = file.length()
+        if (fileLen <= 4L || fileLen > 200L * 1024 * 1024) return 0L
+        java.io.RandomAccessFile(file, "r").use { raf ->
+            val header = ByteArray(10)
+            var pos = 0L
+            if (raf.read(header) == 10 &&
+                header[0] == 'I'.code.toByte() &&
+                header[1] == 'D'.code.toByte() &&
+                header[2] == '3'.code.toByte()
+            ) {
+                val id3End = 10L + (((header[6].toInt() and 0x7f) shl 21) or
+                    ((header[7].toInt() and 0x7f) shl 14) or
+                    ((header[8].toInt() and 0x7f) shl 7) or
+                    (header[9].toInt() and 0x7f))
+                if (id3End < fileLen - 4) pos = id3End
+            }
+
+            val buf = ByteArray(64 * 1024)
+            var bufStart = -1L
+            var bufLen = 0
+
+            fun ensureAvailable(at: Long): Boolean {
+                if (at + 4 > fileLen) return false
+                if (bufStart >= 0 && at >= bufStart && at + 4 <= bufStart + bufLen) return true
+                raf.seek(at)
+                val read = raf.read(buf)
+                if (read < 4) return false
+                bufStart = at
+                bufLen = read
+                return true
+            }
+
+            var millis = 0.0
+            var frames = 0
+            while (ensureAvailable(pos)) {
+                val off = (pos - bufStart).toInt()
+                val first = buf[off].toInt() and 0xFF
+                val second = buf[off + 1].toInt() and 0xFF
+                if (first != 0xFF || (second and 0xE0) != 0xE0) {
+                    pos++
+                    continue
+                }
+                val third = buf[off + 2].toInt() and 0xFF
+                val bitrate = BITRATES[(third shr 4) and 0xF]
+                val rate = SAMPLE_RATES[(third shr 2) and 3]
+                if (bitrate == 0 || rate == 0) {
+                    pos++
+                    continue
+                }
+                // MPEG-1 carries 1152 samples a frame, MPEG-2 and 2.5 half that.
+                val samples = if (((second shr 3) and 3) == 3) 1152 else 576
+                val length = 144000 * bitrate / rate + ((third shr 1) and 1)
+                if (length <= 4) {
+                    pos++
+                    continue
+                }
+                millis += samples * 1000.0 / rate
+                frames++
+                pos += length
+            }
+            return if (frames < 4) 0L else millis.toLong()
         }
-        var millis = 0.0
-        var frames = 0
-        while (at < bytes.size - 4) {
-            val first = bytes[at].toInt() and 0xFF
-            val second = bytes[at + 1].toInt() and 0xFF
-            if (first != 0xFF || (second and 0xE0) != 0xE0) {
-                at++
-                continue
-            }
-            val third = bytes[at + 2].toInt() and 0xFF
-            val bitrate = BITRATES[(third shr 4) and 0xF]
-            val rate = SAMPLE_RATES[(third shr 2) and 3]
-            if (bitrate == 0 || rate == 0) {
-                at++
-                continue
-            }
-            // MPEG-1 carries 1152 samples a frame, MPEG-2 and 2.5 half that.
-            val samples = if (((second shr 3) and 3) == 3) 1152 else 576
-            val length = 144000 * bitrate / rate + ((third shr 1) and 1)
-            if (length <= 4) {
-                at++
-                continue
-            }
-            millis += samples * 1000.0 / rate
-            frames++
-            at += length
-        }
-        return if (frames < 4) 0L else millis.toLong()
     }
 
     private fun ffmpegMillis(file: File): Long {

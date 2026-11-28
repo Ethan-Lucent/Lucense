@@ -129,8 +129,10 @@ compose.desktop {
         jvmArgs("-Xms32m")
         jvmArgs("-XX:MinHeapFreeRatio=10")
         jvmArgs("-XX:MaxHeapFreeRatio=25")
-        jvmArgs("-XX:G1PeriodicGCInterval=20000")
+        jvmArgs("-XX:G1PeriodicGCInterval=15000")
         jvmArgs("-XX:G1PeriodicGCSystemLoadThreshold=0")
+        jvmArgs("-XX:+UseStringDeduplication")
+        jvmArgs("-XX:SoftRefLRUPolicyMSPerMB=50")
 
         // Dispatchers.IO defaults to 64 threads. Bulk cover/tag/lyrics runs fan out
         // across multiple songs and providers, so 24 gives sockets headroom without

@@ -101,6 +101,7 @@ internal class AbLoop(private val rate: Int = 44_100) {
         if (state != State.RECORDING) return
         overflowed = true
         cacheFrames = 0
+        cache = FloatArray(0)
     }
 
     /** Playback has just gone back to A by seeking: record this pass, to go round from memory after it. */
@@ -163,6 +164,8 @@ internal class AbLoop(private val rate: Int = 44_100) {
         startFrame = -1L
         endFrame = -1L
         cacheFrames = 0
+        // Release the up-to-42 MB loop buffer back to the GC as soon as the loop ends.
+        cache = FloatArray(0)
         overflowed = false
         fromMemory = false
         learning = false
@@ -194,7 +197,10 @@ internal class AbLoop(private val rate: Int = 44_100) {
             return
         }
         val needed = (cacheFrames + frames) * 2
-        if (cache.size < needed) cache = cache.copyOf(maxOf(needed, cache.size * 2, rate * 2))
+        if (cache.size < needed) {
+            val capped = minOf(maxOf(needed, cache.size * 2, rate * 2), maxFrames * 2)
+            cache = cache.copyOf(capped)
+        }
         System.arraycopy(source, fromFrame * 2, cache, cacheFrames * 2, frames * 2)
         cacheFrames += frames
     }

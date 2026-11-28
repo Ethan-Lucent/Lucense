@@ -64,6 +64,10 @@ class PreviewPlayer(
     @Volatile
     private var process: Process? = null
 
+    /** Active proxied HTTP stream connection, disconnected immediately when stopped. */
+    @Volatile
+    private var streamConnection: HttpURLConnection? = null
+
     /** The line the preview is playing through, for pausing it where it is. */
     @Volatile
     private var line: SourceDataLine? = null
@@ -243,18 +247,25 @@ class PreviewPlayer(
             process = started
 
             if (proxied) {
-                Thread {
-                    runCatching {
-                        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+                Thread({
+                    var connection: HttpURLConnection? = null
+                    try {
+                        connection = (URL(url).openConnection() as HttpURLConnection).apply {
                             connectTimeout = 15_000
                             readTimeout = 15_000
                         }
+                        streamConnection = connection
                         connection.inputStream.use { input ->
                             started.outputStream.use { output -> input.copyTo(output, 1 shl 16) }
                         }
+                    } catch (_: Throwable) {
+                        // Stopped or closed by caller.
+                    } finally {
+                        if (streamConnection === connection) streamConnection = null
+                        runCatching { connection?.disconnect() }
+                        runCatching { started.outputStream.close() }
                     }
-                    runCatching { started.outputStream.close() }
-                }.apply { isDaemon = true; start() }
+                }, "preview-proxy-feed").apply { isDaemon = true; start() }
             }
 
             // stderr is drained on its own thread: ffmpeg blocks once the pipe
@@ -318,6 +329,8 @@ class PreviewPlayer(
                     runCatching { started.waitFor(2, TimeUnit.SECONDS) && started.exitValue() == 0 }.getOrDefault(false)
             } finally {
                 line = null
+                runCatching { streamConnection?.disconnect() }
+                streamConnection = null
                 runCatching { out.stop() }
                 runCatching { out.close() }
                 runCatching { started.destroy() }
@@ -370,6 +383,8 @@ class PreviewPlayer(
     private fun killProcess() {
         // A paused preview has its writer waiting; let it go so it can finish.
         held = false
+        runCatching { streamConnection?.disconnect() }
+        streamConnection = null
         runCatching { line?.flush() }
         runCatching { process?.destroy() }
         process = null

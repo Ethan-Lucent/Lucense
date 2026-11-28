@@ -145,7 +145,7 @@ object PlaylistLinks {
         "https://api-partner.spotify.com/pathfinder/v1/query"
     )
 
-    internal data class SpotifyEmbedParsed(
+    data class SpotifyEmbedParsed(
         val name: String,
         val entries: List<PlaylistEntry>,
         val accessToken: String?
@@ -181,7 +181,7 @@ object PlaylistLinks {
         return Outcome.Read(ParsedPlaylist(parsed.name, entries), note)
     }
 
-    internal fun parseSpotifyEmbed(data: JSONObject, kind: String, id: String): SpotifyEmbedParsed? {
+    fun parseSpotifyEmbed(data: JSONObject, kind: String, id: String): SpotifyEmbedParsed? {
         val state = data.optJSONObject("props")?.optJSONObject("pageProps")?.optJSONObject("state")
         val entity = state?.optJSONObject("data")?.optJSONObject("entity") ?: return null
         val name = cleanText(entity.optString("name")) ?: cleanText(entity.optString("title")) ?: "Spotify $kind"
@@ -241,9 +241,9 @@ object PlaylistLinks {
         return bestUrl
     }
 
-    internal data class PathfinderPage(val totalCount: Int, val entries: List<PlaylistEntry>, val rawItemCount: Int)
+    data class PathfinderPage(val totalCount: Int, val entries: List<PlaylistEntry>, val rawItemCount: Int)
 
-    internal fun parseSpotifyPathfinderPage(answer: String): PathfinderPage? {
+    fun parseSpotifyPathfinderPage(answer: String): PathfinderPage? {
         val content = runCatching {
             JSONObject(answer).optJSONObject("data")?.optJSONObject("playlistV2")?.optJSONObject("content")
         }.getOrNull() ?: return null
@@ -465,7 +465,7 @@ object PlaylistLinks {
         return results
     }
 
-    internal fun assembleSoundCloudPlaylist(
+    fun assembleSoundCloudPlaylist(
         resolved: JSONObject,
         fetchedById: Map<Long, JSONObject>
     ): ParsedPlaylist {
@@ -484,7 +484,7 @@ object PlaylistLinks {
         return ParsedPlaylist(name, entries)
     }
 
-    internal fun parseSoundCloudTrack(track: JSONObject): PlaylistEntry? {
+    fun parseSoundCloudTrack(track: JSONObject): PlaylistEntry? {
         val rawTitle = cleanText(track.optString("title")) ?: return null
         val uploader = cleanText(track.optJSONObject("user")?.optString("username"))
         val dash = rawTitle.indexOf(" - ")
