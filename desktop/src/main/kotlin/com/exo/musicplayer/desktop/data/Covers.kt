@@ -150,27 +150,52 @@ object Covers {
         }
     }
 
+    /**
+     * Bounded in-run cache of downloaded & encoded artwork by URL, so bulk cover runs
+     * over multi-track albums fetch, square and JPEG-encode shared album art once.
+     */
+    class ArtworkRunCache(private val maxEntries: Int = 128) {
+        internal class Entry(val bytes: ByteArray, val sizes: CoverThumbs.Sizes)
+
+        private val map = object : LinkedHashMap<String, Entry>(32, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Entry>): Boolean =
+                size > maxEntries
+        }
+
+        @Synchronized
+        internal operator fun get(url: String): Entry? = map[url]
+
+        @Synchronized
+        internal operator fun set(url: String, entry: Entry) {
+            map[url] = entry
+        }
+    }
+
     /** Fetches [url], caches it beside the library and, where possible, embeds it. */
     suspend fun fetchAndStore(
         track: DesktopTrack,
         url: String,
-        embedInFile: Boolean
+        embedInFile: Boolean,
+        cache: ArtworkRunCache? = null
     ): Boolean = withContext(Dispatchers.IO) {
-        val bytes = download(url)?.let(Thumbnails::squared) ?: return@withContext false
-        // Encoded once to prove it is a real image, and those encodings are what
-        // is kept, rather than decoding it all over again.
-        val sizes = encode(bytes) ?: return@withContext false
-        val bitmap = Thumbnails.decodeScaled(sizes.large) ?: return@withContext false
+        val entry = cache?.get(url) ?: run {
+            val bytes = download(url)?.let(Thumbnails::squared) ?: return@withContext false
+            // Encoded once to prove it is a real image, and those encodings are what
+            // is kept, rather than decoding it all over again.
+            val sizes = encode(bytes) ?: return@withContext false
+            ArtworkRunCache.Entry(bytes, sizes).also { cache?.set(url, it) }
+        }
+        val bitmap = Thumbnails.decodeScaled(entry.sizes.large) ?: return@withContext false
 
-        downloadedFile(track).writeBytes(bytes)
-        if (embedInFile) runCatching { embed(track.file, bytes) }
+        downloadedFile(track).writeBytes(entry.bytes)
+        if (embedInFile) runCatching { embed(track.file, entry.bytes) }
 
         val path = track.file.absolutePath
         // Embedding changed the song, and with it the key its covers are kept under.
-        disk.keyOf(track.file)?.let { key -> runCatching { disk.write(key, sizes) } }
+        disk.keyOf(track.file)?.let { key -> runCatching { disk.write(key, entry.sizes) } }
         misses -= path
         memory[path] = bitmap
-        keepSmall(path, sizes.small)
+        keepSmall(path, entry.sizes.small)
         revision++
         true
     }
@@ -332,20 +357,25 @@ object Covers {
 
     private fun download(url: String): ByteArray? = runCatching {
         val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 15_000
-            readTimeout = 20_000
+            connectTimeout = 8_000
+            readTimeout = 15_000
             instanceFollowRedirects = true
             setRequestProperty("User-Agent", "Lucense/1.0 (desktop)")
         }
+        var keepAlive = false
         try {
             val code = connection.responseCode
             // Told apart from "there is no such picture", for the lookups that
             // must not call a song coverless because the network was down.
             if (code >= 500 || code == 429) Http.noteTrouble()
             if (code !in 200..299) return null
-            connection.inputStream.use { it.readBytes() }.takeIf { it.size > 512 }
+            // Reading to EOF and closing the stream without disconnect() returns
+            // the TLS socket to the JDK keep-alive pool for the next album cover.
+            val data = connection.inputStream.use { it.readBytes() }.takeIf { it.size > 512 }
+            keepAlive = true
+            data
         } finally {
-            connection.disconnect()
+            if (!keepAlive) runCatching { connection.disconnect() }
         }
     }.onFailure { if (it is java.io.IOException) Http.noteTrouble() }.getOrNull()
 

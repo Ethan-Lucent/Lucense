@@ -1,8 +1,11 @@
 package com.exo.musicplayer.data.recognition
 
+import com.exo.musicplayer.data.lyrics.ProviderBreaker
 import com.exo.musicplayer.data.net.Http
 import com.exo.musicplayer.data.net.HttpTally
-import kotlin.coroutines.EmptyCoroutineContext
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicReferenceArray
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -14,12 +17,42 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
-import java.util.concurrent.atomic.AtomicReferenceArray
 
 /** One place track names, tags and cover art can come from. */
 interface MetadataProvider {
     val label: String
     suspend fun search(query: String, limit: Int): List<MusicMatch>
+}
+
+/**
+ * In-run memo for bulk cover & tag runs so duplicate songs/queries are looked up once.
+ * Lives only for the duration of a single bulk run.
+ */
+class MetadataRunMemo {
+    private val details = ConcurrentHashMap<String, MetadataProviderChain.SongDetails>()
+    private val detailsMissed = ConcurrentHashMap.newKeySet<String>()
+    private val artworkUrls = ConcurrentHashMap<String, String>()
+
+    internal fun getDetails(key: String): Pair<Boolean, MetadataProviderChain.SongDetails?> {
+        details[key]?.let { return true to it }
+        return (key in detailsMissed) to null
+    }
+
+    internal fun putDetails(key: String, value: MetadataProviderChain.SongDetails?) {
+        if (value != null) details[key] = value else detailsMissed += key
+    }
+
+    internal fun getArtworkUrl(key: String): String? = artworkUrls[key]
+
+    internal fun putArtworkUrl(key: String, url: String) {
+        artworkUrls[key] = url
+    }
+
+    internal companion object {
+        private val SPACES = Regex("""\s+""")
+        fun key(vararg parts: String?): String =
+            parts.joinToString("\u0000") { it.orEmpty().trim().replace(SPACES, " ").lowercase(Locale.ROOT) }
+    }
 }
 
 /**
@@ -33,7 +66,11 @@ interface MetadataProvider {
  * [findArtwork] additionally skips results with no image, because a
  * perfect title match that carries no cover is useless to the cover refresh.
  */
-class MetadataProviderChain(private val providers: List<MetadataProvider>) {
+class MetadataProviderChain(
+    private val providers: List<MetadataProvider>,
+    /** Optional circuit breaker: skips providers that fail repeatedly during bulk runs. */
+    private val breaker: ProviderBreaker? = null
+) {
 
     /** What the services are called, in the order they are normally asked. */
     val labels: List<String> get() = providers.map { it.label }
@@ -46,12 +83,13 @@ class MetadataProviderChain(private val providers: List<MetadataProvider>) {
      * blank label leaves the order alone.
      */
     /** The same services without those [isOn] turns down: Settings' choice of cover services. */
-    fun only(isOn: (String) -> Boolean): MetadataProviderChain = MetadataProviderChain(providers.filter { isOn(it.label) })
+    fun only(isOn: (String) -> Boolean): MetadataProviderChain =
+        MetadataProviderChain(providers.filter { isOn(it.label) }, breaker)
 
     fun preferring(label: String?): MetadataProviderChain {
         if (label.isNullOrBlank()) return this
         val first = providers.firstOrNull { it.label.equals(label, ignoreCase = true) } ?: return this
-        return MetadataProviderChain(listOf(first) + providers.filter { it !== first })
+        return MetadataProviderChain(listOf(first) + providers.filter { it !== first }, breaker)
     }
 
     /**
@@ -131,13 +169,29 @@ class MetadataProviderChain(private val providers: List<MetadataProvider>) {
         // Only wakes the loop. Every pass re-reads the results, so a wake-up
         // that is missed loses nothing.
         val wake = Channel<Unit>(Channel.CONFLATED)
-        providers.forEachIndexed { index, provider ->
-            lookups.launch(if (reach != null) Http.counting(reach) else EmptyCoroutineContext) {
-                val found = runCatching { provider.search(query, 5) }.getOrDefault(emptyList())
-                // Results mean somebody answered, whatever connection the provider used.
-                if (found.isNotEmpty()) reach?.answered(200)
-                results.set(index, found)
+        // Per-call tally forwards reach/failure stats to caller's [reach] while letting
+        // finally() close leftover slow sockets immediately once a verdict is reached.
+        val callTally = HttpTally(parent = reach)
+        val jobs = providers.mapIndexed { index, provider ->
+            if (breaker?.skippedFor(provider.label) != null) {
+                results.set(index, emptyList())
                 wake.trySend(Unit)
+                null
+            } else {
+                val providerTally = HttpTally(parent = callTally)
+                lookups.launch(Http.counting(providerTally)) {
+                    val found = runCatching { provider.search(query, 5) }.getOrDefault(emptyList())
+                    // Results mean somebody answered, whatever connection the provider used.
+                    if (found.isNotEmpty() && providerTally.reached == 0) providerTally.answered(200)
+                    if (!callTally.isAbandoned) {
+                        val failed = providerTally.failed > 0 && providerTally.reached == 0
+                        if (failed || providerTally.reached > 0) {
+                            breaker?.record(provider.label, failed = failed)
+                        }
+                    }
+                    results.set(index, found)
+                    wake.trySend(Unit)
+                }
             }
         }
 
@@ -157,6 +211,8 @@ class MetadataProviderChain(private val providers: List<MetadataProvider>) {
                 }
             }
         } finally {
+            callTally.abandon()
+            jobs.forEach { it?.cancel() }
             wake.close()
         }
     }
@@ -174,8 +230,18 @@ class MetadataProviderChain(private val providers: List<MetadataProvider>) {
         patienceMs: Long = 1_500,
         giveUpMs: Long = 15_000,
         reach: HttpTally? = null,
+        memo: MetadataRunMemo? = null,
         use: suspend (url: String) -> T?
     ): T? {
+        val memoKey = memo?.let { MetadataRunMemo.key(query, labels.joinToString(",")) }
+        if (memo != null && memoKey != null) {
+            memo.getArtworkUrl(memoKey)?.let { cachedUrl ->
+                use(cachedUrl)?.let {
+                    reach?.answered(200)
+                    return it
+                }
+            }
+        }
         val tried = HashSet<String>()
         return askAll(query, patienceMs, giveUpMs, reach) { answers, patient, last ->
             for (answer in answers) {
@@ -187,7 +253,10 @@ class MetadataProviderChain(private val providers: List<MetadataProvider>) {
                 }
                 val url = answer.firstNotNullOfOrNull { it.artworkUrl } ?: continue
                 if (!tried.add(url)) continue
-                use(url)?.let { return@askAll Verdict.Done(it) }
+                use(url)?.let {
+                    if (memo != null && memoKey != null) memo.putArtworkUrl(memoKey, url)
+                    return@askAll Verdict.Done(it)
+                }
             }
             if (last) Verdict.Done(null) else Verdict.Wait
         }
@@ -221,8 +290,17 @@ class MetadataProviderChain(private val providers: List<MetadataProvider>) {
         title: String,
         patienceMs: Long = 1_500,
         giveUpMs: Long = 15_000,
-        reach: HttpTally? = null
+        reach: HttpTally? = null,
+        memo: MetadataRunMemo? = null
     ): SongDetails? {
+        val memoKey = memo?.let { MetadataRunMemo.key(artist, title, labels.joinToString(",")) }
+        if (memo != null && memoKey != null) {
+            val (hit, cached) = memo.getDetails(memoKey)
+            if (hit) {
+                reach?.answered(200)
+                return cached
+            }
+        }
         val query = listOfNotNull(artist?.takeIf { it.isNotBlank() }, title).joinToString(" ")
         val wantedTitle = MatchRanker.tokens(title)
 
@@ -247,7 +325,7 @@ class MetadataProviderChain(private val providers: List<MetadataProvider>) {
                 }
         }
 
-        return askAll(query, patienceMs, giveUpMs, reach) { answers, patient, last ->
+        val found = askAll(query, patienceMs, giveUpMs, reach) { answers, patient, last ->
             val matches = answers.mapIndexed { index, answer -> answer?.let { sameSong(index, it) } }
             var waiting = false
 
@@ -283,6 +361,10 @@ class MetadataProviderChain(private val providers: List<MetadataProvider>) {
                 else -> Verdict.Done(details)
             }
         }
+        if (memo != null && memoKey != null && (found != null || reach == null || reach.reached > 0)) {
+            memo.putDetails(memoKey, found)
+        }
+        return found
     }
 
     private companion object {

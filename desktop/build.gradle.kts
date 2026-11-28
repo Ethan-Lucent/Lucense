@@ -132,10 +132,10 @@ compose.desktop {
         jvmArgs("-XX:G1PeriodicGCInterval=20000")
         jvmArgs("-XX:G1PeriodicGCSystemLoadThreshold=0")
 
-        // Dispatchers.IO defaults to 64 threads. Nothing here needs that much
-        // concurrency — the widest fan-out is seven catalogue lookups — and
-        // every thread costs committed stack.
-        jvmArgs("-Dkotlinx.coroutines.io.parallelism=12")
+        // Dispatchers.IO defaults to 64 threads. Bulk cover/tag/lyrics runs fan out
+        // across multiple songs and providers, so 24 gives sockets headroom without
+        // paying the stack cost of 64 idle threads.
+        jvmArgs("-Dkotlinx.coroutines.io.parallelism=24")
 
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Deb, TargetFormat.Rpm)

@@ -2,6 +2,7 @@ package com.exo.musicplayer.desktop.data
 
 import com.exo.musicplayer.data.download.DownloadFormat
 import com.exo.musicplayer.data.download.DownloadQuality
+import com.exo.musicplayer.data.playlist.PlaylistLinks
 import com.exo.musicplayer.desktop.download.DesktopYouTubeBackend
 import com.exo.musicplayer.desktop.download.DownloadProgress
 import com.exo.musicplayer.desktop.download.YtDlp
@@ -35,6 +36,9 @@ internal interface DownloadEngine {
     ): Result<List<File>>
 
     suspend fun playlist(url: String): Pair<YtDlpFlatSearch.Playlist?, String?>
+
+    /** Reads a Spotify, SoundCloud or Apple Music track/album/playlist directly without yt-dlp. */
+    suspend fun readLink(url: String): PlaylistLinks.Outcome = PlaylistLinks.read(url)
 }
 
 /** The real thing. */

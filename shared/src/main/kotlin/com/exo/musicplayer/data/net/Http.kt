@@ -21,7 +21,7 @@ import kotlinx.coroutines.asContextElement
  * tells them apart: a service that was [reached] answered, one that [failed]
  * could not be reached, timed out, or said "try later" (429, 5xx).
  */
-class HttpTally {
+class HttpTally(private val parent: HttpTally? = null) {
     private val reachedCount = AtomicInteger()
     private val failedCount = AtomicInteger()
     private val slowDown = AtomicLong(-1L)
@@ -41,17 +41,20 @@ class HttpTally {
 
     internal fun answered(code: Int) {
         if (Http.isAnswer(code)) reachedCount.incrementAndGet() else failedCount.incrementAndGet()
+        parent?.answered(code)
     }
 
     internal fun unreachable() {
         failedCount.incrementAndGet()
+        parent?.unreachable()
     }
 
     internal fun throttled(ms: Long) {
         slowDown.accumulateAndGet(ms) { a, b -> maxOf(a, b) }
+        parent?.throttled(ms)
     }
 
-    internal val isAbandoned: Boolean get() = abandoned
+    internal val isAbandoned: Boolean get() = abandoned || (parent?.isAbandoned == true)
 
     internal fun opened(connection: HttpURLConnection) {
         open += connection

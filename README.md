@@ -166,7 +166,7 @@ Lucense is **local-first**: there is no telemetry, analytics, crash reporting se
 - **YouTube sign-in (optional):** sign-in cookies stay strictly on your device in Lucense's data folder (`0600` owner-only permissions on Linux) and are only passed to `yt-dlp` / `spotdl` for downloads and *Your YouTube*. YouTube may flag accounts that download heavily; a spare account is recommended.
 - **Discord Rich Presence:** communicates strictly over the local Discord IPC pipe/socket on your machine.
 - **Updates:** queries `https://api.github.com/repos/Ethan-Lucent/Lucense/releases` and verifies downloaded files against SHA-256 hashes over HTTPS. Release binaries and manifests are not yet cryptographically code-signed.
-- **DRM notice:** Lucense does not bypass DRM. Encrypted services (Apple Music, Deezer, NetEase) are used for metadata/previews only; Spotify links are resolved via `spotdl` as YouTube matches. Users are responsible for complying with the terms of third-party services and applicable copyright law.
+- **DRM notice:** Lucense does not bypass DRM. Encrypted services (Apple Music, Deezer, NetEase) are used for metadata/previews only; Spotify track, album, and playlist links read public track metadata and fetch matching recordings from YouTube via `yt-dlp` (with `spotdl` as fallback). Users are responsible for complying with the terms of third-party services and applicable copyright law.
 - **Reporting security issues:** please see [SECURITY.md](SECURITY.md) for private disclosure instructions.
 
 ---
@@ -206,7 +206,7 @@ Desktop builds (Windows and Linux) bundle unmodified upstream binaries so downlo
 |---|---|---|
 | [yt-dlp](https://github.com/yt-dlp/yt-dlp) | Unlicense | Media downloading and link resolution |
 | [FFmpeg](https://github.com/yt-dlp/FFmpeg-Builds) | **GPL-3.0** | Audio conversion, trimming, video audio extraction, Telegram header repair |
-| [spotdl](https://github.com/spotDL/spotify-downloader) | MIT | Matching Spotify links to YouTube |
+| [spotdl](https://github.com/spotDL/spotify-downloader) | MIT | Fallback matcher for Spotify links |
 | [QuickJS-NG](https://github.com/quickjs-ng/quickjs) | MIT | JavaScript engine used by `yt-dlp` (accelerated by [`lucense_solver.py`](desktop/src/main/resources/yt-dlp/lucense_solver.py)) |
 
 > **GPL-3.0 Notice:** Windows and Linux packages redistribute an unmodified upstream **GPL-3.0** FFmpeg binary from [yt-dlp/FFmpeg-Builds](https://github.com/yt-dlp/FFmpeg-Builds). If you redistribute Lucense installers or archives, that binary remains subject to the GPL-3.0 (source available at the upstream link).
