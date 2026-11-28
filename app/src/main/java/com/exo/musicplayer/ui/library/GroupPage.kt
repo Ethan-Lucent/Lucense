@@ -71,6 +71,7 @@ import com.exo.musicplayer.data.library.GroupKeys
 import com.exo.musicplayer.ui.OpenGroupPage
 import com.exo.musicplayer.ui.TrackGroup
 import com.exo.musicplayer.ui.common.ArtworkLarge
+import com.exo.musicplayer.ui.common.FastScrollThumb
 import com.exo.musicplayer.ui.common.TrackRow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -369,6 +370,13 @@ fun GroupPage(
             }
             item(key = "bottom-pad") { Spacer(Modifier.height(24.dp)) }
         }
+
+        FastScrollThumb(
+            listState = listState,
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .padding(top = BAR_HEIGHT)
+        )
 
         // Floating / sticky top bar matching desktop GroupPage.TopBar
         val topFill by animateColorAsState(

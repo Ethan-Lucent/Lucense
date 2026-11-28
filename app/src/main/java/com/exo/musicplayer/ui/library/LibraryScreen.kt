@@ -111,6 +111,7 @@ import com.exo.musicplayer.ui.OpenGroupPage
 import com.exo.musicplayer.ui.Sorting
 import com.exo.musicplayer.ui.TrackGroup
 import com.exo.musicplayer.ui.common.ArtworkLarge
+import com.exo.musicplayer.ui.common.FastScrollBox
 import com.exo.musicplayer.ui.common.TrackRow
 import com.exo.musicplayer.util.asDuration
 import kotlinx.coroutines.launch
@@ -505,22 +506,36 @@ private fun SongsView(
         }
     }
 
-    LazyColumn(Modifier.fillMaxSize(), state = listState) {
-        itemsIndexed(shown, key = { _, track -> track.id }) { index, track ->
-            TrackRow(
-                track = track,
-                isCurrent = track.id == currentTrackId,
-                isPlaying = isPlaying,
-                // Once a selection exists, tapping extends it rather than
-                // starting playback - otherwise picking a second song would
-                // throw the first away.
-                onClick = { if (selecting) onToggleSelect(track) else onPlayFrom(shown, index) },
-                isSelected = track.id in selectedIds,
-                onLongPress = { onToggleSelect(track) },
-                modifier = Modifier.animateItem()
-            )
+    FastScrollBox(
+        listState = listState,
+        labelForIndex = { idx ->
+            val t = shown.getOrNull(idx) ?: return@FastScrollBox null
+            val key = when (sort) {
+                LibrarySort.ARTIST -> t.artist.orEmpty()
+                LibrarySort.ALBUM -> t.album.orEmpty()
+                LibrarySort.YEAR -> t.year?.toString().orEmpty()
+                else -> t.title
+            }.trim()
+            if (sort == LibrarySort.YEAR) key.take(4) else key.firstOrNull()?.uppercase()
         }
-        item { Spacer(Modifier.height(16.dp)) }
+    ) {
+        LazyColumn(Modifier.fillMaxSize(), state = listState) {
+            itemsIndexed(shown, key = { _, track -> track.id }) { index, track ->
+                TrackRow(
+                    track = track,
+                    isCurrent = track.id == currentTrackId,
+                    isPlaying = isPlaying,
+                    // Once a selection exists, tapping extends it rather than
+                    // starting playback - otherwise picking a second song would
+                    // throw the first away.
+                    onClick = { if (selecting) onToggleSelect(track) else onPlayFrom(shown, index) },
+                    isSelected = track.id in selectedIds,
+                    onLongPress = { onToggleSelect(track) },
+                    modifier = Modifier.animateItem()
+                )
+            }
+            item { Spacer(Modifier.height(16.dp)) }
+        }
     }
 }
 
