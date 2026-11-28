@@ -306,27 +306,27 @@ fun TrackActionSheet(
             item {
                 SheetActionRow(
                     "Play next",
-                    "Right after the song that's playing now.",
+                    "Plays right after the song that's on now.",
                     Icons.Default.QueuePlayNext
                 ) { onDismiss(); actions.playNext(track) }
                 SheetActionRow(
                     "Add to queue",
-                    "To the end of what's lined up.",
+                    "Puts the song at the end of what's coming up.",
                     Icons.AutoMirrored.Filled.QueueMusic
                 ) { onDismiss(); actions.addToQueue(track) }
                 SheetActionRow(
                     "Add to playlist",
-                    "Keep it in one of your lists, or start a new one.",
+                    "Pick a playlist to put the song in.",
                     Icons.AutoMirrored.Filled.PlaylistAdd
                 ) { onDismiss(); actions.addToPlaylist(track) }
                 SheetActionRow(
                     if (track.isFavorite) "Remove from favourites" else "Add to favourites",
-                    null,
+                    "Adds the song to your favourites, or takes it out.",
                     if (track.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder
                 ) { onDismiss(); actions.toggleFavorite(track) }
                 SheetActionRow(
                     if (track.rating > 0) "Rated ${track.rating} of 5" else "Rate",
-                    null,
+                    "Give this song a star rating.",
                     if (track.rating > 0) Icons.Default.Star else Icons.Default.StarBorder
                 ) { onDismiss(); actions.rate(track) }
             }
@@ -360,34 +360,38 @@ fun TrackActionSheet(
                 HorizontalDivider(Modifier.padding(vertical = 4.dp))
                 SheetActionRow(
                     "Fix…",
-                    "Look up tags, genres and lyrics for this song.",
+                    "Looks up the right title, artist, cover and lyrics for this song.",
                     Icons.Default.AutoFixHigh
                 ) { onDismiss(); actions.fix(track) }
                 SheetActionRow(
                     "Identify by listening…",
-                    "Match by sound when the name is missing or wrong.",
+                    "Find the real name and details of this song by its name or sound.",
                     Icons.Default.Fingerprint
                 ) { onDismiss(); actions.identify(track) }
                 SheetActionRow(
                     "Edit details…",
-                    "Change title, artist, album, year or genre.",
+                    "Change the title, artist, album, year or genre.",
                     Icons.Default.Edit
                 ) { onDismiss(); actions.edit(track) }
                 SheetActionRow(
                     "Trim…",
-                    "Cut out a section and save it as a new song.",
+                    "Cut the song down and save the cut as a new song.",
                     Icons.Default.ContentCut
                 ) { onDismiss(); actions.trim(track) }
                 SheetActionRow(
                     "Revert to the file's own details",
-                    "Put the tags back to what the audio file itself carries.",
+                    "Undo what Lucense changed and use what the file said.",
                     Icons.Default.Undo
                 ) { onDismiss(); actions.revert(track) }
                 HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                SheetActionRow("Share", null, Icons.Default.Share) { onDismiss(); actions.share(track) }
+                SheetActionRow(
+                    "Share",
+                    "Send this audio file to another app.",
+                    Icons.Default.Share
+                ) { onDismiss(); actions.share(track) }
                 SheetActionRow(
                     "Delete from library…",
-                    null,
+                    "Removes the audio file from the phone along with its plays and ratings.",
                     Icons.Default.Delete,
                     tint = MaterialTheme.colorScheme.error
                 ) { onDismiss(); actions.delete(track) }

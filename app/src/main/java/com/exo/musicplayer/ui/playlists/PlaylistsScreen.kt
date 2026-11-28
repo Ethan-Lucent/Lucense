@@ -458,22 +458,58 @@ private fun PlaylistRow(playlist: PlaylistSummary, actions: PlaylistActions) {
             }
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                 DropdownMenuItem(
-                    text = { Text("Rename…") },
+                    text = {
+                        Column {
+                            Text("Rename…")
+                            Text(
+                                "Gives this playlist a new name.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    },
                     leadingIcon = { Icon(Icons.Default.DriveFileRenameOutline, null) },
                     onClick = { menuOpen = false; renaming = true }
                 )
                 DropdownMenuItem(
-                    text = { Text("Export as a file…") },
+                    text = {
+                        Column {
+                            Text("Export as a file…")
+                            Text(
+                                "Saves this playlist as a file you can keep or use elsewhere.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    },
                     leadingIcon = { Icon(Icons.Default.FileUpload, null) },
                     onClick = { menuOpen = false; actions.export(playlist) }
                 )
                 DropdownMenuItem(
-                    text = { Text("Zip and ship") },
+                    text = {
+                        Column {
+                            Text("Zip and ship")
+                            Text(
+                                "Packs songs into a zip file to share or copy elsewhere.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    },
                     leadingIcon = { Icon(Icons.Default.Archive, null) },
                     onClick = { menuOpen = false; actions.zip(playlist) }
                 )
                 DropdownMenuItem(
-                    text = { Text("Delete playlist…") },
+                    text = {
+                        Column {
+                            Text("Delete playlist…")
+                            Text(
+                                "Removes the playlist. The songs stay in your library.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    },
                     leadingIcon = { Icon(Icons.Default.Delete, null) },
                     onClick = { menuOpen = false; confirmDelete = true }
                 )

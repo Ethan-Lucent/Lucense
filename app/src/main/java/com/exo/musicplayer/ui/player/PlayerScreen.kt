@@ -389,12 +389,18 @@ private fun TopBar(
                 SleepCountdown(sleep)
             }
             DropdownMenu(expanded = sleepMenu, onDismissRequest = { sleepMenu = false }) {
-                Text(
-                    "Sleep timer",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
-                )
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                    Text(
+                        "Sleep timer",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        "Stops the music after a while, or when this song ends.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 SleepTimer.CHOICES.forEach { minutes ->
                     DropdownMenuItem(
                         text = { Text("$minutes minutes") },
@@ -402,12 +408,33 @@ private fun TopBar(
                     )
                 }
                 DropdownMenuItem(
-                    text = { Text("When this song ends") },
+                    text = {
+                        Column {
+                            Text("When this song ends")
+                            Text(
+                                "Stops the music when the song that's on now ends.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    },
                     onClick = { sleepMenu = false; onSleepEndOfSong() }
                 )
                 if (sleep != Sleep.Off) {
                     HorizontalDivider()
-                    DropdownMenuItem(text = { Text("Turn off") }, onClick = { sleepMenu = false; onCancelSleep() })
+                    DropdownMenuItem(
+                        text = {
+                            Column {
+                                Text("Turn off")
+                                Text(
+                                    "Cancels the sleep timer.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        },
+                        onClick = { sleepMenu = false; onCancelSleep() }
+                    )
                 }
             }
         }
@@ -419,40 +446,56 @@ private fun TopBar(
                 if (track != null) {
                     if (!track.album.isNullOrBlank()) {
                         DropdownMenuItem(
-                            text = { Text("Go to album") },
+                            text = { MenuItemLabel("Go to album", track.album) },
                             leadingIcon = { Icon(Icons.Default.Album, null) },
                             onClick = { more = false; onCollapse(); actions.goToAlbum(track) }
                         )
                     }
                     if (!track.artist.isNullOrBlank()) {
                         DropdownMenuItem(
-                            text = { Text("Go to artist") },
+                            text = { MenuItemLabel("Go to artist", track.artist) },
                             leadingIcon = { Icon(Icons.Default.Person, null) },
                             onClick = { more = false; onCollapse(); actions.goToArtist(track) }
                         )
                     }
                     DropdownMenuItem(
-                        text = { Text("Add to playlist") },
+                        text = { MenuItemLabel("Add to playlist", "Pick a playlist to put the song in.") },
                         leadingIcon = { Icon(Icons.AutoMirrored.Filled.PlaylistAdd, null) },
                         onClick = { more = false; actions.addToPlaylist(track) }
                     )
                     DropdownMenuItem(
-                        text = { Text("Fix…") },
+                        text = { MenuItemLabel("Fix…", "Looks up the right title, artist and cover.") },
                         leadingIcon = { Icon(Icons.Default.AutoFixHigh, null) },
                         onClick = { more = false; actions.fix(track) }
                     )
                     DropdownMenuItem(
-                        text = { Text("Edit details…") },
+                        text = { MenuItemLabel("Edit details…", "Change the title, artist, album, year or genre.") },
                         leadingIcon = { Icon(Icons.Default.Edit, null) },
                         onClick = { more = false; actions.edit(track) }
                     )
                     DropdownMenuItem(
-                        text = { Text("Share") },
+                        text = { MenuItemLabel("Share", "Send this audio file to another app.") },
                         leadingIcon = { Icon(Icons.Default.Share, null) },
                         onClick = { more = false; actions.share(track) }
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun MenuItemLabel(title: String, note: String?) {
+    Column {
+        Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (!note.isNullOrBlank()) {
+            Text(
+                note,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
