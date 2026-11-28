@@ -21,7 +21,7 @@ orgJson = "20260719"
 mp3spi = "1.9.5.4"
 vorbisspi = "1.0.3.3"
 jflac = "1.5.2"
-jna = "5.14.0"
+jna = "5.19.1"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
