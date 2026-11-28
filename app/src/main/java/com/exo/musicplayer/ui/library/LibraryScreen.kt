@@ -4,7 +4,9 @@ import com.exo.musicplayer.data.NameSearch
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,10 +29,13 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.CallMerge
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.automirrored.filled.Sort
@@ -38,8 +43,10 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
@@ -83,8 +90,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -97,7 +106,9 @@ import com.exo.musicplayer.data.db.Track
 import com.exo.musicplayer.data.prefs.GroupSort
 import com.exo.musicplayer.data.prefs.LibrarySort
 import com.exo.musicplayer.data.prefs.LibraryView
+import com.exo.musicplayer.ui.GroupMergePlan
 import com.exo.musicplayer.ui.OpenGroupPage
+import com.exo.musicplayer.ui.Sorting
 import com.exo.musicplayer.ui.TrackGroup
 import com.exo.musicplayer.ui.common.ArtworkLarge
 import com.exo.musicplayer.ui.common.TrackRow
@@ -149,6 +160,8 @@ fun LibraryScreen(
     onPlayNext: (List<Track>) -> Unit,
     onAddToQueue: (List<Track>) -> Unit,
     onAddToPlaylist: (List<Track>) -> Unit,
+    onMergeGroups: (List<GroupMergePlan>) -> Unit = {},
+    onClearDuplicates: (List<Track>) -> Unit = {},
     onAddFiles: () -> Unit,
     onAddFolder: () -> Unit,
     onOpenDownload: () -> Unit,
@@ -282,6 +295,8 @@ fun LibraryScreen(
                     sort = albumSort,
                     onSortChange = onAlbumSortChange,
                     onOpen = { onOpenAlbum(it.key) },
+                    onMergeGroups = onMergeGroups,
+                    onClearDuplicates = onClearDuplicates,
                     emptyNote = "No albums yet. Songs with an album in their details gather here."
                 )
 
@@ -294,6 +309,8 @@ fun LibraryScreen(
                     sort = artistSort,
                     onSortChange = onArtistSortChange,
                     onOpen = { onOpenArtist(it.key) },
+                    onMergeGroups = onMergeGroups,
+                    onClearDuplicates = onClearDuplicates,
                     emptyNote = "No artists yet. Songs with an artist in their details gather here."
                 )
             }
@@ -538,6 +555,7 @@ private fun <T> SortChip(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun GroupGrid(
     groups: List<TrackGroup>,
@@ -548,12 +566,20 @@ private fun GroupGrid(
     sort: GroupSort,
     onSortChange: (GroupSort) -> Unit,
     onOpen: (TrackGroup) -> Unit,
+    onMergeGroups: (List<GroupMergePlan>) -> Unit,
+    onClearDuplicates: (List<Track>) -> Unit,
     emptyNote: String
 ) {
     val all = groups
     // An album by its name or who it's by; an artist by name.
     val shown = remember(all, query) { if (query.isBlank()) all else all.filter { NameSearch.matches(query, it.name, it.subtitle) } }
     val focus = remember { FocusRequester() }
+    var pickedKeys by remember(isAlbum) { mutableStateOf(setOf<String>()) }
+    var pickedMergePlan by remember { mutableStateOf<GroupMergePlan?>(null) }
+    var duplicateMergePlans by remember { mutableStateOf<List<GroupMergePlan>?>(null) }
+
+    BackHandler(enabled = pickedKeys.isNotEmpty()) { pickedKeys = emptySet() }
+
     AnimatedVisibility(visible = searchOpen) {
         OutlinedTextField(
             value = query,
@@ -582,17 +608,64 @@ private fun GroupGrid(
     ) {
         val noun = if (isAlbum) (if (all.size == 1) "album" else "albums") else (if (all.size == 1) "artist" else "artists")
         Text(
-            text = if (query.isBlank()) "${all.size} $noun" else "${groups.size} of ${all.size} $noun",
+            text = when {
+                pickedKeys.isNotEmpty() -> "${pickedKeys.size} picked"
+                query.isBlank() -> "${all.size} $noun"
+                else -> "${groups.size} of ${all.size} $noun"
+            },
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f)
         )
+        if (pickedKeys.isNotEmpty()) {
+            TextButton(onClick = { pickedKeys = emptySet() }) { Text("Unpick") }
+        }
         SortChip(
             sort.label,
             GroupSort.entries.filter { if (isAlbum) it.albums else it.artists }.map { it to it.label },
             sort,
             onSortChange
         )
+    }
+    if (groups.isNotEmpty()) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (pickedKeys.size >= 2) {
+                Button(
+                    onClick = {
+                        val selected = groups.filter { it.key in pickedKeys }
+                        if (selected.size >= 2) pickedMergePlan = Sorting.mergePlan(isAlbum, selected)
+                    },
+                    contentPadding = PaddingValues(horizontal = 14.dp)
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.CallMerge, null, Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Merge ${pickedKeys.size}")
+                }
+            }
+            AssistChip(
+                onClick = { duplicateMergePlans = Sorting.duplicateMergePlans(isAlbum, groups) },
+                label = { Text("Merge duplicates") },
+                leadingIcon = { Icon(Icons.AutoMirrored.Filled.CallMerge, null, Modifier.size(16.dp)) }
+            )
+            AssistChip(
+                onClick = {
+                    val scope = groups
+                        .filter { pickedKeys.isEmpty() || it.key in pickedKeys }
+                        .flatMap { it.tracks }
+                        .distinctBy { it.id }
+                    onClearDuplicates(scope)
+                },
+                label = { Text("Clear duplicates") },
+                leadingIcon = { Icon(Icons.Default.ContentCopy, null, Modifier.size(16.dp)) }
+            )
+        }
     }
     if (groups.isEmpty()) {
         Text(
@@ -614,8 +687,52 @@ private fun GroupGrid(
         modifier = Modifier.fillMaxSize()
     ) {
         items(groups, key = { it.key }) { group ->
-            Column(Modifier.clickable { onOpen(group) }) {
-                ArtworkLarge(track = group.cover, modifier = Modifier.aspectRatio(1f))
+            val picked = group.key in pickedKeys
+            Column(
+                Modifier
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(if (picked) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else Color.Transparent)
+                    .combinedClickable(
+                        onClick = {
+                            if (pickedKeys.isNotEmpty()) {
+                                pickedKeys = if (picked) pickedKeys - group.key else pickedKeys + group.key
+                            } else {
+                                onOpen(group)
+                            }
+                        },
+                        onLongClick = {
+                            pickedKeys = if (picked) pickedKeys - group.key else pickedKeys + group.key
+                        }
+                    )
+                    .padding(6.dp),
+                horizontalAlignment = if (isAlbum) Alignment.Start else Alignment.CenterHorizontally
+            ) {
+                Box {
+                    ArtworkLarge(
+                        track = group.cover,
+                        modifier = Modifier
+                            .aspectRatio(1f)
+                            .then(if (isAlbum) Modifier else Modifier.clip(CircleShape))
+                    )
+                    if (picked) {
+                        Box(
+                            Modifier
+                                .padding(8.dp)
+                                .size(26.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary)
+                                .align(Alignment.TopStart),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Default.Check,
+                                contentDescription = "Selected",
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
                 Spacer(Modifier.height(8.dp))
                 Text(
                     group.name,
@@ -635,6 +752,30 @@ private fun GroupGrid(
                 )
             }
         }
+    }
+
+    pickedMergePlan?.let { plan ->
+        PickedMergeDialog(
+            plan = plan,
+            onMerge = { confirmed ->
+                pickedMergePlan = null
+                pickedKeys = emptySet()
+                onMergeGroups(listOf(confirmed))
+            },
+            onDismiss = { pickedMergePlan = null }
+        )
+    }
+
+    duplicateMergePlans?.let { plans ->
+        DuplicateMergesDialog(
+            isAlbum = isAlbum,
+            plans = plans,
+            onMerge = { chosen ->
+                duplicateMergePlans = null
+                onMergeGroups(chosen)
+            },
+            onDismiss = { duplicateMergePlans = null }
+        )
     }
 }
 

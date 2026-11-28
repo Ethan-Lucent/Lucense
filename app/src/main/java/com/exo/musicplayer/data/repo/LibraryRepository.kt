@@ -9,8 +9,10 @@ import com.exo.musicplayer.data.db.SmartPlaylist
 import com.exo.musicplayer.data.db.Track
 import com.exo.musicplayer.data.ingest.FileTags
 import com.exo.musicplayer.data.library.Genres
+import com.exo.musicplayer.data.library.GroupKeys
 import com.exo.musicplayer.data.library.SearchQuery
 import com.exo.musicplayer.data.recognition.MusicMatch
+import com.exo.musicplayer.ui.GroupMergePlan
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
@@ -137,6 +139,49 @@ class LibraryRepository(context: Context) {
         )
         if (updated != fresh) trackDao.update(updated)
         updated
+    }
+
+    /** Merges album or artist groups into unified names in a single transaction. */
+    suspend fun mergeGroups(plans: List<GroupMergePlan>): Int = withContext(Dispatchers.IO) {
+        if (plans.isEmpty()) return@withContext 0
+        var updatedCount = 0
+        db.withTransaction {
+            for (plan in plans) {
+                val targetName = plan.name.trim()
+                if (targetName.isEmpty()) continue
+                val songs = plan.groups.flatMap { it.tracks }.distinctBy { it.id }
+                if (plan.isAlbum) {
+                    val targetArtist = plan.artist.trim().takeIf { it.isNotEmpty() }
+                    for (track in songs) {
+                        val fresh = trackDao.findById(track.id) ?: continue
+                        val updated = fresh.copy(
+                            album = targetName,
+                            albumArtist = targetArtist ?: fresh.albumArtist
+                        )
+                        if (updated != fresh) {
+                            trackDao.update(updated)
+                            updatedCount++
+                        }
+                    }
+                } else {
+                    val fromKeys = plan.groups.map { GroupKeys.caseKey(it.name) }.toSet()
+                    for (track in songs) {
+                        val fresh = trackDao.findById(track.id) ?: continue
+                        val newArtist = fresh.artist?.let { GroupKeys.renameInCredit(it, fromKeys, targetName) }
+                        val newAlbumArtist = fresh.albumArtist?.let { GroupKeys.renameInCredit(it, fromKeys, targetName) }
+                        val updated = fresh.copy(
+                            artist = newArtist ?: fresh.artist,
+                            albumArtist = newAlbumArtist ?: fresh.albumArtist
+                        )
+                        if (updated != fresh) {
+                            trackDao.update(updated)
+                            updatedCount++
+                        }
+                    }
+                }
+            }
+        }
+        updatedCount
     }
 
     /**

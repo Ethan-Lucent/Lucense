@@ -251,6 +251,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _groupStack.value = emptyList()
     }
 
+    fun mergeGroups(plans: List<GroupMergePlan>) = viewModelScope.launch {
+        val count = runCatching { library.mergeGroups(plans) }.getOrDefault(0)
+        _notice.value = if (count == 0) {
+            "Nothing needed updating."
+        } else {
+            "Merged $count ${if (count == 1) "song" else "songs"}."
+        }
+    }
+
     private fun pushGroup(ref: GroupRef) {
         val cur = _groupStack.value
         if (cur.lastOrNull() == ref) return
@@ -910,10 +919,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * listened to once - thirty seconds from its middle - and the print kept,
      * so a second scan only listens to songs added since.
      */
-    fun scanDuplicates() = viewModelScope.launch {
+    fun scanDuplicates(scopeTracks: List<Track>? = null) = viewModelScope.launch {
         if (_duplicateScanning.value) return@launch
         _duplicateScanning.value = true
-        val songs = library.allTracks()
+        val songs = scopeTracks ?: library.allTracks()
         val prints = HashMap<Long, IntArray>()
         printDao.all().forEach { stored -> AudioPrint.decode(stored.data)?.let { prints[stored.trackId] = it } }
         val todo = songs.filter { it.id !in prints }

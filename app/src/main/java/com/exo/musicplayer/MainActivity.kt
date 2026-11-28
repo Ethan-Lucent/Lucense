@@ -582,6 +582,11 @@ private fun AppScaffold(
                         onPlayNext = { viewModel.playNext(it) },
                         onAddToQueue = { viewModel.addToQueue(it) },
                         onAddToPlaylist = { addingToPlaylist = it },
+                        onMergeGroups = viewModel::mergeGroups,
+                        onClearDuplicates = { scopeTracks ->
+                            showDuplicates = true
+                            viewModel.scanDuplicates(scopeTracks)
+                        },
                         onAddFiles = { audioImportLauncher.launchOrExplain(AUDIO_MIME_TYPES, context) },
                         onAddFolder = { folderImportLauncher.launchOrExplain(null, context) },
                         onOpenDownload = { showDownload = true },
