@@ -10,7 +10,7 @@ media3 = "1.4.1"
 room = "2.6.1"
 coil = "2.7.0"
 ytdlp = "0.18.1"
-desugarJdkLibs = "2.1.2"
+desugarJdkLibs = "2.1.5"
 # MPRIS on Linux: the desktop's media keys and media controls.
 dbusJava = "5.2.2"
 composeMultiplatform = "1.7.3"
