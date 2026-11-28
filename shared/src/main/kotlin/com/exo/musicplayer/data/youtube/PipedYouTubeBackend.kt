@@ -5,47 +5,82 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.URLEncoder
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * The fast path for YouTube search: Piped, a keyless privacy front-end.
  *
  * Worth having despite being unreliable, for two reasons measured against the
- * live endpoints: it answers in about 440 ms where a yt-dlp search takes 3.3
- * seconds on a desktop and longer on a phone, and it carries the upload date
- * ("2 months ago") and channel avatar that yt-dlp's flat mode does not report.
+ * live endpoints: a healthy instance answers quickly where a yt-dlp search spawns
+ * a separate process, and it carries upload dates and channel avatars that yt-dlp's
+ * flat mode does not report.
  *
- * It is emphatically not trusted to be up. Of fourteen instances checked, two
- * answered; the rest returned 5xx or would not resolve at all. So the whole
- * backend is treated as an optimisation — [YouTubeSearch] falls through to
- * yt-dlp whenever this comes back empty, and nothing here throws.
- *
- * `filter=videos`, not `music_songs`. The YouTube Music filter returns rows
- * with `views: -1`, `uploadedDate: null` and `shortDescription: null` — no view
- * counts, no dates, no descriptions, and a 120 px square thumbnail. The regular
- * video search returns all of it.
+ * Instances rot regularly, so dead/failing instances are placed on a cooldown
+ * ([cooldownMs]) and the last working instance is promoted to the front. That way
+ * bulk runs and playlist downloads never waste seconds retrying dead instances on
+ * every single song.
  */
 class PipedYouTubeBackend(
-    private val instances: List<String> = INSTANCES
+    private val instances: List<String> = INSTANCES,
+    private val cooldownMs: Long = DEFAULT_COOLDOWN_MS,
+    private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
+    private val fetch: (String) -> String? = { url ->
+        Http.get(url, mapOf("Accept" to "application/json"), limits = LIMITS)
+    }
 ) : YouTubeBackend {
 
     override val label = "Piped"
 
+    private val deadUntil = ConcurrentHashMap<String, Long>()
+    private val preferred = AtomicReference<String?>(null)
+
     override suspend fun search(query: String, limit: Int): List<YouTubeVideo> =
         withContext(Dispatchers.IO) {
+            if (instances.isEmpty()) return@withContext emptyList()
             val encoded = URLEncoder.encode(query.trim(), "UTF-8")
-            for (instance in instances) {
-                val body = Http.get(
-                    "$instance/search?q=$encoded&filter=videos",
-                    mapOf("Accept" to "application/json")
-                ) ?: continue
+            val now = clock()
+            val ordered = orderedCandidates(now)
+            for (instance in ordered) {
+                val body = fetch("$instance/search?q=$encoded&filter=videos")
+                if (body == null) {
+                    deadUntil[instance] = now + cooldownMs
+                    preferred.compareAndSet(instance, null)
+                    continue
+                }
                 val parsed = parse(body, limit)
+                if (parsed == null) {
+                    // Non-JSON or error page (e.g. Cloudflare HTML): treat as unhealthy.
+                    deadUntil[instance] = now + cooldownMs
+                    preferred.compareAndSet(instance, null)
+                    continue
+                }
+                deadUntil.remove(instance)
+                preferred.set(instance)
                 if (parsed.isNotEmpty()) return@withContext parsed
             }
             emptyList()
         }
 
-    private fun parse(body: String, limit: Int): List<YouTubeVideo> = runCatching {
-        val items = JSONObject(body).optJSONArray("items") ?: return emptyList()
+    private fun orderedCandidates(now: Long): List<String> {
+        val pref = preferred.get()
+        val healthy = ArrayList<String>(instances.size)
+        if (pref != null && pref in instances && (deadUntil[pref] ?: Long.MIN_VALUE) <= now) {
+            healthy += pref
+        }
+        for (instance in instances) {
+            if (instance == pref) continue
+            if ((deadUntil[instance] ?: Long.MIN_VALUE) <= now) healthy += instance
+        }
+        if (healthy.isNotEmpty()) return healthy
+        // Every instance is on cooldown: probe only the one whose cooldown expires soonest.
+        val earliest = instances.minByOrNull { deadUntil[it] ?: Long.MIN_VALUE }
+        return listOfNotNull(earliest)
+    }
+
+    /** Returns null when [body] isn't a valid Piped search payload; empty list when valid with 0 items. */
+    private fun parse(body: String, limit: Int): List<YouTubeVideo>? = runCatching {
+        val items = JSONObject(body).optJSONArray("items") ?: return null
         val out = ArrayList<YouTubeVideo>(minOf(items.length(), limit))
         for (index in 0 until items.length()) {
             if (out.size >= limit) break
@@ -65,11 +100,8 @@ class PipedYouTubeBackend(
                 channel = item.optString("uploaderName").takeIf { it.isNotBlank() }
                     ?: "Unknown channel",
                 channelVerified = item.optBoolean("uploaderVerified", false),
-                // The only field worth taking from the instance verbatim: it is
-                // the one thing that cannot be derived from the video id.
                 channelAvatarUrl = item.optString("uploaderAvatar")
                     .takeIf { it.isNotBlank() && it != "null" },
-                // -1 is Piped's "unknown", not a real count.
                 viewCount = item.optLong("views", -1L).takeIf { it >= 0 },
                 uploadedText = item.optString("uploadedDate")
                     .takeIf { it.isNotBlank() && it != "null" },
@@ -81,21 +113,21 @@ class PipedYouTubeBackend(
             )
         }
         out
-    }.getOrDefault(emptyList())
+    }.getOrNull()
 
     private companion object {
+        const val DEFAULT_COOLDOWN_MS = 10L * 60 * 1000
+        val LIMITS = Http.Limits(connectMs = 2_500, readMs = 4_000)
+
         /**
-         * Confirmed answering `search?filter=videos` when this was written.
-         * Ordered fastest-first as measured; the list rots, which is why there
-         * is a fallback backend rather than a longer list.
+         * Confirmed answering `search?filter=videos` with valid JSON;
+         * dead instances are automatically cooled down at runtime.
          */
         val INSTANCES = listOf(
             "https://api.piped.private.coffee",
             "https://pipedapi.ducks.party",
             "https://pipedapi.kavin.rocks",
-            "https://pipedapi.adminforge.de",
-            "https://pipedapi.reallyaweso.me",
-            "https://piped-api.lunar.icu"
+            "https://pipedapi.adminforge.de"
         )
     }
 }

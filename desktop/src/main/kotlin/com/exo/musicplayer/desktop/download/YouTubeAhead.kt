@@ -168,11 +168,39 @@ object YouTubeAhead {
         return answers
     }
 
-    /** Keeps [answer] and hands it to whoever waits for that video. */
+    /** Keeps [answer] and hands it to whoever waits for that video, bounding memory and disk files. */
     internal fun answered(answer: Found) {
         found[answer.id] = answer
         reading.remove(answer.id)?.complete(answer)
+        pruneIfNeeded()
     }
+
+    /** Drops expired entries and caps the in-memory + on-disk cache at [MAX_FOUND]. */
+    private fun pruneIfNeeded() {
+        if (found.size <= MAX_FOUND) return
+        val now = System.currentTimeMillis()
+        for ((id, entry) in found.entries) {
+            if (now >= entry.expiresAt - MARGIN_MS || !entry.info.isFile) {
+                found.remove(id, entry)
+                runCatching { entry.info.delete() }
+            }
+        }
+        if (found.size <= MAX_FOUND) return
+        val oldest = found.entries.sortedBy { it.value.readAt }.take(found.size - MAX_FOUND)
+        for ((id, entry) in oldest) {
+            if (found.remove(id, entry)) runCatching { entry.info.delete() }
+        }
+    }
+
+    /** Drops all queued/cached ahead entries and kills active ahead processes on app exit. */
+    fun clear() {
+        synchronized(waiting) { waiting.clear() }
+        activeProcesses.forEach { p -> runCatching { p.destroyForcibly() } }
+        activeProcesses.clear()
+        found.keys.toList().forEach(::forget)
+    }
+
+    private val activeProcesses = ConcurrentHashMap.newKeySet<Process>()
 
     /** Who reads a batch of videos: yt-dlp, except where a test puts something of its own. */
     @Volatile
@@ -183,10 +211,11 @@ object YouTubeAhead {
 
     /** Runs yt-dlp over [ids], keeping each answer as it comes; what it couldn't read is answered null. */
     private fun readWithYtDlp(ids: List<String>) {
+        var process: Process? = null
         try {
             val exe = ToolPaths.ytDlp
             if (!exe.isFile) return
-            val process = ProcessBuilder(
+            val started = ProcessBuilder(
                 buildList {
                     add(exe.absolutePath)
                     // One JSON document a line, a line a video, each as soon as it is read.
@@ -196,16 +225,39 @@ object YouTubeAhead {
                     ids.forEach { add("https://www.youtube.com/watch?v=$it") }
                 }
             ).redirectErrorStream(false).also(NetworkProxy::configure).start()
-            Thread { runCatching { process.errorStream.use { it.readBytes() } } }.apply { isDaemon = true; start() }
-            process.inputStream.bufferedReader(Charsets.UTF_8).useLines { lines ->
-                lines.forEach { line ->
-                    val answer = runCatching { keep(line) }.getOrNull() ?: return@forEach
-                    answered(answer)
+            process = started
+            activeProcesses += started
+            Thread({
+                runCatching {
+                    started.errorStream.use { input ->
+                        val buf = ByteArray(4096)
+                        while (input.read(buf) >= 0) { /* discard */ }
+                    }
                 }
+            }, "yt-ahead-stderr").apply { isDaemon = true; start() }
+            val watchdog = Thread({
+                if (!runCatching { started.waitFor(AHEAD_TIMEOUT_SECONDS, java.util.concurrent.TimeUnit.SECONDS) }.getOrDefault(false)) {
+                    started.destroyForcibly()
+                }
+            }, "yt-ahead-timeout").apply { isDaemon = true; start() }
+            try {
+                started.inputStream.bufferedReader(Charsets.UTF_8).useLines { lines ->
+                    lines.forEach { line ->
+                        val answer = runCatching { keep(line) }.getOrNull() ?: return@forEach
+                        answered(answer)
+                    }
+                }
+                started.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)
+            } finally {
+                watchdog.interrupt()
             }
-            process.waitFor()
         } catch (_: Exception) {
             // Answered by the caller, as not read.
+        } finally {
+            process?.let { p ->
+                activeProcesses -= p
+                if (p.isAlive) p.destroyForcibly()
+            }
         }
     }
 
@@ -229,6 +281,8 @@ object YouTubeAhead {
     private const val WORKERS = 2
     private const val BATCH = 3
     internal const val MAX_WAITING = 24
+    internal const val MAX_FOUND = 64
+    private const val AHEAD_TIMEOUT_SECONDS = 90L
 
     /** Given up on this long before YouTube says it ends: a download may take a while. */
     private const val MARGIN_MS = 30L * 60 * 1000

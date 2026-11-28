@@ -192,12 +192,18 @@ fun RemoteImage(
     }
 }
 
-private object RemoteImages {
+internal object RemoteImages {
 
-    private val memory = Thumbnails.ByteBudgetCache(budget = 24L * 1024 * 1024)
+    private const val REMOTE_MAX_EDGE = 160
+    private val memory = Thumbnails.ByteBudgetCache(budget = 8L * 1024 * 1024)
     private val failed = Thumbnails.BoundedKeySet()
 
     fun cached(url: String): ImageBitmap? = memory[url]
+
+    /** Frees cached search/discover thumbnails when the window hides to the tray. */
+    fun clear() {
+        memory.clear()
+    }
 
     suspend fun load(url: String): ImageBitmap? =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -207,24 +213,27 @@ private object RemoteImages {
             val bytes = runCatching {
                 val connection = (java.net.URL(url).openConnection()
                     as java.net.HttpURLConnection).apply {
-                    connectTimeout = 12_000
+                    connectTimeout = 8_000
                     readTimeout = 15_000
                     instanceFollowRedirects = true
                     setRequestProperty("User-Agent", "Lucense/1.0 (desktop)")
                 }
+                var keepAlive = false
                 try {
                     // Cover Art Archive 404s for releases with no art, which is
                     // normal rather than an error worth surfacing.
                     if (connection.responseCode !in 200..299) return@runCatching null
-                    connection.inputStream.use { it.readBytes() }
+                    val data = connection.inputStream.use { it.readBytes() }
+                    keepAlive = true
+                    data
                 } finally {
-                    connection.disconnect()
+                    if (!keepAlive) runCatching { connection.disconnect() }
                 }
             }.getOrNull()
 
-            // Search results are shown at 42dp, so full-size covers are pure
-            // waste here even more than in the library.
-            val decoded = bytes?.let { Thumbnails.decodeScaled(it) }
+            // Search results are shown at 42–64dp, so 160px stays sharp on HiDPI
+            // while using ~2.5x less RAM per cached thumbnail than 256px.
+            val decoded = bytes?.let { Thumbnails.decodeScaled(it, maxEdge = REMOTE_MAX_EDGE) }
             if (decoded == null) failed += url else memory[url] = decoded
             decoded
         }

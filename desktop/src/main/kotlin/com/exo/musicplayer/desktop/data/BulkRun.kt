@@ -126,10 +126,9 @@ internal suspend fun <T> workThroughQueue(
         val crew = launch crew@{
             repeat(workers) {
                 launch {
-                    var first = true
+                    var paceNext = false
                     for (track in work) {
-                        if (!first && paceMs > 0) delay(paceMs)
-                        first = false
+                        if (paceNext && paceMs > 0) delay(paceMs)
                         inFlight += label(track)
                         report()
                         var failure: BulkFailure? = null
@@ -152,6 +151,9 @@ internal suspend fun <T> workThroughQueue(
                         }
                         // Stopped while this song was out: whatever came back is not a real answer.
                         currentCoroutineContext().ensureActive()
+                        // Local skips (already had art/lyrics/tags) made no network requests,
+                        // so don't burn a pacing sleep before the next track.
+                        paceNext = outcome != BulkOutcome.ALREADY_HAD
                         when (outcome) {
                             BulkOutcome.UPDATED -> updated++
                             BulkOutcome.ALREADY_HAD -> alreadyHad++

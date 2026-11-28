@@ -8,6 +8,8 @@ import com.exo.musicplayer.data.download.DownloadQuality
 import com.exo.musicplayer.data.download.LinkResolver
 import com.exo.musicplayer.data.download.ResolvedLink
 import com.exo.musicplayer.data.download.YouTubeTrouble
+import com.exo.musicplayer.data.playlist.PlaylistEntry
+import com.exo.musicplayer.data.playlist.PlaylistLinks
 import com.exo.musicplayer.data.recognition.MusicMatch
 import com.exo.musicplayer.data.youtube.YouTubeFormat
 import com.exo.musicplayer.data.youtube.YouTubeLinkFinder
@@ -182,20 +184,48 @@ internal class Downloader(
      * all three, then downloaded like anything else. Returns the entry's id,
      * for following it in [downloads], or null when nothing was queued.
      */
-    fun downloadSong(artist: String, title: String, durationMs: Long?): Long? = queueDownload(
+    fun downloadSong(
+        artist: String,
+        title: String,
+        durationMs: Long?,
+        hint: CoverHint? = null
+    ): Long? = queueDownload(
         listOf(artist, title).filter { it.isNotBlank() }.joinToString(" - "),
         YouTubeLinkFinder.Wanted(
             title = title,
             artist = artist.takeIf { it.isNotBlank() },
             durationMs = durationMs?.takeIf { it > 0 }
-        )
+        ),
+        hint = hint
     )
 
     /**
-     * Songs downloading by name at once. A whole album asked for together
-     * would otherwise be a dozen searches and a dozen yt-dlps side by side.
+     * Songs downloading concurrently from batch/playlist imports. Paced gently
+     * between launches so a 100-track import runs briskly without spawning a
+     * hundred yt-dlp processes at once.
      */
-    private val songSlots = Semaphore(2)
+    private val songSlots = Semaphore(4)
+
+    /** Queues a direct track URL (e.g. from an imported SoundCloud/YouTube playlist) under [songSlots]. */
+    internal fun queueBatchDownload(url: String, display: String = url, hint: CoverHint? = null): Long? {
+        if (url.isBlank()) return null
+        if (!tools.ready) {
+            toolNote = "Install yt-dlp first — one click, about 12 MB."
+            return null
+        }
+        val entry = DownloadEntry(
+            id = System.nanoTime(),
+            target = url,
+            display = display,
+            hint = hint
+        )
+        synchronized(queueLock) { downloads = downloads + entry }
+        scope.launch {
+            update(entry.id) { it.status = "Waiting…" }
+            songSlots.withPermit { runDownload(entry, url, song = null) }
+        }
+        return entry.id
+    }
 
     fun queueDownload(url: String, song: YouTubeLinkFinder.Wanted?): Long? = queueDownload(url, song, hint = null)
 
@@ -361,7 +391,7 @@ internal class Downloader(
                         tally.withLock { report(video.title) }
 
                         val fetched = fetch(video.watchUrl, wholePlaylist = false) { progress ->
-                            if (progress.line.isNotBlank()) downloadLog = (downloadLog + progress.line).takeLast(200)
+                            if (progress.percent == null) appendLog(progress.line)
                         }
                         val files = fetched.result.getOrDefault(emptyList())
 
@@ -424,8 +454,8 @@ internal class Downloader(
     private val searchPrefix = Regex("""^ytsearch\d*:""", RegexOption.IGNORE_CASE)
 
     private suspend fun runDownload(entry: DownloadEntry, url: String, song: YouTubeLinkFinder.Wanted?) {
-        if (isSpotify(url)) {
-            downloadWithSpotdl(entry.id, url)
+        if (song == null && isSpotify(url)) {
+            downloadSpotify(entry, url)
             return
         }
 
@@ -468,6 +498,11 @@ internal class Downloader(
         if (song == null && LinkResolver.isYouTubePlaylist(target, downloadPlaylist)) {
             downloadSongsOf(entry, target)
             return
+        }
+        // SoundCloud sets (and on.soundcloud.com short links that redirect to sets) are
+        // resolved in one fast API v2 pass and downloaded in parallel song-by-song.
+        if (song == null && LinkResolver.isSoundCloudPlaylist(target)) {
+            if (downloadSoundCloudPlaylistIfSet(entry, target)) return
         }
 
         update(entry.id) { it.status = "Starting…" }
@@ -616,19 +651,267 @@ internal class Downloader(
         }
     }
 
-    private fun isSpotify(url: String): Boolean =
-        runCatching { java.net.URI(url).host.orEmpty().lowercase() }
-            .getOrDefault("")
-            .contains("spotify.com")
+    private fun isSpotify(url: String): Boolean = LinkResolver.isSpotify(url)
 
     /**
-     * Hands a Spotify link to spotdl.
+     * Resolves a Spotify track, album or playlist directly via Spotify's public embed /
+     * Pathfinder pages, then matches each track on YouTube ([YouTubeLinkFinder]) and
+     * downloads via yt-dlp in parallel with [DownloadArchive] resume and live progress.
      *
-     * spotdl reads Spotify's metadata and fetches the matching recording from
-     * YouTube; Spotify's own audio is encrypted and no tool can download it. So
-     * what arrives is a match rather than the Spotify file — usually the same
-     * recording, occasionally a live take or a remaster. The note says so on the
-     * row rather than leaving it to be discovered on listening.
+     * Falls back to `spotdl` only if Spotify's embed page cannot be read and `spotdl` is installed.
+     */
+    private suspend fun downloadSpotify(entry: DownloadEntry, url: String) {
+        update(entry.id) {
+            it.status = "Reading Spotify…"
+            it.note = "Spotify's audio is DRM protected, so Lucense reads the track names " +
+                "and fetches the matching recordings from YouTube via yt-dlp."
+        }
+        when (val outcome = engine.readLink(url)) {
+            is PlaylistLinks.Outcome.Read -> {
+                val entries = outcome.playlist.entries
+                if (entries.size == 1) {
+                    val track = entries.first()
+                    val wanted = YouTubeLinkFinder.Wanted(
+                        title = track.title,
+                        artist = track.artist,
+                        durationMs = track.durationMs.takeIf { it > 0 }
+                    )
+                    val hint = CoverHint(
+                        query = wanted.query,
+                        artworkUrl = track.coverUrl,
+                        provider = "Spotify"
+                    )
+                    update(entry.id) {
+                        it.display = "Spotify · ${track.display}"
+                        it.status = "Finding it on YouTube…"
+                    }
+                    val ytUrl = findYouTubeLink(entry.id, wanted) ?: return
+                    update(entry.id) { it.status = "Starting…" }
+                    val result = fetch(ytUrl, wholePlaylist = false) { progress ->
+                        onDownloadProgress(entry.id, progress)
+                    }.result
+                    result.fold(
+                        onSuccess = { files ->
+                            update(entry.id) {
+                                it.done = true
+                                it.percent = 1f
+                                it.files = files
+                                it.status = if (files.isEmpty()) {
+                                    "Finished, but nothing was produced."
+                                } else {
+                                    "Saved ${files.size} file${if (files.size == 1) "" else "s"}"
+                                }
+                            }
+                            landed(entry.id, files, hint)
+                        },
+                        onFailure = { error ->
+                            update(entry.id) {
+                                it.done = true
+                                it.failed = true
+                                it.status = error.message ?: "Download failed."
+                            }
+                        }
+                    )
+                } else {
+                    downloadEntriesOf(
+                        entry = entry,
+                        service = "Spotify",
+                        title = outcome.playlist.name,
+                        entries = entries,
+                        extraNote = outcome.note
+                    )
+                }
+            }
+            is PlaylistLinks.Outcome.Problem -> {
+                if (tools.spotdl) {
+                    downloadWithSpotdl(entry.id, url)
+                } else {
+                    update(entry.id) {
+                        it.done = true
+                        it.failed = true
+                        it.status = outcome.message
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Resolves a SoundCloud set fast via [PlaylistLinks.read] and downloads its tracks
+     * directly in parallel. Returns false when the link isn't a multi-track set (or
+     * couldn't be read directly), letting the normal yt-dlp path take over cleanly.
+     */
+    private suspend fun downloadSoundCloudPlaylistIfSet(entry: DownloadEntry, url: String): Boolean {
+        val isExplicitSet = "/sets/" in url.lowercase()
+        if (isExplicitSet) update(entry.id) { it.status = "Reading SoundCloud playlist…" }
+        val outcome = engine.readLink(url) as? PlaylistLinks.Outcome.Read ?: return false
+        val entries = outcome.playlist.entries
+        if (entries.size <= 1 && !isExplicitSet) return false
+        if (entries.isEmpty()) return false
+        downloadEntriesOf(
+            entry = entry,
+            service = "SoundCloud",
+            title = outcome.playlist.name,
+            entries = entries,
+            extraNote = outcome.note
+        )
+        return true
+    }
+
+    /**
+     * Downloads a resolved list of [PlaylistEntry] songs in parallel via yt-dlp.
+     *
+     * Entries with a direct [PlaylistEntry.link] (SoundCloud, YouTube) are downloaded
+     * straight from that URL; metadata-only entries (Spotify, Apple Music) are matched on
+     * YouTube with [YouTubeLinkFinder] using their exact artist, title and duration first.
+     */
+    private suspend fun downloadEntriesOf(
+        entry: DownloadEntry,
+        service: String,
+        title: String,
+        entries: List<PlaylistEntry>,
+        extraNote: String? = null
+    ) {
+        update(entry.id) { it.display = "$service · $title" }
+
+        val saved = ArrayList<File>()
+        val missed = ArrayList<String>()
+        var already = 0
+        var finished = 0
+        var refusalsRunning = 0
+        var stopped = false
+        var holdUntil = 0L
+        var lastStart = 0L
+
+        val tally = Mutex()
+        val gate = Mutex()
+        val next = AtomicInteger(0)
+
+        fun report(now: String?) = update(entry.id) {
+            it.status = "$finished of ${entries.size}"
+            if (now != null) it.note = now
+            it.percent = (finished + 0.05f) / entries.size
+            it.files = saved.toList()
+        }
+        report(null)
+
+        coroutineScope {
+            repeat(minOf(PLAYLIST_WORKERS, entries.size)) {
+                launch {
+                    while (true) {
+                        if (tally.withLock { stopped }) break
+                        val index = next.getAndIncrement()
+                        if (index >= entries.size) break
+                        val item = entries[index]
+                        val archiveKey = item.externalId
+                            ?: item.link
+                            ?: "${service.lowercase()}:${item.display.lowercase()}"
+
+                        if (DownloadArchive.fileFor(archiveKey) != null) {
+                            tally.withLock {
+                                already++
+                                finished++
+                                report(null)
+                            }
+                            continue
+                        }
+
+                        val directLink = item.link?.takeIf { it.startsWith("http", ignoreCase = true) }
+                        val wanted = YouTubeLinkFinder.Wanted(
+                            title = item.title,
+                            artist = item.artist,
+                            durationMs = item.durationMs.takeIf { it > 0 }
+                        )
+                        val targetUrl = if (directLink != null) {
+                            directLink
+                        } else {
+                            tally.withLock { report("Finding: ${item.display}") }
+                            when (val found = linkFinder.find(wanted)) {
+                                is YouTubeLinkFinder.Outcome.Found -> found.pick.video.watchUrl
+                                is YouTubeLinkFinder.Outcome.NothingSuitable -> {
+                                    tally.withLock {
+                                        missed += item.display
+                                        finished++
+                                        report(null)
+                                    }
+                                    continue
+                                }
+                            }
+                        }
+
+                        gate.withLock {
+                            val hold = tally.withLock { holdUntil }
+                            val wait = maxOf(lastStart + PLAYLIST_GAP_MS, hold) - System.currentTimeMillis()
+                            if (wait > 0) delay(wait)
+                            lastStart = System.currentTimeMillis()
+                        }
+                        if (tally.withLock { stopped }) break
+                        tally.withLock { report(item.display) }
+
+                        val fetched = fetch(targetUrl, wholePlaylist = false) { progress ->
+                            if (progress.percent == null) appendLog(progress.line)
+                        }
+                        val files = fetched.result.getOrDefault(emptyList())
+
+                        tally.withLock {
+                            if (files.isEmpty()) {
+                                missed += item.display
+                            } else {
+                                saved += files
+                                DownloadArchive.add(archiveKey, files.first())
+                            }
+                            if (fetched.refusedByYouTube) {
+                                holdUntil = System.currentTimeMillis() + PLAYLIST_HOLD_MS
+                                if (++refusalsRunning >= REFUSALS_BEFORE_GIVING_UP) stopped = true
+                            } else {
+                                refusalsRunning = 0
+                            }
+                            finished++
+                            report(null)
+                        }
+                        val hint = CoverHint(
+                            query = wanted.query,
+                            artworkUrl = item.coverUrl,
+                            provider = service
+                        )
+                        landed(entry.id, files, hint)
+                    }
+                }
+            }
+        }
+
+        val untried = entries.size - finished
+        update(entry.id) {
+            it.done = true
+            it.percent = 1f
+            it.files = saved.toList()
+            it.failed = saved.isEmpty() && already == 0
+            it.missed = missed.size + untried
+            it.status = buildString {
+                append("Saved ${saved.size} of ${entries.size}")
+                if (already > 0) append(", $already already downloaded")
+                if (missed.size + untried > 0) append(", ${missed.size + untried} not downloaded")
+            }
+            it.note = listOfNotNull(
+                if (stopped) {
+                    "YouTube began refusing this connection" +
+                        (if (untried > 0) ", so $untried ${if (untried == 1) "song wasn't" else "songs weren't"} tried. " else ". ") +
+                        YouTubeTrouble.WHY_REFUSED +
+                        " Then download the playlist again: the songs already saved are skipped."
+                } else {
+                    null
+                },
+                missed.takeIf { list -> list.isNotEmpty() }?.let { list ->
+                    "Not downloaded: " + list.take(MISSED_NAMED).joinToString("; ") +
+                        if (list.size > MISSED_NAMED) "; and ${list.size - MISSED_NAMED} more." else "."
+                },
+                extraNote
+            ).joinToString("\n").takeIf { text -> text.isNotBlank() }
+        }
+    }
+
+    /**
+     * Fallback: hands a Spotify link to spotdl when direct embed reading fails.
      */
     private suspend fun downloadWithSpotdl(id: Long, url: String) {
         update(id) {
@@ -709,10 +992,15 @@ internal class Downloader(
         provider = match.provider.takeIf { it.isNotBlank() }
     )
 
-    private fun onDownloadProgress(id: Long, progress: DownloadProgress) {
-        if (progress.line.isNotBlank()) {
-            downloadLog = (downloadLog + progress.line).takeLast(200)
+    private fun appendLog(line: String) {
+        if (line.isBlank()) return
+        synchronized(queueLock) {
+            downloadLog = (downloadLog + line).takeLast(200)
         }
+    }
+
+    private fun onDownloadProgress(id: Long, progress: DownloadProgress) {
+        if (progress.percent == null) appendLog(progress.line)
         update(id) {
             progress.percent?.let { percent -> it.percent = percent }
             if (progress.line.startsWith("[ExtractAudio]")) it.status = "Converting…"
@@ -746,12 +1034,14 @@ internal class Downloader(
             toolNote = "Install yt-dlp first — one click, about 12 MB."
             return
         }
+        synchronized(coverTallies) { coverTallies.remove(id) }
         update(id) {
             it.done = false
             it.failed = false
             it.percent = 0f
             it.status = "Waiting…"
             it.note = null
+            it.cover = null
             it.missed = 0
         }
         scope.launch {
@@ -765,8 +1055,20 @@ internal class Downloader(
         }
     }
 
-    fun clearFinishedDownloads() = synchronized(queueLock) {
-        downloads = downloads.filterNot { it.done }
+    fun clearFinishedDownloads() {
+        val removedIds = synchronized(queueLock) {
+            val (done, active) = downloads.partition { it.done }
+            downloads = active
+            done.map { it.id }
+        }
+        if (removedIds.isNotEmpty()) {
+            synchronized(coverTallies) { removedIds.forEach(coverTallies::remove) }
+        }
+    }
+
+    /** Kills any running download subprocesses when the app quits. */
+    fun stopAll() {
+        engine.stopAll()
     }
 
     fun chooseDownloadDir(dir: File) {

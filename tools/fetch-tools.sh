@@ -66,23 +66,19 @@ fetch() {
   printf '  %-12s done (%s)\n' "$name" "$(du -h "$out" | cut -f1)"
 }
 
-echo "Fetching bundled tools into ${DEST#$ROOT/}/"
+echo "Fetching bundled tools in parallel into ${DEST#$ROOT/}/"
 
-fetch "$YTDLP_URL" "$DEST/yt-dlp$EXT" "yt-dlp"
-# yt-dlp solves YouTube's JavaScript challenges in an engine beside it, and calls
-# running without one deprecated. It looks for Deno by default (100 MB);
-# QuickJS-NG is supported too and is 2 MB.
-fetch "$QJS_URL" "$DEST/qjs$EXT" "quickjs"
-fetch "$SPOTDL_URL" "$DEST/spotdl$EXT" "spotdl"
-
-if [ -s "$DEST/ffmpeg$EXT" ]; then
-  printf '  %-12s already present (%s)\n' "ffmpeg" "$(du -h "$DEST/ffmpeg$EXT" | cut -f1)"
-else
+fetch_ffmpeg() {
+  if [ -s "$DEST/ffmpeg$EXT" ]; then
+    printf '  %-12s already present (%s)\n' "ffmpeg" "$(du -h "$DEST/ffmpeg$EXT" | cut -f1)"
+    return
+  fi
   printf '  %-12s downloading archive...\n' "ffmpeg"
-  ARCHIVE="$DEST/ffmpeg-archive"
+  local ARCHIVE="$DEST/ffmpeg-archive.part"
   curl -fsSL --retry 3 --retry-delay 2 -o "$ARCHIVE" "$FFMPEG_URL"
   # The archive nests everything under a versioned directory, so the entry is
   # matched by name rather than by full path.
+  local PYTHON
   PYTHON="$(command -v python3 || command -v python)"
   "$PYTHON" - "$ARCHIVE" "$DEST" "ffmpeg$EXT" <<'PY'
 import os, sys, tarfile, zipfile
@@ -106,6 +102,26 @@ os.chmod(out, 0o755)
 PY
   rm -f "$ARCHIVE"
   printf '  %-12s done (%s)\n' "ffmpeg" "$(du -h "$DEST/ffmpeg$EXT" | cut -f1)"
+}
+
+pids=()
+fetch "$YTDLP_URL" "$DEST/yt-dlp$EXT" "yt-dlp" & pids+=($!)
+# yt-dlp solves YouTube's JavaScript challenges in an engine beside it, and calls
+# running without one deprecated. It looks for Deno by default (100 MB);
+# QuickJS-NG is supported too and is 2 MB.
+fetch "$QJS_URL" "$DEST/qjs$EXT" "quickjs" & pids+=($!)
+fetch "$SPOTDL_URL" "$DEST/spotdl$EXT" "spotdl" & pids+=($!)
+fetch_ffmpeg & pids+=($!)
+
+status=0
+for pid in "${pids[@]}"; do
+  if ! wait "$pid"; then
+    status=1
+  fi
+done
+if [ "$status" -ne 0 ]; then
+  echo "One or more tool downloads failed." >&2
+  exit 1
 fi
 
 echo

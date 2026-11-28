@@ -354,6 +354,14 @@ class AutoCoverTest {
         var songs: List<YouTubeVideo> = emptyList()
         override suspend fun playlist(url: String): Pair<YtDlpFlatSearch.Playlist?, String?> =
             if (songs.isEmpty()) null to "not here" else YtDlpFlatSearch.Playlist("A playlist", songs, 0) to null
+
+        override suspend fun readLink(url: String): com.exo.musicplayer.data.playlist.PlaylistLinks.Outcome =
+            com.exo.musicplayer.data.playlist.PlaylistLinks.Outcome.Read(
+                com.exo.musicplayer.data.playlist.ParsedPlaylist(
+                    "Song",
+                    listOf(com.exo.musicplayer.data.playlist.PlaylistEntry("Artist", "Song", 200_000L))
+                )
+            )
     }
 
     private class Harness {
@@ -476,8 +484,9 @@ class AutoCoverTest {
     fun aSpotifyLinkIsLookedUpToo() = withHarness {
         downloader.startDownload("https://open.spotify.com/track/abc")
         val entry = settled(downloader.downloads.single().id)
-        assertEquals(1, rescans.get())
+        assertEquals(listOf(entry.files), added.toList())
         assertEquals(listOf(entry.files), finished.map { it.first })
+        assertEquals("Artist Song", finished.single().second?.query)
     }
 
     @Test

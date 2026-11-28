@@ -142,6 +142,13 @@ object ProxyRelay {
         return null
     }
 
+    /** Stops the loopback relay server when the app exits. */
+    @Synchronized
+    fun stop() {
+        runCatching { server?.close() }
+        server = null
+    }
+
     private const val TIMEOUT_MS = 30_000
     private const val CONNECT_MS = 15_000
     private const val BUFFER = 1 shl 16

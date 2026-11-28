@@ -8,8 +8,12 @@ data class PlaylistEntry(
     val artist: String?,
     val title: String,
     val durationMs: Long = 0L,
-    /** Where it can be played from, when a list from a link said: for streaming it. Not written to files. */
-    val link: String? = null
+    /** Where it can be played or downloaded from directly, when a list from a link said. Not written to files. */
+    val link: String? = null,
+    /** Cover artwork URL reported by the source service, when available. Not written to files. */
+    val coverUrl: String? = null,
+    /** Stable source identifier (e.g. `spotify:track:...` or `soundcloud:12345`) for download archive resume. */
+    val externalId: String? = null
 ) {
     val display: String get() = if (artist.isNullOrBlank()) title else "$artist — $title"
 }

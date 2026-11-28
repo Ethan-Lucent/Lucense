@@ -6,25 +6,30 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.HttpURLConnection
 import java.net.Proxy
 import java.net.URI
+import java.net.URL
 import java.net.URLEncoder
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
 
 /**
- * Playlists brought over from other services by their link, after Riff's
- * playlist migration (github.com/rootscripts/riff, MIT).
+ * Playlists (and single tracks/albums) brought over from other services by their link,
+ * after Riff's playlist migration (github.com/rootscripts/riff, MIT).
  *
- * Only the list is read - names, artists and lengths - and then matched
- * against the library like a playlist file, so what is already here is linked
- * up and what isn't can be downloaded. Nothing signs in anywhere: every source
- * here is what the service shows anyone with the link.
+ * Only the list is read - names, artists, lengths and (where available) direct links
+ * and cover art - and then matched against the library or downloaded via yt-dlp.
+ * Nothing signs in anywhere: every source here is what the service shows anyone with the link.
  *
- * - Spotify: the embed page carries the first hundred songs and an anonymous
- *   token, which pages through the rest the way Spotify's own web player does.
- * - Apple Music: a playlist page carries its songs in the data it renders
- *   from; an album comes from the iTunes lookup, which is public.
- * - YouTube, YouTube Music, SoundCloud and anything else yt-dlp reads: the
- *   app runs yt-dlp and hands the listing to [fromVideos] or [fromPrinted].
+ * - Spotify: the embed page carries the first hundred songs (or a single track's metadata)
+ *   and an anonymous token, which pages through the rest in parallel via Pathfinder.
+ * - SoundCloud: extracts the public web client_id once (cached) and resolves sets/tracks via
+ *   api-v2 with parallel 50-track batch fetches (~3 s for 200+ songs vs ~4 min via yt-dlp),
+ *   falling back to yt-dlp if SoundCloud ever changes its public endpoint.
+ * - Apple Music: a playlist page carries its songs in the data it renders from; an album
+ *   comes from the iTunes lookup, which is public.
+ * - YouTube, YouTube Music and anything else yt-dlp reads: handled via yt-dlp.
  */
 object PlaylistLinks {
 
@@ -49,21 +54,25 @@ object PlaylistLinks {
         if (uri.scheme?.lowercase() !in setOf("http", "https")) return null
         val host = uri.host?.lowercase() ?: return null
         return when {
-            host == "spotify.com" || host.endsWith(".spotify.com") || host == "spotify.link" -> Service.SPOTIFY
-            host == "music.apple.com" || host == "itunes.apple.com" -> Service.APPLE_MUSIC
-            host.endsWith("youtube.com") || host == "youtu.be" -> Service.YOUTUBE
-            host.endsWith("soundcloud.com") -> Service.SOUNDCLOUD
+            host == "spotify.com" || host.endsWith(".spotify.com") || host == "spotify.link" || host == "spoti.fi" ->
+                Service.SPOTIFY
+            host == "music.apple.com" || host == "itunes.apple.com" ->
+                Service.APPLE_MUSIC
+            host == "youtube.com" || host.endsWith(".youtube.com") || host == "youtu.be" ->
+                Service.YOUTUBE
+            host == "soundcloud.com" || host.endsWith(".soundcloud.com") ->
+                Service.SOUNDCLOUD
             else -> Service.OTHER
         }
     }
 
-    /** Spotify and Apple Music are read here; everything else goes to yt-dlp. */
-    fun readsDirectly(service: Service): Boolean = service == Service.SPOTIFY || service == Service.APPLE_MUSIC
+    /** Spotify, Apple Music and SoundCloud are read directly here; YouTube and other sites use yt-dlp. */
+    fun readsDirectly(service: Service): Boolean =
+        service == Service.SPOTIFY || service == Service.APPLE_MUSIC || service == Service.SOUNDCLOUD
 
     /**
-     * A SoundCloud set's flat listing names no songs, only their links, so its
-     * songs are read in full instead: slower, a second or so a song, but with
-     * their titles, artists and lengths.
+     * Fallback mode when yt-dlp reads a SoundCloud set directly: its flat listing names
+     * no songs, only URLs, so yt-dlp needs a full print pass if direct SoundCloud resolution fails.
      */
     fun needsFullListing(service: Service): Boolean = service == Service.SOUNDCLOUD
 
@@ -86,15 +95,44 @@ object PlaylistLinks {
         when (serviceOf(link)) {
             Service.SPOTIFY -> spotify(link.trim(), proxy)
             Service.APPLE_MUSIC -> apple(link.trim(), proxy)
+            Service.SOUNDCLOUD -> soundcloud(link.trim(), proxy)
             null -> Outcome.Problem("That isn't a link.")
             else -> Outcome.Problem("That link is read with yt-dlp, not here.")
         }
     }.getOrElse { Outcome.Problem("Couldn't read that page: ${it.message ?: it.javaClass.simpleName}") }
 
-    // ---- Spotify -----------------------------------------------------------------
-
     private const val BROWSER =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+
+    private val WHITESPACE = Regex("""[\s\u00A0]+""")
+
+    internal fun cleanText(text: String?): String? =
+        text?.replace(WHITESPACE, " ")?.trim()?.takeIf { it.isNotEmpty() }
+
+    /** Follows HTTP redirects for mobile short links (`spotify.link`, `spoti.fi`, `on.soundcloud.com`). */
+    private fun expandShortLink(link: String, proxy: Proxy?): String {
+        val host = runCatching { URI(link).host?.lowercase() }.getOrNull().orEmpty()
+        if (host != "spotify.link" && host != "spoti.fi" && host != "on.soundcloud.com") return link
+        return runCatching {
+            val opened = if (proxy != null) URL(link).openConnection(proxy) else URL(link).openConnection()
+            val conn = opened as HttpURLConnection
+            try {
+                conn.instanceFollowRedirects = true
+                conn.requestMethod = "GET"
+                conn.connectTimeout = 6_000
+                conn.readTimeout = 8_000
+                conn.setRequestProperty("User-Agent", BROWSER)
+                conn.responseCode
+                conn.url.toString().takeIf { it.startsWith("http", ignoreCase = true) } ?: link
+            } finally {
+                runCatching { conn.inputStream.close() }
+                runCatching { conn.errorStream?.close() }
+                conn.disconnect()
+            }
+        }.getOrDefault(link)
+    }
+
+    // ---- Spotify -----------------------------------------------------------------
 
     /** Spotify's own web player asks for a playlist's pages with this saved query. */
     private const val FETCH_PLAYLIST_HASH = "8964e8eafb21aa992a7d951d256d83285c04be2105d209262901de70cb97584a"
@@ -102,94 +140,194 @@ object PlaylistLinks {
     /** More than any real playlist; a stop for one that never ends. */
     private const val MOST_SONGS = 10_000
 
-    private fun spotify(link: String, proxy: Proxy?): Outcome {
+    private val SPOTIFY_PATHFINDER_ENDPOINTS = listOf(
+        "https://api-partner.spotify.com/pathfinder/v2/query",
+        "https://api-partner.spotify.com/pathfinder/v1/query"
+    )
+
+    data class SpotifyEmbedParsed(
+        val name: String,
+        val entries: List<PlaylistEntry>,
+        val accessToken: String?
+    )
+
+    private fun spotify(rawLink: String, proxy: Proxy?): Outcome {
+        val link = expandShortLink(rawLink, proxy)
         val path = URI(link).path.orEmpty().split('/').filter { it.isNotBlank() }
         val at = path.indexOfFirst { it == "playlist" || it == "album" || it == "track" }
         if (at < 0 || at + 1 >= path.size) {
-            return Outcome.Problem("That Spotify link isn't a playlist or an album.")
+            return Outcome.Problem("That Spotify link isn't a track, playlist or album.")
         }
         val kind = path[at]
-        val id = path[at + 1]
+        val id = path[at + 1].substringBefore('?')
         val page = Http.get("https://open.spotify.com/embed/$kind/$id", mapOf("User-Agent" to BROWSER), proxy)
             ?: return Outcome.Problem("Spotify didn't answer. A private playlist can't be read; make it public first.")
         val data = nextData(page) ?: return Outcome.Problem("Spotify's page has changed and couldn't be read.")
-        val state = data.optJSONObject("props")?.optJSONObject("pageProps")?.optJSONObject("state")
-        val entity = state?.optJSONObject("data")?.optJSONObject("entity")
+        val parsed = parseSpotifyEmbed(data, kind, id)
             ?: return Outcome.Problem("Spotify said that playlist doesn't exist, or isn't public.")
-        val name = entity.optString("name").ifBlank { entity.optString("title") }.ifBlank { "Spotify playlist" }
 
-        val list = entity.optJSONArray("trackList") ?: JSONArray()
-        val entries = ArrayList<PlaylistEntry>()
-        for (i in 0 until list.length()) {
-            val t = list.optJSONObject(i) ?: continue
-            val title = t.optString("title").takeIf { it.isNotBlank() } ?: continue
-            entries += PlaylistEntry(t.optString("subtitle").takeIf { it.isNotBlank() }, title, t.optLong("duration", 0L))
-        }
+        val entries = ArrayList(parsed.entries)
 
-        // The embed stops at a hundred; the rest come in pages.
+        // The embed stops at a hundred; the rest come in pages (fetched in parallel after page 1).
         var note: String? = null
         if (kind == "playlist" && entries.size >= 100) {
-            val token = state.optJSONObject("settings")?.optJSONObject("session")?.optString("accessToken")
-            val rest = token?.takeIf { it.isNotBlank() }?.let { spotifyPages(id, it, entries.size, proxy) }
+            val rest = parsed.accessToken?.takeIf { it.isNotBlank() }?.let { spotifyPages(id, it, entries.size, proxy) }
             when {
                 rest == null -> note = "Spotify only showed the first ${entries.size} songs."
                 else -> entries += rest
             }
         }
         if (entries.isEmpty()) return Outcome.Problem("That Spotify list has no songs that can be read.")
-        return Outcome.Read(ParsedPlaylist(name, entries), note)
+        return Outcome.Read(ParsedPlaylist(parsed.name, entries), note)
     }
 
-    /** The songs after the first [from], a hundred at a time. Null when Spotify wouldn't page. */
-    private fun spotifyPages(id: String, token: String, from: Int, proxy: Proxy?): List<PlaylistEntry>? {
-        val out = ArrayList<PlaylistEntry>()
-        var offset = from
-        var total = Int.MAX_VALUE
-        while (offset < total && offset < MOST_SONGS) {
-            val body = JSONObject()
-                .put("operationName", "fetchPlaylist")
-                .put(
-                    "variables",
-                    JSONObject()
-                        .put("uri", "spotify:playlist:$id")
-                        .put("offset", offset)
-                        .put("limit", 100)
-                        .put("enableWatchFeedEntrypoint", false)
-                )
-                .put(
-                    "extensions",
-                    JSONObject().put("persistedQuery", JSONObject().put("version", 1).put("sha256Hash", FETCH_PLAYLIST_HASH))
-                )
-            val answer = Http.post(
-                "https://api-partner.spotify.com/pathfinder/v1/query",
-                body.toString(),
-                mapOf(
-                    "Authorization" to "Bearer $token",
-                    "Content-Type" to "application/json;charset=UTF-8",
-                    "User-Agent" to BROWSER
-                ),
-                proxy
-            ) ?: return if (out.isEmpty()) null else out
-            val content = JSONObject(answer).optJSONObject("data")?.optJSONObject("playlistV2")?.optJSONObject("content")
-                ?: return if (out.isEmpty()) null else out
-            total = content.optInt("totalCount", 0)
-            val items = content.optJSONArray("items") ?: break
-            if (items.length() == 0) break
-            for (i in 0 until items.length()) {
-                val track = items.optJSONObject(i)?.optJSONObject("itemV2")?.optJSONObject("data") ?: continue
-                // Podcast episodes and local files sit in playlists too, and aren't songs to find.
-                if (track.optString("__typename", "Track") != "Track") continue
-                val title = track.optString("name").takeIf { it.isNotBlank() } ?: continue
-                val artists = track.optJSONObject("artists")?.optJSONArray("items")
-                    ?: track.optJSONObject("albumOfTrack")?.optJSONObject("artists")?.optJSONArray("items")
-                val artist = artists?.let { a ->
-                    (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optJSONObject("profile")?.optString("name") }
-                        .filter { it.isNotBlank() }.joinToString(", ")
+    fun parseSpotifyEmbed(data: JSONObject, kind: String, id: String): SpotifyEmbedParsed? {
+        val state = data.optJSONObject("props")?.optJSONObject("pageProps")?.optJSONObject("state")
+        val entity = state?.optJSONObject("data")?.optJSONObject("entity") ?: return null
+        val name = cleanText(entity.optString("name")) ?: cleanText(entity.optString("title")) ?: "Spotify $kind"
+        val token = state.optJSONObject("settings")?.optJSONObject("session")?.optString("accessToken")
+            ?.takeIf { it.isNotBlank() }
+        val entityCover = largestSpotifyImage(entity)
+
+        if (kind == "track") {
+            val artistsArray = entity.optJSONArray("artists")
+            val artist = artistsArray?.let { arr ->
+                (0 until arr.length())
+                    .mapNotNull { cleanText(arr.optJSONObject(it)?.optString("name")) }
+                    .joinToString(", ")
+                    .takeIf { it.isNotBlank() }
+            } ?: cleanText(entity.optString("subtitle"))
+            val duration = entity.optLong("duration", 0L)
+            val uri = entity.optString("uri").takeIf { it.isNotBlank() } ?: "spotify:track:$id"
+            return SpotifyEmbedParsed(
+                name = name,
+                entries = listOf(PlaylistEntry(artist, name, duration, coverUrl = entityCover, externalId = uri)),
+                accessToken = token
+            )
+        }
+
+        val list = entity.optJSONArray("trackList") ?: JSONArray()
+        val entries = ArrayList<PlaylistEntry>(list.length())
+        for (i in 0 until list.length()) {
+            val t = list.optJSONObject(i) ?: continue
+            val title = cleanText(t.optString("title")) ?: continue
+            val artist = cleanText(t.optString("subtitle"))
+            val uri = t.optString("uri").takeIf { it.isNotBlank() }
+            // An album's cover applies to all its tracks; a playlist's cover is a collage so leave track cover null.
+            val cover = if (kind == "album") entityCover else null
+            entries += PlaylistEntry(artist, title, t.optLong("duration", 0L), coverUrl = cover, externalId = uri)
+        }
+        return SpotifyEmbedParsed(name = name, entries = entries, accessToken = token)
+    }
+
+    private fun largestSpotifyImage(entity: JSONObject): String? {
+        val arrays = listOfNotNull(
+            entity.optJSONObject("visualIdentity")?.optJSONArray("image"),
+            entity.optJSONObject("coverArt")?.optJSONArray("sources")
+        )
+        var bestUrl: String? = null
+        var bestWidth = -1
+        for (arr in arrays) {
+            for (i in 0 until arr.length()) {
+                val img = arr.optJSONObject(i) ?: continue
+                val url = img.optString("url").takeIf { it.startsWith("http") } ?: continue
+                val width = img.optInt("maxWidth", img.optInt("width", 0))
+                if (width >= bestWidth) {
+                    bestWidth = width
+                    bestUrl = url
                 }
-                val length = track.optJSONObject("trackDuration")?.optLong("totalMilliseconds", 0L) ?: 0L
-                out += PlaylistEntry(artist?.takeIf { it.isNotBlank() }, title, length)
             }
-            offset += items.length()
+        }
+        return bestUrl
+    }
+
+    data class PathfinderPage(val totalCount: Int, val entries: List<PlaylistEntry>, val rawItemCount: Int)
+
+    fun parseSpotifyPathfinderPage(answer: String): PathfinderPage? {
+        val content = runCatching {
+            JSONObject(answer).optJSONObject("data")?.optJSONObject("playlistV2")?.optJSONObject("content")
+        }.getOrNull() ?: return null
+        val total = content.optInt("totalCount", 0)
+        val items = content.optJSONArray("items") ?: return PathfinderPage(total, emptyList(), 0)
+        val out = ArrayList<PlaylistEntry>(items.length())
+        for (i in 0 until items.length()) {
+            val track = items.optJSONObject(i)?.optJSONObject("itemV2")?.optJSONObject("data") ?: continue
+            // Podcast episodes and local files sit in playlists too, and aren't songs to find.
+            if (track.optString("__typename", "Track") != "Track") continue
+            val title = cleanText(track.optString("name")) ?: continue
+            val artists = track.optJSONObject("artists")?.optJSONArray("items")
+                ?: track.optJSONObject("albumOfTrack")?.optJSONObject("artists")?.optJSONArray("items")
+            val artist = artists?.let { a ->
+                (0 until a.length()).mapNotNull { cleanText(a.optJSONObject(it)?.optJSONObject("profile")?.optString("name")) }
+                    .joinToString(", ")
+                    .takeIf { it.isNotBlank() }
+            }
+            val length = track.optJSONObject("trackDuration")?.optLong("totalMilliseconds", 0L) ?: 0L
+            val uri = track.optString("uri").takeIf { it.isNotBlank() }
+            val cover = track.optJSONObject("albumOfTrack")?.let(::largestSpotifyImage)
+            out += PlaylistEntry(artist, title, length, coverUrl = cover, externalId = uri)
+        }
+        return PathfinderPage(total, out, items.length())
+    }
+
+    private fun fetchPathfinderPage(id: String, token: String, offset: Int, proxy: Proxy?): PathfinderPage? {
+        val body = JSONObject()
+            .put("operationName", "fetchPlaylist")
+            .put(
+                "variables",
+                JSONObject()
+                    .put("uri", "spotify:playlist:$id")
+                    .put("offset", offset)
+                    .put("limit", 100)
+                    .put("enableWatchFeedEntrypoint", false)
+            )
+            .put(
+                "extensions",
+                JSONObject().put("persistedQuery", JSONObject().put("version", 1).put("sha256Hash", FETCH_PLAYLIST_HASH))
+            ).toString()
+        val headers = mapOf(
+            "Authorization" to "Bearer $token",
+            "Content-Type" to "application/json;charset=UTF-8",
+            "User-Agent" to BROWSER
+        )
+        for (endpoint in SPOTIFY_PATHFINDER_ENDPOINTS) {
+            val answer = Http.post(endpoint, body, headers, proxy) ?: continue
+            val parsed = parseSpotifyPathfinderPage(answer)
+            if (parsed != null) return parsed
+        }
+        return null
+    }
+
+    /** The songs after the first [from], fetched a hundred at a time (in parallel once totalCount is known). */
+    private fun spotifyPages(id: String, token: String, from: Int, proxy: Proxy?): List<PlaylistEntry>? {
+        val first = fetchPathfinderPage(id, token, from, proxy) ?: return null
+        val out = ArrayList<PlaylistEntry>(first.entries)
+        val total = minOf(first.totalCount, MOST_SONGS)
+        val nextOffset = from + first.rawItemCount
+        if (first.rawItemCount <= 0 || nextOffset >= total) return out
+
+        val remainingOffsets = ArrayList<Int>()
+        var offset = nextOffset
+        while (offset < total) {
+            remainingOffsets += offset
+            offset += 100
+        }
+        if (remainingOffsets.size == 1) {
+            fetchPathfinderPage(id, token, remainingOffsets[0], proxy)?.let { out += it.entries }
+            return out
+        }
+
+        val pool = Executors.newFixedThreadPool(minOf(4, remainingOffsets.size))
+        try {
+            val futures = remainingOffsets.map { pageOffset ->
+                pool.submit(Callable { fetchPathfinderPage(id, token, pageOffset, proxy) })
+            }
+            for (future in futures) {
+                val page = runCatching { future.get() }.getOrNull() ?: continue
+                out += page.entries
+            }
+        } finally {
+            pool.shutdownNow()
         }
         return out
     }
@@ -198,6 +336,170 @@ object PlaylistLinks {
         val match = Regex("""<script id="__NEXT_DATA__" type="application/json">(.*?)</script>""", RegexOption.DOT_MATCHES_ALL)
             .find(page) ?: return null
         return runCatching { JSONObject(match.groupValues[1]) }.getOrNull()
+    }
+
+    // ---- SoundCloud (fast API v2 + 50-track parallel batching) -------------------
+
+    private val SC_ASSET_SCRIPT = Regex("""https://a-v2\.sndcdn\.com/assets/[^"']+\.js""")
+    private val SC_CLIENT_ID = Regex("""client_id\s*[:=]\s*["']([A-Za-z0-9]{20,40})["']""")
+    private const val SC_CLIENT_ID_TTL_MS = 6L * 60 * 60 * 1000
+    private const val SC_BATCH_SIZE = 50
+
+    @Volatile private var cachedScClientId: String? = null
+    @Volatile private var cachedScClientIdAt: Long = 0L
+
+    private fun soundCloudClientId(proxy: Proxy?, forceRefresh: Boolean = false): String? {
+        val now = System.currentTimeMillis()
+        if (!forceRefresh) {
+            val kept = cachedScClientId
+            if (kept != null && now - cachedScClientIdAt < SC_CLIENT_ID_TTL_MS) return kept
+        }
+        val headers = mapOf("User-Agent" to BROWSER)
+        val pages = listOf("https://soundcloud.com/discover", "https://soundcloud.com")
+        for (pageUrl in pages) {
+            val html = Http.get(pageUrl, headers, proxy, Http.Limits(connectMs = 5_000, readMs = 10_000)) ?: continue
+            val scripts = SC_ASSET_SCRIPT.findAll(html).map { it.value }.toList().distinct().asReversed()
+            for (scriptUrl in scripts) {
+                val js = Http.get(scriptUrl, headers, proxy, Http.Limits(connectMs = 5_000, readMs = 10_000)) ?: continue
+                val id = SC_CLIENT_ID.find(js)?.groupValues?.get(1)
+                if (!id.isNullOrBlank()) {
+                    cachedScClientId = id
+                    cachedScClientIdAt = System.currentTimeMillis()
+                    return id
+                }
+            }
+        }
+        return null
+    }
+
+    private fun soundcloud(rawLink: String, proxy: Proxy?): Outcome {
+        val link = expandShortLink(rawLink, proxy)
+        var clientId = soundCloudClientId(proxy, forceRefresh = false)
+            ?: return Outcome.Problem("Couldn't reach SoundCloud right now.")
+
+        val resolveUrl = "https://api-v2.soundcloud.com/resolve?url=" + URLEncoder.encode(link, "UTF-8")
+        var reply = runCatching {
+            Http.exchange("$resolveUrl&client_id=$clientId", "GET", emptyMap(), null, proxy, BROWSER, Http.Limits())
+        }.getOrNull()
+
+        // Client ID rotated by SoundCloud: refresh once and retry.
+        if (reply != null && (reply.code == 401 || reply.code == 403)) {
+            clientId = soundCloudClientId(proxy, forceRefresh = true)
+                ?: return Outcome.Problem("Couldn't reach SoundCloud right now.")
+            reply = runCatching {
+                Http.exchange("$resolveUrl&client_id=$clientId", "GET", emptyMap(), null, proxy, BROWSER, Http.Limits())
+            }.getOrNull()
+        }
+
+        val body = reply?.body
+            ?: return Outcome.Problem("SoundCloud didn't answer. A private playlist can't be read.")
+        val resolved = runCatching { JSONObject(body) }.getOrNull()
+            ?: return Outcome.Problem("SoundCloud's response couldn't be read.")
+
+        return when (resolved.optString("kind")) {
+            "track" -> {
+                val entry = parseSoundCloudTrack(resolved)
+                    ?: return Outcome.Problem("That SoundCloud track couldn't be read.")
+                Outcome.Read(ParsedPlaylist(entry.title, listOf(entry)))
+            }
+            "playlist" -> {
+                val rawTracks = resolved.optJSONArray("tracks") ?: JSONArray()
+                val stubIds = ArrayList<Long>()
+                for (i in 0 until rawTracks.length()) {
+                    val t = rawTracks.optJSONObject(i) ?: continue
+                    if (t.optString("title").isBlank()) {
+                        val id = t.optLong("id", -1L)
+                        if (id > 0) stubIds += id
+                    }
+                }
+                val fetchedById = fetchSoundCloudTrackBatches(stubIds, clientId, proxy)
+                val parsed = assembleSoundCloudPlaylist(resolved, fetchedById)
+                if (parsed.entries.isEmpty()) {
+                    Outcome.Problem("That SoundCloud playlist has no songs that can be read.")
+                } else {
+                    Outcome.Read(parsed)
+                }
+            }
+            else -> Outcome.Problem("That SoundCloud link isn't a playlist or track.")
+        }
+    }
+
+    private fun fetchSoundCloudTrackBatches(
+        stubIds: List<Long>,
+        clientId: String,
+        proxy: Proxy?
+    ): Map<Long, JSONObject> {
+        if (stubIds.isEmpty()) return emptyMap()
+        val batches = stubIds.distinct().chunked(SC_BATCH_SIZE)
+        val headers = mapOf("User-Agent" to BROWSER)
+        val results = HashMap<Long, JSONObject>(stubIds.size)
+
+        fun fetchBatch(ids: List<Long>): List<JSONObject> {
+            val url = "https://api-v2.soundcloud.com/tracks?ids=${ids.joinToString(",")}&client_id=$clientId"
+            val json = Http.get(url, headers, proxy) ?: return emptyList()
+            val arr = runCatching { JSONArray(json) }.getOrNull() ?: return emptyList()
+            return (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
+        }
+
+        if (batches.size == 1) {
+            for (obj in fetchBatch(batches[0])) {
+                val id = obj.optLong("id", -1L)
+                if (id > 0) results[id] = obj
+            }
+            return results
+        }
+
+        val pool = Executors.newFixedThreadPool(minOf(4, batches.size))
+        try {
+            val futures = batches.map { batch -> pool.submit(Callable { fetchBatch(batch) }) }
+            for (future in futures) {
+                val items = runCatching { future.get() }.getOrDefault(emptyList())
+                for (obj in items) {
+                    val id = obj.optLong("id", -1L)
+                    if (id > 0) results[id] = obj
+                }
+            }
+        } finally {
+            pool.shutdownNow()
+        }
+        return results
+    }
+
+    fun assembleSoundCloudPlaylist(
+        resolved: JSONObject,
+        fetchedById: Map<Long, JSONObject>
+    ): ParsedPlaylist {
+        val name = cleanText(resolved.optString("title")) ?: "SoundCloud playlist"
+        val rawTracks = resolved.optJSONArray("tracks") ?: JSONArray()
+        val entries = ArrayList<PlaylistEntry>(rawTracks.length())
+        for (i in 0 until rawTracks.length()) {
+            val raw = rawTracks.optJSONObject(i) ?: continue
+            val full = if (raw.optString("title").isNotBlank()) {
+                raw
+            } else {
+                fetchedById[raw.optLong("id", -1L)] ?: continue
+            }
+            parseSoundCloudTrack(full)?.let { entries += it }
+        }
+        return ParsedPlaylist(name, entries)
+    }
+
+    fun parseSoundCloudTrack(track: JSONObject): PlaylistEntry? {
+        val rawTitle = cleanText(track.optString("title")) ?: return null
+        val uploader = cleanText(track.optJSONObject("user")?.optString("username"))
+        val dash = rawTitle.indexOf(" - ")
+        val (artist, title) = if (dash > 0) {
+            cleanText(rawTitle.substring(0, dash)) to (cleanText(rawTitle.substring(dash + 3)) ?: rawTitle)
+        } else {
+            uploader to rawTitle
+        }
+        val durationMs = track.optLong("duration", 0L).coerceAtLeast(0L)
+        val link = track.optString("permalink_url").takeIf { it.startsWith("http") }
+        val art = track.optString("artwork_url")
+            .takeIf { it.startsWith("http") }
+            ?.replace("-large.", "-t500x500.")
+        val id = track.optLong("id", -1L).takeIf { it > 0 }?.let { "soundcloud:$it" } ?: link
+        return PlaylistEntry(artist, title, durationMs, link = link, coverUrl = art, externalId = id)
     }
 
     // ---- Apple Music -------------------------------------------------------------
@@ -227,7 +529,13 @@ object PlaylistLinks {
             when (r.optString("wrapperType")) {
                 "collection" -> name = r.optString("collectionName").ifBlank { name }
                 "track" -> r.optString("trackName").takeIf { it.isNotBlank() }?.let { title ->
-                    entries += PlaylistEntry(r.optString("artistName").takeIf { it.isNotBlank() }, title, r.optLong("trackTimeMillis", 0L))
+                    val art = r.optString("artworkUrl100").takeIf { it.isNotBlank() }?.replace("100x100bb", "500x500bb")
+                    entries += PlaylistEntry(
+                        r.optString("artistName").takeIf { it.isNotBlank() },
+                        title,
+                        r.optLong("trackTimeMillis", 0L),
+                        coverUrl = art
+                    )
                 }
             }
         }
@@ -295,7 +603,7 @@ object PlaylistLinks {
             } else {
                 channel to video.title.trim()
             }
-            PlaylistEntry(artist, title, (video.durationSeconds ?: 0) * 1000L, video.watchUrl)
+            PlaylistEntry(artist, title, (video.durationSeconds ?: 0) * 1000L, video.watchUrl, externalId = video.id)
         }
     )
 
@@ -321,7 +629,7 @@ object PlaylistLinks {
             }
             val seconds = parts[2].trim().toDoubleOrNull() ?: 0.0
             val page = parts.getOrNull(3)?.trim()?.takeIf { it.startsWith("http") }
-            entries += PlaylistEntry(who, title, (seconds * 1000).toLong(), page)
+            entries += PlaylistEntry(who, title, (seconds * 1000).toLong(), page, externalId = page)
         }
         return ParsedPlaylist(name ?: fallbackName, entries)
     }

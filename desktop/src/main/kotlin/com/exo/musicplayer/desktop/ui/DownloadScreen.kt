@@ -59,10 +59,10 @@ import java.io.File
 
 /** Spotify's caveat, kept with the options and shown under the link box when a Spotify link is pasted. */
 private const val SPOTIFY_NOTE =
-    "YouTube, SoundCloud and Bandcamp download directly. Spotify links go " +
-        "through spotdl, which reads the track, album and artwork from " +
-        "Spotify and then fetches the same recording from YouTube — " +
-        "Spotify's own audio is DRM protected and no tool can download it."
+    "YouTube, SoundCloud and Bandcamp download directly. For Spotify tracks, albums and " +
+        "playlists, Lucense reads the track names and lengths from Spotify and fetches the " +
+        "matching recordings from YouTube via yt-dlp (with spotdl as fallback) — Spotify's " +
+        "own audio is DRM protected and no tool can download it."
 
 /** What the folded-away options are set to, in a line: "MP3 · High quality · cover art". */
 internal fun optionsSummary(

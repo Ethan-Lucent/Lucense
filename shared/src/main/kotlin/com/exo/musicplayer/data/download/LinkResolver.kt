@@ -41,6 +41,29 @@ object LinkResolver {
 
     private fun isYouTubeHost(host: String): Boolean = host.contains("youtube.com") || host.contains("youtu.be")
 
+    /** A Spotify link, including `spotify.link` and `spoti.fi` mobile share links. */
+    fun isSpotify(url: String): Boolean =
+        isSpotifyHost(runCatching { java.net.URI(url.trim()).host.orEmpty().lowercase() }.getOrDefault(""))
+
+    private fun isSpotifyHost(host: String): Boolean =
+        host == "spotify.com" || host.endsWith(".spotify.com") || host == "spotify.link" || host == "spoti.fi"
+
+    /** A SoundCloud link, including `on.soundcloud.com` mobile share links. */
+    fun isSoundCloud(url: String): Boolean =
+        isSoundCloudHost(runCatching { java.net.URI(url.trim()).host.orEmpty().lowercase() }.getOrDefault(""))
+
+    private fun isSoundCloudHost(host: String): Boolean =
+        host == "soundcloud.com" || host.endsWith(".soundcloud.com")
+
+    /** Whether a SoundCloud link points to a set/playlist (or a short link that may redirect to one). */
+    fun isSoundCloudPlaylist(url: String): Boolean {
+        val uri = runCatching { java.net.URI(url.trim()) }.getOrNull() ?: return false
+        val host = uri.host.orEmpty().lowercase()
+        if (!isSoundCloudHost(host)) return false
+        val path = uri.path.orEmpty().lowercase()
+        return "/sets/" in path || host == "on.soundcloud.com"
+    }
+
     /**
      * Whether a YouTube link is to be taken as a list of songs. A link to a
      * playlist itself always is; a link to one video inside a playlist only
@@ -63,8 +86,8 @@ object LinkResolver {
             .getOrDefault("")
 
         return when {
-            host.contains("spotify.com") -> resolveSpotify(url)
-            host.contains("soundcloud.com") -> ResolvedLink.Direct(url, "SoundCloud")
+            isSpotifyHost(host) -> resolveSpotify(url)
+            isSoundCloudHost(host) -> ResolvedLink.Direct(url, "SoundCloud")
             isYouTubeHost(host) -> ResolvedLink.Direct(url, "YouTube")
             host.contains("bandcamp.com") -> ResolvedLink.Direct(url, "Bandcamp")
             // yt-dlp supports well over a thousand sites; anything unrecognised
@@ -74,6 +97,19 @@ object LinkResolver {
     }
 
     private fun resolveSpotify(url: String): ResolvedLink {
+        // Prefer the structured embed metadata (handles short links and avoids fragile OG formatting).
+        val embedded = com.exo.musicplayer.data.playlist.PlaylistLinks.readBlocking(url)
+        if (embedded is com.exo.musicplayer.data.playlist.PlaylistLinks.Outcome.Read && embedded.playlist.entries.size == 1) {
+            val entry = embedded.playlist.entries.first()
+            val query = listOfNotNull(entry.artist?.takeIf { it.isNotBlank() }, entry.title).joinToString(" ")
+            return ResolvedLink.Search(
+                query = query,
+                display = entry.display,
+                note = "Spotify can't be downloaded from directly, so this searches for " +
+                    "the same track elsewhere. Check the result is the version you wanted."
+            )
+        }
+
         val page = Http.get(
             url,
             mapOf(

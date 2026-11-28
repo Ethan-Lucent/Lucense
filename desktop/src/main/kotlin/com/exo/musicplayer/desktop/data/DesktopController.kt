@@ -133,6 +133,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -226,20 +228,21 @@ class DesktopController(parent: CoroutineScope) {
     )
 
     /**
-     * Where the bulk cover and tag tools look, best first: YouTube, then the
-     * stores and the other free catalogues, and MusicBrainz last - its search
-     * answers loosely and most of its cover links are dead. Internet Archive is
-     * left out, since its results carry neither art nor an album.
+     * Where the bulk cover and tag tools look, fastest & richest first: iTunes and
+     * Deezer answer in ~250–350 ms with square official album art, album, year and genre;
+     * YouTube, Audius and Genius catch unofficial/independent tracks; MusicBrainz sits
+     * last for the long tail. A circuit breaker skips providers that fail repeatedly.
      */
     private val libraryLookup = MetadataProviderChain(
         listOf(
-            YouTubeSearchProvider(),
             ITunesProvider(),
             DeezerProvider(),
+            YouTubeSearchProvider(),
             AudiusProvider(),
             GeniusMetadataProvider(),
             MusicBrainzProvider()
-        )
+        ),
+        breaker = com.exo.musicplayer.data.lyrics.ProviderBreaker()
     )
 
     private val lyricsChain = LyricsProviderChain(
@@ -1378,8 +1381,18 @@ class DesktopController(parent: CoroutineScope) {
     }
 
     /** Longest edge 2560: sharp on a 1440p window, a fraction of a 4K photo's memory. */
-    private fun decodeWallpaper(file: File): ImageBitmap? =
-        Thumbnails.decodeScaled(file.readBytes(), maxEdge = 2560)
+    /** Scales wallpaper to the display's max dimension (1920–2560 px) so 1080p screens don't pay QHD RAM. */
+    private fun decodeWallpaper(file: File): ImageBitmap? {
+        val screenMax = runCatching {
+            val env = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment()
+            env.screenDevices.maxOfOrNull { dev ->
+                val mode = dev.displayMode
+                maxOf(mode.width, mode.height)
+            }
+        }.getOrNull() ?: 1920
+        val maxEdge = screenMax.coerceIn(1920, 2560)
+        return Thumbnails.decodeScaled(file.readBytes(), maxEdge = maxEdge)
+    }
 
     // ---- Proxy --------------------------------------------------------------
 
@@ -1825,6 +1838,7 @@ class DesktopController(parent: CoroutineScope) {
             songNotifications?.show(track.title, track.displayArtist, cover.ifBlank { null })
         }
         if (track != null && key != null && cover == null) {
+            if (desktopCovers.size > DESKTOP_COVERS_KEPT * 2) desktopCovers.clear()
             desktopCovers[key] = ""
             scope.launch {
                 val file = withContext(Dispatchers.IO) { coverForDesktop(track) } ?: return@launch
@@ -3205,7 +3219,11 @@ class DesktopController(parent: CoroutineScope) {
         coroutineScope {
             val already = if (redo || column == null) emptySet() else io { store.markedPaths(column) }
             val queue = if (kind == BulkKind.REPAIR) {
-                io { tracks.filter { needsRepair(it) } }
+                val snapshot = tracks
+                val chunkSize = (snapshot.size / LOCAL_WORKERS).coerceAtLeast(32)
+                snapshot.chunked(chunkSize).map { chunk ->
+                    async(Dispatchers.IO) { chunk.filter { needsRepair(it) } }
+                }.awaitAll().flatten()
             } else if (kind == BulkKind.LEVELS) {
                 tracks.filter { redo || it.file.absolutePath !in levels }
             } else if (kind == BulkKind.FOLDERS) {
@@ -3229,13 +3247,17 @@ class DesktopController(parent: CoroutineScope) {
             // Identifying decodes audio, so it stays one at a time. Only a song that got
             // an answer is marked (workThroughQueue): a failed lookup is tried again next run.
             // Lyrics pace each service on its own (the chain's ProviderPacer), so more songs
-            // go at once and no worker rests between them.
+            // go at once and no worker rests between them. Covers and Tags share an in-run
+            // memo and artwork byte cache so multi-track albums never re-fetch identical art.
             val memo = LyricsRunMemo()
+            val metaMemo = com.exo.musicplayer.data.recognition.MetadataRunMemo()
+            val artCache = Covers.ArtworkRunCache()
             val tally = workThrough(
                 queue,
                 workers = when (kind) {
                     BulkKind.IDENTIFY -> 1
                     BulkKind.LYRICS -> LYRICS_AT_ONCE
+                    BulkKind.LEVELS, BulkKind.REPAIR, BulkKind.FOLDERS -> LOCAL_WORKERS
                     else -> SONGS_AT_ONCE
                 },
                 paceMs = if (kind in ONLINE && kind != BulkKind.LYRICS) BULK_PACE_MS else 0L,
@@ -3244,8 +3266,8 @@ class DesktopController(parent: CoroutineScope) {
                 }
             ) { track ->
                 when (kind) {
-                    BulkKind.COVERS -> bulkCover(track)
-                    BulkKind.TAGS -> bulkTags(track, names, tags)
+                    BulkKind.COVERS -> bulkCover(track, metaMemo, artCache)
+                    BulkKind.TAGS -> bulkTags(track, names, tags, metaMemo)
                     BulkKind.LYRICS -> bulkLyrics(track, memo = memo)
                     BulkKind.IDENTIFY -> bulkIdentify(track)
                     BulkKind.REPAIR -> bulkRepair(track)
@@ -3265,9 +3287,9 @@ class DesktopController(parent: CoroutineScope) {
                 finishedNote = bulkNote(kind.words, tally, skipped)
             )
             bulkJob = null
-            // Fetched covers are already in place and on screen, so only the tools
-            // that rewrite tags need the library read again.
-            if (kind != BulkKind.COVERS) rescan()
+            // Only tools that rewrite audio files on disk need a library rescan, and only
+            // when at least one file actually changed (Covers, Lyrics and Levels don't touch tags).
+            if (kind in RESCANS_FILES && tally.updated > 0) rescan()
         }
     }
 
@@ -3617,7 +3639,11 @@ class DesktopController(parent: CoroutineScope) {
             settings.coverProvider = value
         }
 
-    private suspend fun bulkCover(track: DesktopTrack): BulkOutcome {
+    private suspend fun bulkCover(
+        track: DesktopTrack,
+        memo: com.exo.musicplayer.data.recognition.MetadataRunMemo? = null,
+        artCache: Covers.ArtworkRunCache? = null
+    ): BulkOutcome {
         if (io { Covers.hasLocalArt(track) }) return BulkOutcome.ALREADY_HAD
         val lookup = coverLookup()
         if (lookup.labels.isEmpty()) {
@@ -3627,8 +3653,8 @@ class DesktopController(parent: CoroutineScope) {
             )
         }
         val reach = HttpTally()
-        val stored = lookup.findArtwork(track.searchQuery, reach = reach) { url ->
-            Covers.fetchAndStore(track, url, writeTags).takeIf { it }?.also {
+        val stored = lookup.findArtwork(track.searchQuery, reach = reach, memo = memo) { url ->
+            Covers.fetchAndStore(track, url, writeTags, cache = artCache).takeIf { it }?.also {
                 // Kept because Discord needs an address, not a local file.
                 io { store.saveCoverUrl(track.file.absolutePath, url) }
             }
@@ -3641,11 +3667,21 @@ class DesktopController(parent: CoroutineScope) {
         }
     }
 
-    private suspend fun bulkTags(track: DesktopTrack, names: Boolean, tags: Boolean): BulkOutcome {
+    private suspend fun bulkTags(
+        track: DesktopTrack,
+        names: Boolean,
+        tags: Boolean,
+        memo: com.exo.musicplayer.data.recognition.MetadataRunMemo? = null
+    ): BulkOutcome {
         if (!names && !tags) return BulkOutcome.NOTHING_FOUND
         val reach = HttpTally()
-        val details = libraryLookup.findDetails(track.artist, track.title, giveUpMs = TAGS_GIVE_UP_MS, reach = reach)
-            ?: return if (reach.reached == 0) throw unreachable("Song databases") else BulkOutcome.NOTHING_FOUND
+        val details = libraryLookup.findDetails(
+            track.artist,
+            track.title,
+            giveUpMs = TAGS_GIVE_UP_MS,
+            reach = reach,
+            memo = memo
+        ) ?: return if (reach.reached == 0) throw unreachable("Song databases") else BulkOutcome.NOTHING_FOUND
         // Nothing the chosen half can fill in is not a success, it is a miss:
         // counting it as updated would claim work that never happened.
         val useful = (names && (details.title != null || details.artist != null)) ||
@@ -3890,14 +3926,28 @@ class DesktopController(parent: CoroutineScope) {
         if (readingLink) return
         readingLink = true
         importResult = null
-        playlistNote = "Reading the ${service.label} list" + if (PlaylistLinks.needsFullListing(service)) {
-            " - a second or so a song…"
-        } else {
-            "…"
-        }
+        playlistNote = "Reading the ${service.label} list…"
         scope.launch {
             val outcome: PlaylistLinks.Outcome = when {
-                PlaylistLinks.readsDirectly(service) -> PlaylistLinks.read(url)
+                PlaylistLinks.readsDirectly(service) -> {
+                    val direct = PlaylistLinks.read(url)
+                    // SoundCloud: fall back to yt-dlp printed listing if direct API v2 fails.
+                    if (direct is PlaylistLinks.Outcome.Problem &&
+                        PlaylistLinks.needsFullListing(service) &&
+                        tools.ready
+                    ) {
+                        playlistNote = "Reading the ${service.label} list via yt-dlp…"
+                        val (printed, problem) = youtubeBackend.printedSongs(url)
+                        val parsed = printed?.let { PlaylistLinks.fromPrinted(it, "${service.label} playlist") }
+                        if (parsed != null && parsed.entries.isNotEmpty()) {
+                            PlaylistLinks.Outcome.Read(parsed)
+                        } else {
+                            PlaylistLinks.Outcome.Problem(problem?.let(YouTubeTrouble::reason) ?: direct.message)
+                        }
+                    } else {
+                        direct
+                    }
+                }
                 !tools.ready -> PlaylistLinks.Outcome.Problem("Install yt-dlp first; it reads ${service.label} lists.")
                 PlaylistLinks.needsFullListing(service) -> {
                     val (printed, problem) = youtubeBackend.printedSongs(url)
@@ -3949,7 +3999,8 @@ class DesktopController(parent: CoroutineScope) {
     /**
      * Creates the playlist from a reviewed import. With [downloadMissing], the
      * songs that aren't here are downloaded too, and each joins the playlist
-     * as it arrives.
+     * as it arrives. Entries that already carry a direct SoundCloud/YouTube link
+     * are downloaded directly instead of re-searching by name.
      */
     fun confirmImport(result: ImportResult<DesktopTrack>, downloadMissing: Boolean = false) {
         scope.launch {
@@ -3958,7 +4009,18 @@ class DesktopController(parent: CoroutineScope) {
             playlists = io { store.playlists() }
             importResult = null
             val queued = if (downloadMissing) {
-                result.missing.mapNotNull { downloadSong(it.artist.orEmpty(), it.title, it.durationMs) }
+                result.missing.mapNotNull { entry ->
+                    val direct = entry.link?.takeIf { it.startsWith("http", ignoreCase = true) }
+                    val hint = CoverHint(
+                        query = listOfNotNull(entry.artist?.takeIf { it.isNotBlank() }, entry.title).joinToString(" "),
+                        artworkUrl = entry.coverUrl
+                    )
+                    if (direct != null) {
+                        downloader.queueBatchDownload(direct, display = entry.display, hint = hint)
+                    } else {
+                        downloader.downloadSong(entry.artist.orEmpty(), entry.title, entry.durationMs, hint = hint)
+                    }
+                }
             } else {
                 emptyList()
             }
@@ -4250,7 +4312,11 @@ class DesktopController(parent: CoroutineScope) {
         downloader.downloadSong(artist, title, durationMs)
     fun downloadMatch(match: MusicMatch) = downloader.downloadMatch(match)
     fun retryDownload(id: Long) = downloader.retryDownload(id)
-    fun clearFinishedDownloads() = downloader.clearFinishedDownloads()
+    fun clearFinishedDownloads() {
+        downloader.clearFinishedDownloads()
+        val activeIds = downloader.downloads.map { it.id }.toSet()
+        discoverDownloads.entries.removeIf { it.value !in activeIds }
+    }
     fun chooseDownloadDir(dir: File) = downloader.chooseDownloadDir(dir)
 
     // ---- Selecting several tracks -------------------------------------------
@@ -4804,6 +4870,10 @@ class DesktopController(parent: CoroutineScope) {
     fun closeToTray(): Boolean {
         if (!keepInTray || !trayAvailable) return false
         windowShown = false
+        // Shed large 256px covers & remote thumbnails while hidden in the tray;
+        // disk thumbs reload in <1 ms when the window comes back.
+        Covers.trimForTray()
+        com.exo.musicplayer.desktop.ui.RemoteImages.clear()
         if (trayMiniPlayer && !miniPlayer) {
             miniPlayer = true
             miniPlayerFromTray = true
@@ -5088,6 +5158,10 @@ class DesktopController(parent: CoroutineScope) {
     fun release() {
         presence.stop()
         watcher.stop()
+        preview.release()
+        downloader.stopAll()
+        YouTubeAhead.clear()
+        ProxyRelay.stop()
         rememberPlace()
         mediaKeys.unbind()
         hotkey.unbind()
@@ -5138,10 +5212,13 @@ class DesktopController(parent: CoroutineScope) {
 }
 
 /** How many songs the cover and tag tools look up at once. */
-private const val SONGS_AT_ONCE = 5
+private const val SONGS_AT_ONCE = 8
 
-/** A breath between one worker's songs for the tools that ask online services, so they aren't hammered. */
-private const val BULK_PACE_MS = 250L
+/** Workers for local CPU/disk-bound bulk tools (Levels, Repair, Folders). */
+private val LOCAL_WORKERS: Int = Runtime.getRuntime().availableProcessors().coerceIn(4, 8)
+
+/** A breath between one worker's online lookups, skipped on local ALREADY_HAD hits. */
+private const val BULK_PACE_MS = 100L
 
 /**
  * How many songs the Lyrics tool looks up at once. Each one mostly waits on the
@@ -5155,6 +5232,9 @@ private val ONLINE = setOf(BulkKind.COVERS, BulkKind.TAGS, BulkKind.LYRICS, Bulk
 
 /** The tools whose whole point is writing names into the files, which "Write tags" being off forbids. */
 private val WRITES_TAGS = setOf(BulkKind.TAGS, BulkKind.FOLDERS, BulkKind.IDENTIFY)
+
+/** The tools that rewrite audio files on disk and therefore need a library rescan afterwards. */
+private val RESCANS_FILES = setOf(BulkKind.TAGS, BulkKind.IDENTIFY, BulkKind.REPAIR, BulkKind.FOLDERS)
 
 /**
  * How long one song's tag lookup may take. Every track goes through the tag

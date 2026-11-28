@@ -5,15 +5,16 @@ import com.exo.musicplayer.data.net.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.io.IOException
 import java.net.HttpURLConnection
-import java.net.URL
 
 /**
  * Search-by-name against the iTunes Search API.
  *
  * Chosen because it needs no account, no key and no rate-limit registration, and
  * it was the one music endpoint reachable from this machine *without* the proxy.
- * It also returns cover art, which is what most Telegram imports are missing.
+ * Uses [Http.exchange] so persistent HTTPS keep-alive sockets are reused across
+ * bulk runs and abandoned lookups close immediately.
  */
 class MusicSearchClient {
 
@@ -22,27 +23,23 @@ class MusicSearchClient {
             val trimmed = query.trim()
             if (trimmed.isEmpty()) return@withContext RecognitionResult.NoMatch
 
-            val url = URL(
-                "https://itunes.apple.com/search" +
-                    "?term=${encodeQuery(trimmed)}&media=music&entity=song&limit=$limit"
-            )
-            val connection = (url.openConnection() as HttpURLConnection).apply {
-                connectTimeout = 15_000
-                readTimeout = 20_000
-                requestMethod = "GET"
-            }
-            var answered = false
+            val url = "https://itunes.apple.com/search" +
+                "?term=${encodeQuery(trimmed)}&media=music&entity=song&limit=$limit"
             try {
-                // Counted like Http's own requests, so a bulk run can tell offline from "nothing".
-                Http.noteAnswer(connection.responseCode)
-                answered = true
-                if (connection.responseCode != HttpURLConnection.HTTP_OK) {
-                    return@withContext RecognitionResult.Error(
-                        "Search failed (HTTP ${connection.responseCode})."
-                    )
+                val reply = Http.exchange(
+                    url = url,
+                    method = "GET",
+                    headers = emptyMap(),
+                    body = null,
+                    proxy = null,
+                    userAgent = Http.USER_AGENT,
+                    limits = LIMITS
+                )
+                if (reply.code != HttpURLConnection.HTTP_OK || reply.body == null) {
+                    if (reply.code >= 500 || reply.code == 429) Http.noteTrouble()
+                    return@withContext RecognitionResult.Error("Search failed (HTTP ${reply.code}).")
                 }
-                val body = connection.inputStream.bufferedReader().use { it.readText() }
-                val results = JSONObject(body).optJSONArray("results")
+                val results = JSONObject(reply.body).optJSONArray("results")
                     ?: return@withContext RecognitionResult.NoMatch
 
                 val matches = (0 until results.length()).mapNotNull { index ->
@@ -51,11 +48,14 @@ class MusicSearchClient {
                 if (matches.isEmpty()) RecognitionResult.NoMatch
                 else RecognitionResult.Found(matches)
             } catch (t: Throwable) {
-                if (!answered) Http.noteUnreachable()
+                if (t is IOException && t.message != "abandoned") {
+                    Http.noteTrouble()
+                    Http.noteUnreachable()
+                } else if (t !is IOException) {
+                    Http.noteUnreachable()
+                }
                 Log.warn(TAG, "Search failed", t)
                 RecognitionResult.Error(t.message ?: "Search failed.")
-            } finally {
-                connection.disconnect()
             }
         }
 
@@ -79,6 +79,7 @@ class MusicSearchClient {
 
     private companion object {
         const val TAG = "MusicSearchClient"
+        val LIMITS = Http.Limits(connectMs = 5_000, readMs = 15_000)
     }
 }
 
