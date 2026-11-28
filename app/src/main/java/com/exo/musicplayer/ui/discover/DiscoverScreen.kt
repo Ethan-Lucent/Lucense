@@ -23,13 +23,22 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.Category
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Leaderboard
+import androidx.compose.material.icons.filled.Login
 import androidx.compose.material.icons.filled.NewReleases
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -68,9 +77,16 @@ import com.exo.musicplayer.data.discover.DiscoverWords
 import com.exo.musicplayer.data.discover.Discovery
 import com.exo.musicplayer.data.discover.GenreState
 import com.exo.musicplayer.data.discover.ArtistState
-import com.exo.musicplayer.data.discover.ReleaseState
+import com.exo.musicplayer.data.discover.ForYouItem
+import com.exo.musicplayer.data.discover.ForYouStage
 import com.exo.musicplayer.data.discover.LibraryView
+import com.exo.musicplayer.data.discover.MixState
+import com.exo.musicplayer.data.discover.ReleaseState
+import com.exo.musicplayer.data.discover.YouTubeForYou
 import com.exo.musicplayer.data.youtube.PreviewState
+import com.exo.musicplayer.data.youtube.YouTubeFormat
+import com.exo.musicplayer.data.youtube.YouTubeVideo
+import com.exo.musicplayer.data.youtube.YtDlpFlatSearch
 import com.exo.musicplayer.ui.download.DownloadUiState
 import com.exo.musicplayer.ui.download.QueuedDownload
 import com.exo.musicplayer.util.counted
@@ -84,6 +100,14 @@ class DiscoverActions(
     /** Plays or stops a song from one of a genre's artists. */
     val onSampleGenre: (String) -> Unit,
     val onDownload: (DiscoverTrack) -> Unit,
+    /** Plays or stops a YouTube video preview from "Your YouTube". */
+    val onPreviewYouTube: (YouTubeVideo) -> Unit,
+    /** Queues a YouTube video for download from "Your YouTube". */
+    val onDownloadYouTube: (YouTubeVideo) -> Unit,
+    /** Streams a list of YouTube videos through the preview bar. */
+    val onStreamYouTube: (title: String, videos: List<YouTubeVideo>) -> Unit,
+    /** Opens YouTube sign-in so "Your YouTube" can read the home feed. */
+    val onOpenYouTubeSignIn: () -> Unit,
     /** Opens YouTube search in Identify with this text. */
     val onYouTube: (String) -> Unit,
     val onOpenDownloads: () -> Unit
@@ -116,6 +140,7 @@ internal class DiscoverShared(
 @Composable
 fun DiscoverScreen(
     viewModel: DiscoverBrowser,
+    forYou: YouTubeForYou,
     preview: PreviewState,
     queued: Map<String, QueuedDownload>,
     download: DownloadUiState,
@@ -126,6 +151,7 @@ fun DiscoverScreen(
     val genres by viewModel.genres.collectAsStateWithLifecycle()
     val library by viewModel.library.collectAsStateWithLifecycle()
     val samples by viewModel.samples.collectAsStateWithLifecycle()
+    var showForYou by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { viewModel.open() }
 
@@ -148,15 +174,53 @@ fun DiscoverScreen(
     val holder = rememberSaveableStateHolder()
 
     Column(modifier.fillMaxSize()) {
+        if (page == DiscoverPage.Home) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 4.dp)
+                    .height(48.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "Discover",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(onClick = { if (showForYou) forYou.refresh() else viewModel.refresh() }) {
+                    Icon(Icons.Default.Refresh, "Look again")
+                }
+            }
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilterChip(
+                    selected = !showForYou,
+                    onClick = { showForYou = false },
+                    label = { Text("Explore") }
+                )
+                FilterChip(
+                    selected = showForYou,
+                    onClick = { showForYou = true },
+                    label = { Text("Your YouTube") }
+                )
+            }
+        }
         Box(Modifier.weight(1f)) {
-            holder.SaveableStateProvider("${stack.size}:$page".take(160)) {
-                when (page) {
-                    DiscoverPage.Home -> HomePage(viewModel, genres, shared)
-                    is DiscoverPage.Genres -> GenresPage(page, genres, shared)
-                    is DiscoverPage.Genre -> GenrePage(page.name, viewModel, shared)
-                    is DiscoverPage.Artist -> ArtistPage(page.artist, viewModel, shared)
-                    is DiscoverPage.Release -> ReleasePage(page.release, viewModel, shared)
-                    DiscoverPage.Charts -> ChartsPage(viewModel, shared)
+            val stateKey = if (page == DiscoverPage.Home && showForYou) "for-you" else "${stack.size}:$page".take(160)
+            holder.SaveableStateProvider(stateKey) {
+                when {
+                    page == DiscoverPage.Home && showForYou -> ForYouPage(forYou, shared)
+                    page == DiscoverPage.Home -> HomePage(viewModel, genres, shared)
+                    page is DiscoverPage.Genres -> GenresPage(page, genres, shared)
+                    page is DiscoverPage.Genre -> GenrePage(page.name, viewModel, shared)
+                    page is DiscoverPage.Artist -> ArtistPage(page.artist, viewModel, shared)
+                    page is DiscoverPage.Release -> ReleasePage(page.release, viewModel, shared)
+                    page == DiscoverPage.Charts -> ChartsPage(viewModel, shared)
                 }
             }
         }
@@ -184,24 +248,6 @@ private fun HomePage(viewModel: DiscoverBrowser, genres: List<String>, shared: D
     }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 20.dp)) {
-        item(key = "title") {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 4.dp)
-                    .height(48.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    "Discover",
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f)
-                )
-                IconButton(onClick = viewModel::refresh) { Icon(Icons.Default.Refresh, "Look again") }
-            }
-        }
-
         item(key = "search") {
             OutlinedTextField(
                 value = search.query,
@@ -765,6 +811,334 @@ private fun ChartsPage(viewModel: DiscoverBrowser, shared: DiscoverShared) {
         }
         itemsIndexed(chart.tracks, key = { index, track -> "chart-$index-${track.id}" }) { index, track ->
             SongRow(track, shared, showArtist = true, number = index + 1)
+        }
+    }
+}
+
+// ---- Your YouTube -----------------------------------------------------------------
+
+@Composable
+private fun ForYouPage(forYou: YouTubeForYou, shared: DiscoverShared) {
+    val state by forYou.state.collectAsStateWithLifecycle()
+    val mixes by forYou.mixes.collectAsStateWithLifecycle()
+    var showOthers by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) { forYou.open() }
+    val songs = state.songs
+    val others = state.others
+
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 20.dp)) {
+        item(key = "fy-head") {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+            ) {
+                Column(Modifier.padding(16.dp)) {
+                    Text(
+                        "From your YouTube",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "The songs among what YouTube suggests to the account you signed in with. " +
+                            "Each time it is read YouTube suggests something new.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (songs.isNotEmpty() || !state.signedOut) {
+                        Spacer(Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (songs.isNotEmpty()) {
+                                FilledTonalButton(
+                                    onClick = { shared.actions.onStreamYouTube("Your YouTube", songs.map { it.video }) }
+                                ) {
+                                    Icon(Icons.Default.PlayCircle, null, Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Stream all ${songs.size}")
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = forYou::refresh,
+                                enabled = !state.busy && !state.signedOut
+                            ) {
+                                Icon(Icons.Default.Refresh, null, Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(if (state.busy) "Reading…" else "Look again")
+                            }
+                        }
+                    }
+                    when (state.stage) {
+                        ForYouStage.READING -> {
+                            Spacer(Modifier.height(8.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    "Reading your YouTube home page…",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        ForYouStage.CHECKING -> {
+                            Spacer(Modifier.height(8.dp))
+                            val total = state.items.size
+                            Text(
+                                "Telling songs from the other videos… ${total - state.checking} of $total",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            if (total > 0) {
+                                LinearProgressIndicator(
+                                    progress = { (total - state.checking).toFloat() / total },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            } else {
+                                LinearProgressIndicator(Modifier.fillMaxWidth())
+                            }
+                        }
+                        else -> Unit
+                    }
+                    if (state.signedOut) {
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            YouTubeForYou.SIGNED_OUT,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Button(onClick = shared.actions.onOpenYouTubeSignIn) {
+                            Icon(Icons.Default.Login, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Sign in to YouTube")
+                        }
+                    }
+                    state.problem?.let { problem ->
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            problem,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = forYou::refresh, enabled = !state.busy) {
+                                Text("Try again")
+                            }
+                            TextButton(onClick = shared.actions.onOpenYouTubeSignIn) {
+                                Text("YouTube sign-in…")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (songs.isNotEmpty()) {
+            item(key = "fy-songs") {
+                SectionTitle(
+                    "Songs",
+                    "${songs.size} of the ${state.items.size} videos suggested" +
+                        if (state.checking > 0) ", still checking" else ""
+                )
+            }
+            items(songs, key = { "fy-${it.video.id}" }) { item ->
+                ForYouVideoRow(item, shared)
+            }
+        } else if (state.stage == ForYouStage.DONE && state.items.isNotEmpty()) {
+            item(key = "fy-none") {
+                Hint("None of what YouTube suggested this time is a song. Look again for another set.")
+            }
+        }
+
+        if (state.mixes.isNotEmpty()) {
+            item(key = "fy-mixes") {
+                SectionTitle("Mixes YouTube made", "lists it keeps going, around a song or your taste")
+            }
+            state.mixes.forEach { mix ->
+                val opened = mixes[mix.id]
+                item(key = "fy-mix-${mix.id}") {
+                    MixRow(mix, opened, forYou, shared)
+                }
+                opened?.songs?.let { inMix ->
+                    items(inMix, key = { "fy-mix-${mix.id}-${it.video.id}" }) { item ->
+                        ForYouVideoRow(item, shared, indented = true)
+                    }
+                }
+            }
+        }
+
+        if (others.isNotEmpty()) {
+            item(key = "fy-others") {
+                TextButton(
+                    onClick = { showOthers = !showOthers },
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        if (showOthers) "Hide the other ${others.size} videos"
+                        else "Show the other ${others.size} videos, and why they were left out"
+                    )
+                }
+            }
+            if (showOthers) {
+                items(others, key = { "fy-other-${it.video.id}" }) { item ->
+                    ForYouVideoRow(item, shared, note = "Left out: ${item.why}.")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MixRow(
+    mix: YtDlpFlatSearch.Mix,
+    opened: MixState?,
+    forYou: YouTubeForYou,
+    shared: DiscoverShared
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable { if (opened == null) forYou.openMix(mix) else forYou.closeMix(mix) }
+    ) {
+        Row(
+            Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.size(44.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        Icons.Default.Radio,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    mix.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    when {
+                        opened == null -> "Tap to see its songs"
+                        opened.loading -> "Reading the mix…"
+                        opened.problem != null -> opened.problem!!
+                        else -> "${opened.songs.size} songs · tap to fold away"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            val songs = opened?.songs.orEmpty()
+            if (songs.isNotEmpty()) {
+                FilledTonalButton(
+                    onClick = { shared.actions.onStreamYouTube(mix.title, songs.map { it.video }) }
+                ) {
+                    Text("Stream it")
+                }
+            } else if (opened?.loading == true) {
+                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ForYouVideoRow(
+    item: ForYouItem,
+    shared: DiscoverShared,
+    note: String? = null,
+    indented: Boolean = false
+) {
+    val video = item.video
+    val key = "yt:${video.id}"
+    val queued = shared.queued[key]
+    val active = shared.preview.videoId == video.id
+    val loading = active && shared.preview.loading
+    val playing = active && shared.preview.playing
+    val thumb = item.coverUrl ?: video.thumbnail(YouTubeVideo.ThumbSize.SMALL)
+    val subtitle = buildString {
+        append(item.artist?.takeIf { it.isNotBlank() } ?: video.channel)
+        video.durationSeconds?.let { append(" · ").append(YouTubeFormat.duration(it)) }
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { shared.actions.onPreviewYouTube(video) }
+            .padding(start = if (indented) 32.dp else 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Picture(thumb, item.title, 48.dp, round = false)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                item.title.ifBlank { video.title },
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = if (playing) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (playing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (subtitle.isNotBlank()) {
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (note != null) {
+                Text(
+                    note,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        IconButton(onClick = { shared.actions.onPreviewYouTube(video) }) {
+            when {
+                loading -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                playing -> Icon(Icons.Default.Stop, "Stop preview", tint = MaterialTheme.colorScheme.primary)
+                else -> Icon(Icons.Default.PlayArrow, "Preview")
+            }
+        }
+        IconButton(
+            onClick = { shared.actions.onDownloadYouTube(video) },
+            enabled = queued == null || queued == QueuedDownload.FAILED
+        ) {
+            when (queued) {
+                QueuedDownload.WAITING -> Icon(Icons.Default.Schedule, "Queued for download")
+                QueuedDownload.DOWNLOADING -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                QueuedDownload.DONE, QueuedDownload.ALREADY_SAVED ->
+                    Icon(Icons.Default.CheckCircle, "In library", tint = MaterialTheme.colorScheme.primary)
+                QueuedDownload.FAILED ->
+                    Icon(Icons.Default.ErrorOutline, "Retry download", tint = MaterialTheme.colorScheme.error)
+                null -> Icon(Icons.Default.Download, "Download")
+            }
         }
     }
 }

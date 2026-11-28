@@ -160,6 +160,16 @@ class AppPrefs(context: Context) {
     val cutNonMusic: StateFlow<Boolean> = _cutNonMusic.asStateFlow()
     fun setCutNonMusic(value: Boolean) = put(_cutNonMusic, value) { putBoolean(KEY_CUT_NON_MUSIC, value) }
 
+    /** Whether cover art is embedded and looked up after download. */
+    private val _downloadEmbedArt = MutableStateFlow(prefs.getBoolean(KEY_DOWNLOAD_EMBED_ART, true))
+    val downloadEmbedArt: StateFlow<Boolean> = _downloadEmbedArt.asStateFlow()
+    fun setDownloadEmbedArt(value: Boolean) = put(_downloadEmbedArt, value) { putBoolean(KEY_DOWNLOAD_EMBED_ART, value) }
+
+    /** When a YouTube link comes from inside a playlist, download the whole playlist instead of one song. */
+    private val _downloadPlaylist = MutableStateFlow(prefs.getBoolean(KEY_DOWNLOAD_PLAYLIST, false))
+    val downloadPlaylist: StateFlow<Boolean> = _downloadPlaylist.asStateFlow()
+    fun setDownloadPlaylist(value: Boolean) = put(_downloadPlaylist, value) { putBoolean(KEY_DOWNLOAD_PLAYLIST, value) }
+
     /** Fullscreen lyrics over your own background (wallpaper, moving background) rather than the cover. */
     private val _lyricsOwnBackground = MutableStateFlow(prefs.getBoolean(KEY_LYRICS_OWN_BACKGROUND, false))
     val lyricsOwnBackground: StateFlow<Boolean> = _lyricsOwnBackground.asStateFlow()
@@ -201,5 +211,7 @@ class AppPrefs(context: Context) {
         const val KEY_DOWNLOAD_QUALITY = "download_quality"
         const val KEY_LYRICS_OWN_BACKGROUND = "lyrics_own_background"
         const val KEY_CUT_NON_MUSIC = "download_cut_non_music"
+        const val KEY_DOWNLOAD_EMBED_ART = "download_embed_art"
+        const val KEY_DOWNLOAD_PLAYLIST = "download_playlist"
     }
 }

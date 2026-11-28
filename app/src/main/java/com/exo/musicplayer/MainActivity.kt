@@ -709,6 +709,7 @@ private fun AppScaffold(
 
                         DiscoverScreen(
                             viewModel = discover.browser,
+                            forYou = discover.forYou,
                             preview = preview,
                             queued = queued,
                             download = dlState,
@@ -753,6 +754,25 @@ private fun AppScaffold(
                                         DownloadRequest(null, track.artist, track.title, track.durationMs)
                                     )
                                 },
+                                onPreviewYouTube = { video ->
+                                    if (recognition.preview.state.value.videoId != video.id && isPlaying) {
+                                        viewModel.togglePlayPause()
+                                    }
+                                    recognition.previewYouTube(video)
+                                },
+                                onDownloadYouTube = { video ->
+                                    download.enqueue(
+                                        "yt:${video.id}",
+                                        DownloadRequest(video.watchUrl, null, video.title, null)
+                                    )
+                                },
+                                onStreamYouTube = { title, videos ->
+                                    recognition.stream(
+                                        StreamQueue.ofVideos(title, videos),
+                                        pauseLibrary = { if (isPlaying) viewModel.togglePlayPause() }
+                                    )
+                                },
+                                onOpenYouTubeSignIn = { signingInToYouTube = true },
                                 onYouTube = { text ->
                                     recognition.setMode(SearchMode.YOUTUBE)
                                     recognition.setQuery(text)
@@ -1029,7 +1049,7 @@ private fun AppScaffold(
                     },
                     onDownloadPlaylistUrl = { url ->
                         download.setUrl(url)
-                        download.download()
+                        download.download(forceWholePlaylist = true)
                         showDownload = true
                     },
                     onImportPlaylistUrl = { url ->
@@ -1079,10 +1099,13 @@ private fun AppScaffold(
             exit = slideOutVertically { it } + fadeOut()
         ) {
             val dlState by download.state.collectAsStateWithLifecycle()
+            val dlEntries by download.entries.collectAsStateWithLifecycle()
             val dlUrl by download.url.collectAsStateWithLifecycle()
             val dlQuality by download.quality.collectAsStateWithLifecycle()
             val dlFormat by context.musicApp.prefs.downloadFormat.collectAsStateWithLifecycle()
+            val dlEmbedArt by context.musicApp.prefs.downloadEmbedArt.collectAsStateWithLifecycle()
             val dlCutNonMusic by context.musicApp.prefs.cutNonMusic.collectAsStateWithLifecycle()
+            val dlPlaylist by context.musicApp.prefs.downloadPlaylist.collectAsStateWithLifecycle()
             Surface(
                 color = MaterialTheme.colorScheme.background,
                 contentColor = MaterialTheme.colorScheme.onBackground,
@@ -1093,15 +1116,22 @@ private fun AppScaffold(
                     Box(Modifier.windowInsetsPadding(WindowInsets.systemBars)) {
                         DownloadScreen(
                             state = dlState,
+                            entries = dlEntries,
                             url = dlUrl,
                             onUrlChange = download::setUrl,
-                            onDownload = download::download,
+                            onDownload = { download.download() },
                             quality = dlQuality,
                             onQualityChange = download::setQuality,
                             format = DownloadFormat.fromName(dlFormat),
                             onFormatChange = { context.musicApp.prefs.setDownloadFormat(it.name) },
+                            embedArt = dlEmbedArt,
+                            onEmbedArtChange = context.musicApp.prefs::setDownloadEmbedArt,
                             cutNonMusic = dlCutNonMusic,
                             onCutNonMusicChange = context.musicApp.prefs::setCutNonMusic,
+                            downloadPlaylist = dlPlaylist,
+                            onDownloadPlaylistChange = context.musicApp.prefs::setDownloadPlaylist,
+                            onRetryEntry = download::retryEntry,
+                            onClearFinished = download::clearFinished,
                             onCancel = download::cancel,
                             onUpdate = download::update,
                             onBack = { showDownload = false }
@@ -1489,6 +1519,7 @@ private fun AppScaffold(
             YouTubeSignInScreen(context.musicApp.youtubeCookies) {
                 signingInToYouTube = false
                 if (context.musicApp.youtubeCookies.signedIn.value) {
+                    discover.forYou.open()
                     Toast.makeText(context, "Signed in: downloads go as your YouTube account.", Toast.LENGTH_LONG).show()
                 }
             }
