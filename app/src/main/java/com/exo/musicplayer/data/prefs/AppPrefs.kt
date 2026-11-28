@@ -180,6 +180,22 @@ class AppPrefs(context: Context) {
     val downloadQuality: StateFlow<String> = _downloadQuality.asStateFlow()
     fun setDownloadQuality(value: String) = put(_downloadQuality, value) { putString(KEY_DOWNLOAD_QUALITY, value) }
 
+    /** Shows extra tuning options in Settings and Appearance; non-default values always stay visible. */
+    private val _advancedMode = MutableStateFlow(prefs.getBoolean(KEY_ADVANCED_MODE, false))
+    val advancedMode: StateFlow<Boolean> = _advancedMode.asStateFlow()
+    fun setAdvancedMode(value: Boolean) = put(_advancedMode, value) { putBoolean(KEY_ADVANCED_MODE, value) }
+
+    /** Whether a slim update card appears on the main screen when a newer version is published. */
+    private val _updateNotice = MutableStateFlow(prefs.getBoolean(KEY_UPDATE_NOTICE, true))
+    val updateNotice: StateFlow<Boolean> = _updateNotice.asStateFlow()
+    fun setUpdateNotice(value: Boolean) = put(_updateNotice, value) { putBoolean(KEY_UPDATE_NOTICE, value) }
+
+    /** A release version the user chose "Skip this version" on; never offered on the main card again. */
+    private val _skippedUpdateVersion = MutableStateFlow(prefs.getString(KEY_SKIPPED_UPDATE, null).orEmpty())
+    val skippedUpdateVersion: StateFlow<String> = _skippedUpdateVersion.asStateFlow()
+    fun setSkippedUpdateVersion(value: String) =
+        put(_skippedUpdateVersion, value) { putString(KEY_SKIPPED_UPDATE, value) }
+
     private inline fun <T> put(
         flow: MutableStateFlow<T>,
         value: T,
@@ -213,5 +229,8 @@ class AppPrefs(context: Context) {
         const val KEY_CUT_NON_MUSIC = "download_cut_non_music"
         const val KEY_DOWNLOAD_EMBED_ART = "download_embed_art"
         const val KEY_DOWNLOAD_PLAYLIST = "download_playlist"
+        const val KEY_ADVANCED_MODE = "advanced_mode"
+        const val KEY_UPDATE_NOTICE = "update_notice"
+        const val KEY_SKIPPED_UPDATE = "skipped_update_version"
     }
 }

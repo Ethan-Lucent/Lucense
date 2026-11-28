@@ -249,6 +249,10 @@ private fun AppScaffold(
     var linkingPlaylist by remember { mutableStateOf(false) }
     var signingInToYouTube by remember { mutableStateOf(false) }
     val youtubeSignedIn by context.musicApp.youtubeCookies.signedIn.collectAsStateWithLifecycle()
+    val advancedMode by context.musicApp.prefs.advancedMode.collectAsStateWithLifecycle()
+    val updateNoticeEnabled by context.musicApp.prefs.updateNotice.collectAsStateWithLifecycle()
+    val skippedUpdateVersion by context.musicApp.prefs.skippedUpdateVersion.collectAsStateWithLifecycle()
+    var updateDismissedForSession by rememberSaveable { mutableStateOf(false) }
     // A cookies.txt exported from a browser, for when Google won't sign in inside the app.
     val cookieFileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -488,6 +492,22 @@ private fun AppScaffold(
             contentColor = onContainerColor,
             bottomBar = {
                 Column {
+                    val availableUpdate = update as? com.exo.musicplayer.ui.UpdateState.Available
+                    val shownUpdate = availableUpdate?.takeIf {
+                        updateNoticeEnabled &&
+                            !updateDismissedForSession &&
+                            it.version != skippedUpdateVersion
+                    }
+                    com.exo.musicplayer.ui.common.UpdateNoticeCard(
+                        version = shownUpdate?.version,
+                        onGetIt = { shownUpdate?.let { openUrl(context, it.url) } },
+                        onLater = { updateDismissedForSession = true },
+                        onSkip = {
+                            shownUpdate?.let {
+                                context.musicApp.prefs.setSkippedUpdateVersion(it.version)
+                            }
+                        }
+                    )
                     // Whatever is being previewed, from Identify or Discover,
                     // with its pause and its X, on every page.
                     PreviewBar(
@@ -1168,7 +1188,8 @@ private fun AppScaffold(
                                 onClearWallpaper = themeSettings::clearWallpaper,
                                 onWallpaperDim = themeSettings::setWallpaperDim,
                                 onLyricsActive = themeSettings::setLyricsActive,
-                                onLyricsInactive = themeSettings::setLyricsInactive
+                                onLyricsInactive = themeSettings::setLyricsInactive,
+                                advancedMode = advancedMode
                             )
 
                             SettingsRoute.SOUND -> SoundScreen(
@@ -1193,12 +1214,18 @@ private fun AppScaffold(
                                     downloadProxy = downloadProxy,
                                     youtubeSignedIn = youtubeSignedIn,
                                     update = update,
-                                    backgroundAllowed = backgroundAllowed
+                                    backgroundAllowed = backgroundAllowed,
+                                    advancedMode = advancedMode,
+                                    updateNotice = updateNoticeEnabled
                                 ),
                                 actions = SettingsActions(
                                     onBack = { settingsRoute = null },
                                     onAppearance = { settingsRoute = SettingsRoute.APPEARANCE },
                                     onSound = { settingsRoute = SettingsRoute.SOUND },
+                                    onOpenDownloads = {
+                                        settingsRoute = null
+                                        showDownload = true
+                                    },
                                     onContact = { openTelegram(context) },
                                     onRiff = { openUrl(context, "https://github.com/rootscripts/riff") },
                                     onCrossfade = viewModel::setCrossfadeSeconds,
@@ -1223,7 +1250,14 @@ private fun AppScaffold(
                                     },
                                     onRestore = { restoreLauncher.launchOrExplain(arrayOf("text/*"), context) },
                                     onCheckUpdate = viewModel::checkForUpdate,
-                                    onOpenUpdate = { openUrl(context, it) }
+                                    onOpenUpdate = { openUrl(context, it) },
+                                    onUpdateNotice = context.musicApp.prefs::setUpdateNotice,
+                                    onAdvancedMode = context.musicApp.prefs::setAdvancedMode,
+                                    onShareLogs = {
+                                        if (!com.exo.musicplayer.util.AppLogs.share(context)) {
+                                            Toast.makeText(context, "Couldn't export logs.", Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
                                 )
                             )
                         }

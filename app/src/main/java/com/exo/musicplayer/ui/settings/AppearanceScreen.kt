@@ -74,6 +74,7 @@ fun AppearanceScreen(
     onWallpaperDim: (Float) -> Unit,
     onLyricsActive: (Int?) -> Unit,
     onLyricsInactive: (Int?) -> Unit,
+    advancedMode: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -268,7 +269,7 @@ fun AppearanceScreen(
                         OutlinedButton(onClick = onClearWallpaper) { Text("Remove") }
                     }
                 }
-                if (theme.wallpaper != 0L) {
+                if (theme.wallpaper != 0L && advancedRowShown(advancedMode, kotlin.math.abs(theme.wallpaperDim - 0.55f) > 0.01f)) {
                     Spacer(Modifier.height(14.dp))
                     Text(
                         "Dim ${(theme.wallpaperDim * 100).roundToInt()}%",
