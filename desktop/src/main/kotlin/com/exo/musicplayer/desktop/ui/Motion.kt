@@ -47,14 +47,13 @@ object Motion {
     const val WINDOW_FADE_HARD_TIMEOUT_MS = 400
 
     /** The start-up screen giving way to the interface, which is already composed underneath it. */
-    const val FIRST_FRAME_FADE_MS = 220
+    const val FIRST_FRAME_FADE_MS = 150
 
     /**
-     * How long the start-up screen stays once the interface has drawn its first frame - long enough
-     * to be taken in, not so long the app seems to be waiting. (It used to be 1400, counted from
-     * the start of composition, so a slow first frame ate most of it and the rest was dead time.)
+     * How long the start-up screen stays once the interface has drawn its first frames.
+     * Kept brief so launching feels immediate once the UI is ready.
      */
-    const val BOOT_HOLD_MS = 700L
+    const val BOOT_HOLD_MS = 80L
 
     fun <T> quick(): TweenSpec<T> = tween(QUICK_MS, easing = FastOutSlowInEasing)
     fun <T> change(): TweenSpec<T> = tween(CHANGE_MS, easing = FastOutSlowInEasing)

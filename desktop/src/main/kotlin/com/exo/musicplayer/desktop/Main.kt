@@ -63,6 +63,8 @@ import com.exo.musicplayer.desktop.ui.MiniPlayer
 import com.exo.musicplayer.desktop.ui.SideButtonsHost
 import com.exo.musicplayer.desktop.ui.Palette
 import com.exo.musicplayer.desktop.ui.LucenseDesktopTheme
+import com.exo.musicplayer.desktop.ui.LinuxDisplayScale
+import com.exo.musicplayer.desktop.ui.LinuxScaledDensity
 import com.exo.musicplayer.desktop.ui.ScaledToWindow
 import com.exo.musicplayer.desktop.ui.WindowShortcuts
 import com.exo.musicplayer.desktop.ui.shortcutActions
@@ -78,7 +80,10 @@ import java.awt.SystemTray
 import java.awt.image.BufferedImage
 import javax.imageio.ImageIO
 import kotlin.math.ceil
+import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import java.awt.Dimension
 import java.io.File
 import javax.swing.JFileChooser
@@ -127,9 +132,6 @@ private fun nameTheWindowClass() {
 }
 
 private fun lucense(args: Array<String>) = application {
-    // The folder picker is Swing; matching the OS look keeps it from standing out.
-    runCatching { UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName()) }
-
     // Held here rather than inside AppHost so the controller outlives
     // recomposition and the window's key handler can reach it.
     val scope = rememberCoroutineScope()
@@ -160,6 +162,15 @@ private fun lucense(args: Array<String>) = application {
             Runtime.getRuntime().halt(0)
         }, "update-exit").apply { isDaemon = true }.start()
         quitMain()
+    }
+
+    // Build-time AppCDS training run: open the real window so Compose/Skiko/app classes
+    // load, then exit cleanly so HotSpot flushes DumpLoadedClassList on Windows and Linux.
+    if (System.getProperty("lucense.cds.training") == "true") {
+        LaunchedEffect(Unit) {
+            delay(5_000)
+            exitApplication()
+        }
     }
 
     // Lucense started again while this one runs: show this one, and play what it was opened with.
@@ -197,7 +208,12 @@ private fun lucense(args: Array<String>) = application {
     val startSize = System.getProperty("lucense.window")?.split('x')?.mapNotNull { it.trim().toIntOrNull() }?.takeIf { it.size == 2 }
     // The main window itself, for the windows that belong to it (Trim).
     var mainAwt by remember { mutableStateOf<java.awt.Window?>(null) }
-    val mainWindow = rememberWindowState(width = (startSize?.get(0) ?: 1280).dp, height = (startSize?.get(1) ?: 820).dp)
+    // Match Windows' physical window size on fractionally-scaled Linux desktops.
+    val windowExtra = LinuxDisplayScale.extra
+    val mainWindow = rememberWindowState(
+        width = ((startSize?.get(0) ?: 1280) * windowExtra).roundToInt().dp,
+        height = ((startSize?.get(1) ?: 820) * windowExtra).roundToInt().dp
+    )
     val shortcuts = remember(controller) { WindowShortcuts(controller.shortcutActions()) }
     // The other windows - the mini player, the lyrics - get the playing keys only.
     val playbackKeys = remember(controller) { WindowShortcuts(controller.shortcutActions(), playbackOnly = true) }
@@ -235,7 +251,7 @@ private fun lucense(args: Array<String>) = application {
         // Back from the tray: it was faded out to nothing, so fade it in.
         LaunchedEffect(controller.windowShown) { if (controller.windowShown) fade.fadeIn() }
         // The smallest window the scaled layout still fits in.
-        LaunchedEffect(Unit) { window.minimumSize = Dimension(760, 500) }
+        LaunchedEffect(Unit) { window.minimumSize = Dimension((760 * windowExtra).roundToInt(), (500 * windowExtra).roundToInt()) }
         // Asked to the front - from the tray, the mini player, or a second start.
         LaunchedEffect(controller.windowRaised) {
             if (controller.windowRaised == 0) return@LaunchedEffect
@@ -282,8 +298,8 @@ private fun lucense(args: Array<String>) = application {
     if (controller.miniPlayer) {
         // Where it was left last time, or the bottom right corner of the screen.
         val miniState = rememberWindowState(
-            width = 392.dp,
-            height = 128.dp,
+            width = (392 * windowExtra).roundToInt().dp,
+            height = (128 * windowExtra).roundToInt().dp,
             position = controller.settings.miniPlayerAt.split(',').mapNotNull { it.trim().toFloatOrNull() }
                 .takeIf { it.size == 2 }
                 ?.let { (x, y) -> WindowPosition(x.dp, y.dp) }
@@ -308,12 +324,14 @@ private fun lucense(args: Array<String>) = application {
                 }
             }
             SideButtonsHost(window, playbackKeys) {
+            LinuxScaledDensity {
             LucenseDesktopTheme {
                 MiniPlayer(
                     controller,
                     onExpand = { controller.showWindow() },
                     onClose = { controller.miniPlayer = false }
                 )
+            }
             }
             }
         }
@@ -349,7 +367,7 @@ private fun lucense(args: Array<String>) = application {
             }
         ) {
             EveryIconSize()
-            SideButtonsHost(window, playbackKeys) { LucenseDesktopTheme { FullscreenLyrics(controller) } }
+            SideButtonsHost(window, playbackKeys) { LinuxScaledDensity { LucenseDesktopTheme { FullscreenLyrics(controller) } } }
         }
     }
 
@@ -358,12 +376,15 @@ private fun lucense(args: Array<String>) = application {
             onCloseRequest = { controller.lyricsDetached = false },
             title = "Lyrics · Lucense",
             icon = painterResource(FALLBACK_ICON),
-            state = rememberWindowState(width = 460.dp, height = 700.dp),
+            state = rememberWindowState(
+                width = (460 * windowExtra).roundToInt().dp,
+                height = (700 * windowExtra).roundToInt().dp
+            ),
             onPreviewKeyEvent = playbackKeys::preview,
             onKeyEvent = playbackKeys::bubble
         ) {
             EveryIconSize()
-            LaunchedEffect(Unit) { window.minimumSize = Dimension(300, 360) }
+            LaunchedEffect(Unit) { window.minimumSize = Dimension((300 * windowExtra).roundToInt(), (360 * windowExtra).roundToInt()) }
             SideButtonsHost(window, playbackKeys) {
             LucenseDesktopTheme {
                 ScaledToWindow(designWidth = 420.dp, designHeight = 560.dp) { LyricsWindow(controller) }
@@ -383,17 +404,19 @@ private val ICON_SIZES = listOf(16, 20, 24, 32, 40, 48, 64, 128, 256)
 /** What a window shows for the moment before [EveryIconSize] takes over. */
 private const val FALLBACK_ICON = "icons/lucense-64.png"
 
+private fun loadIconSize(size: Int): BufferedImage? =
+    Thread.currentThread().contextClassLoader
+        ?.getResourceAsStream("icons/lucense-$size.png")
+        ?.use { ImageIO.read(it) }
+
 private val iconImages: List<BufferedImage> by lazy {
-    ICON_SIZES.mapNotNull { size ->
-        Thread.currentThread().contextClassLoader
-            ?.getResourceAsStream("icons/lucense-$size.png")
-            ?.use { ImageIO.read(it) }
-    }
+    ICON_SIZES.mapNotNull(::loadIconSize)
 }
 
 /**
  * Hands the window its icon at every size, so Windows picks one instead of
- * shrinking a single picture itself.
+ * shrinking a single picture itself. Loaded on IO so startup never blocks
+ * waiting on nine PNG decodes before the first frame paints.
  *
  * Windows does that shrink in one step, and it is where the speckle came from.
  * Measured against a clean box-filtered shrink, one step is 13 levels out at
@@ -402,18 +425,20 @@ private val iconImages: List<BufferedImage> by lazy {
 @Composable
 private fun FrameWindowScope.EveryIconSize() {
     LaunchedEffect(Unit) {
-        if (iconImages.isNotEmpty()) window.iconImages = iconImages
+        val loaded = withContext(Dispatchers.IO) { iconImages }
+        if (loaded.isNotEmpty()) window.iconImages = loaded
     }
 }
 
-/** The tray's picture, at the size the tray shows it on this screen. */
+/** The tray's picture, at the size the tray shows it on this screen; decodes only that single size. */
 private fun trayIcon(): Painter {
     val scale = runCatching {
         GraphicsEnvironment.getLocalGraphicsEnvironment().defaultScreenDevice
             .defaultConfiguration.defaultTransform.scaleX
     }.getOrDefault(1.0)
     val wanted = ceil(SystemTray.getSystemTray().trayIconSize.width * scale).toInt()
-    val image = iconImages.firstOrNull { it.width >= wanted } ?: iconImages.last()
+    val size = ICON_SIZES.firstOrNull { it >= wanted } ?: ICON_SIZES.last()
+    val image = loadIconSize(size) ?: iconImages.last()
     return BitmapPainter(image.toComposeImageBitmap())
 }
 
@@ -498,6 +523,14 @@ private fun BootScreen(modifier: Modifier = Modifier) {
 }
 
 /**
+ * Applies the OS Swing look and feel lazily when the first file chooser opens,
+ * avoiding synchronous Swing/UxTheme classloading on the startup path.
+ */
+private val systemLookAndFeel by lazy {
+    runCatching { UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName()) }
+}
+
+/**
  * File picker for identification.
  *
  * Deliberately unfiltered beyond a convenience filter: the fingerprinter takes
@@ -505,6 +538,7 @@ private fun BootScreen(modifier: Modifier = Modifier) {
  * in fact have worked.
  */
 private fun chooseMediaFile(): File? {
+    systemLookAndFeel
     val chooser = JFileChooser().apply {
         dialogTitle = "Choose audio or video to identify"
         fileSelectionMode = JFileChooser.FILES_ONLY
@@ -529,6 +563,7 @@ private fun chooseMediaFile(): File? {
  * pasted into a chat without anyone wondering what it is.
  */
 private fun choosePlaylistFile(save: Boolean, suggested: String): File? {
+    systemLookAndFeel
     val chooser = JFileChooser().apply {
         dialogTitle = if (save) "Export playlist" else "Import a playlist"
         fileSelectionMode = JFileChooser.FILES_ONLY
@@ -549,6 +584,7 @@ private fun choosePlaylistFile(save: Boolean, suggested: String): File? {
 }
 
 private fun chooseFolder(): File? {
+    systemLookAndFeel
     val chooser = JFileChooser().apply {
         fileSelectionMode = JFileChooser.DIRECTORIES_ONLY
         dialogTitle = "Choose a folder"

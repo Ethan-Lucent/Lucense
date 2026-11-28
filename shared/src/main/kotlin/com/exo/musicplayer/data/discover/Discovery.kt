@@ -469,7 +469,7 @@ class Discovery(cacheDir: File?) {
 
         /** MusicBrainz asks every client to say who it is and where to find it. */
         private val MB_HEADERS = mapOf(
-            "User-Agent" to "Lucense (https://github.com/MythicalFentWizard/Lucense)",
+            "User-Agent" to "Lucense (https://github.com/Ethan-Lucent/Lucense)",
             "Accept" to "application/json"
         )
 

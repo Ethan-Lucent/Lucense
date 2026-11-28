@@ -79,8 +79,6 @@ import com.exo.musicplayer.desktop.data.DesktopController
 import com.exo.musicplayer.desktop.data.EffectTrim
 import com.exo.musicplayer.desktop.library.DesktopTrack
 import com.exo.musicplayer.desktop.system.Explorer
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -177,12 +175,12 @@ fun TrimWindow(controller: DesktopController, track: DesktopTrack, owner: Window
             ScaledToWindow(designWidth = 700.dp, designHeight = 520.dp, minScale = 0.75f) {
                 if (Glass.on) {
                     // The same glass as the main window: a pane over the colour field.
-                    val state = remember { HazeState() }
+                    val backdrop = remember { GlassBackdrop() }
                     Box(Modifier.fillMaxSize()) {
-                        GlassBackground(controller.wallpaper, controller.wallpaperDim, Modifier.matchParentSize().hazeSource(state))
+                        GlassBackground(controller.wallpaper, controller.wallpaperDim, Modifier.matchParentSize(), backdrop)
                         Box(
                             Modifier.fillMaxSize().padding(Glass.GAP)
-                                .glassPane(state, RoundedCornerShape(Glass.PANE), Palette.Content, 0.45f)
+                                .glassPane(backdrop, RoundedCornerShape(Glass.PANE), Palette.Content, 0.45f)
                         ) { Trimmer(controller, track, onClose, hooks) }
                     }
                 } else {

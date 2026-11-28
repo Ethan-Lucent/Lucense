@@ -84,16 +84,30 @@ object OpenMeteo {
      * it reports the exit node, which is why the setting stays user-overridable.
      */
     suspend fun locateByIp(): GeoPlace? = withContext(Dispatchers.IO) {
-        val body = Http.get("http://ip-api.com/json/?fields=status,city,country,lat,lon")
-            ?: return@withContext null
-        val root = runCatching { JSONObject(body) }.getOrNull() ?: return@withContext null
-        if (root.optString("status") != "success") return@withContext null
+        locateViaGeoJs() ?: locateViaIpWhoIs()
+    }
 
-        val latitude = root.optDouble("lat", Double.NaN)
-        val longitude = root.optDouble("lon", Double.NaN)
-        if (latitude.isNaN() || longitude.isNaN()) return@withContext null
+    private fun locateViaGeoJs(): GeoPlace? {
+        val body = Http.get("https://get.geojs.io/v1/ip/geo.json") ?: return null
+        val root = runCatching { JSONObject(body) }.getOrNull() ?: return null
+        val latitude = root.optString("latitude").toDoubleOrNull() ?: return null
+        val longitude = root.optString("longitude").toDoubleOrNull() ?: return null
+        return GeoPlace(
+            name = root.optString("city").takeIf { it.isNotBlank() } ?: "Current location",
+            country = root.optString("country").takeIf { it.isNotBlank() },
+            latitude = latitude,
+            longitude = longitude
+        )
+    }
 
-        GeoPlace(
+    private fun locateViaIpWhoIs(): GeoPlace? {
+        val body = Http.get("https://ipwho.is/") ?: return null
+        val root = runCatching { JSONObject(body) }.getOrNull() ?: return null
+        if (!root.optBoolean("success", false)) return null
+        val latitude = root.optDouble("latitude", Double.NaN)
+        val longitude = root.optDouble("longitude", Double.NaN)
+        if (latitude.isNaN() || longitude.isNaN()) return null
+        return GeoPlace(
             name = root.optString("city").takeIf { it.isNotBlank() } ?: "Current location",
             country = root.optString("country").takeIf { it.isNotBlank() },
             latitude = latitude,

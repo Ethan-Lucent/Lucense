@@ -897,10 +897,10 @@ class DesktopController(parent: CoroutineScope) {
     }
 
 
-    val outputs: List<DesktopAudioOutput> = AudioDevices.outputs()
+    var outputs by mutableStateOf(listOf(DesktopAudioOutput("System default", null)))
+        private set
     var selectedOutputs by mutableStateOf(
-        settings.outputs.filter { name -> outputs.any { it.name == name } }
-            .ifEmpty { listOf(outputs.first().name) }
+        settings.outputs.ifEmpty { listOf("System default") }
     )
         private set
 
@@ -5053,6 +5053,14 @@ class DesktopController(parent: CoroutineScope) {
 
     fun start() {
         applyOutputs()
+        // Enumerate audio mixers off the UI thread so startup isn't blocked by DirectSound/ALSA probing.
+        scope.launch {
+            val found = io { AudioDevices.outputs() }
+            outputs = found
+            selectedOutputs = settings.outputs.filter { name -> found.any { it.name == name } }
+                .ifEmpty { listOf(found.first().name) }
+            applyOutputs()
+        }
         pushVolume()
         engine.crossfadeMs = settings.crossfadeMs
         applyDuckBinding()

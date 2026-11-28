@@ -666,13 +666,14 @@ object OwnSignIn {
             return
         }
         runCatching {
-            val path = profile.absolutePath.replace("'", "''")
             ProcessBuilder(
                 "powershell", "-NoProfile", "-NonInteractive", "-Command",
-                // Not this search itself, whose own command line names the profile too.
-                "Get-CimInstance Win32_Process | Where-Object { \$_.ProcessId -ne \$PID -and \$_.CommandLine -and \$_.CommandLine.Contains('$path') } | " +
+                // Passed via environment rather than interpolated into the script string.
+                "Get-CimInstance Win32_Process | Where-Object { \$_.ProcessId -ne \$PID -and \$_.CommandLine -and \$_.CommandLine.Contains(\$env:LUCENSE_PROFILE) } | " +
                     "ForEach-Object { Stop-Process -Id \$_.ProcessId -Force -ErrorAction SilentlyContinue }"
-            ).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start().waitFor(20, TimeUnit.SECONDS)
+            ).apply {
+                environment()["LUCENSE_PROFILE"] = profile.absolutePath
+            }.redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start().waitFor(20, TimeUnit.SECONDS)
         }
     }
 
