@@ -131,7 +131,7 @@ import com.exo.musicplayer.ui.theme.ThemeSettings
 import com.exo.musicplayer.ui.theme.ThemeState
 import com.exo.musicplayer.util.counted
 
-private enum class SettingsRoute { HOME, APPEARANCE, SOUND }
+private enum class SettingsRoute { HOME, APPEARANCE, THEME_EDITOR, SOUND }
 
 /** Opens the Telegram handle, falling back to the browser if Telegram isn't installed. */
 private fun openTelegram(context: Context) = openUrl(context, "https://t.me/Eth4wn")
@@ -1189,7 +1189,17 @@ private fun AppScaffold(
                                 onWallpaperDim = themeSettings::setWallpaperDim,
                                 onLyricsActive = themeSettings::setLyricsActive,
                                 onLyricsInactive = themeSettings::setLyricsInactive,
+                                onEditColours = { settingsRoute = SettingsRoute.THEME_EDITOR },
                                 advancedMode = advancedMode
+                            )
+
+                            SettingsRoute.THEME_EDITOR -> com.exo.musicplayer.ui.settings.ThemeEditorScreen(
+                                theme = theme,
+                                onCustomTheme = themeSettings::setCustomTheme,
+                                onBackdropColor = themeSettings::setBackdropColor,
+                                onLyricsActive = themeSettings::setLyricsActive,
+                                onLyricsInactive = themeSettings::setLyricsInactive,
+                                onDone = { settingsRoute = SettingsRoute.APPEARANCE }
                             )
 
                             SettingsRoute.SOUND -> SoundScreen(
@@ -1625,7 +1635,11 @@ private fun AppScaffold(
     BackHandler(enabled = tab == Tab.DISCOVER && discoverStack.size > 1) { discover.browser.back() }
     BackHandler(enabled = playerOpen) { playerOpen = false }
     BackHandler(enabled = settingsRoute != null) {
-        settingsRoute = if (settingsRoute == SettingsRoute.HOME) null else SettingsRoute.HOME
+        settingsRoute = when (settingsRoute) {
+            SettingsRoute.HOME -> null
+            SettingsRoute.THEME_EDITOR -> SettingsRoute.APPEARANCE
+            else -> SettingsRoute.HOME
+        }
     }
     BackHandler(enabled = showDownload) { showDownload = false }
 }

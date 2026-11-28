@@ -74,6 +74,7 @@ fun AppearanceScreen(
     onWallpaperDim: (Float) -> Unit,
     onLyricsActive: (Int?) -> Unit,
     onLyricsInactive: (Int?) -> Unit,
+    onEditColours: () -> Unit = {},
     advancedMode: Boolean = false,
     modifier: Modifier = Modifier
 ) {
@@ -131,7 +132,7 @@ fun AppearanceScreen(
         }
 
         item { SectionLabel("Lucense palettes") }
-        items(AppPalette.entries.filter { it.fixedDark == null }.chunked(2)) { pair ->
+        items(AppPalette.entries.filter { it.showInPicker && !it.publishedFamily }.chunked(2)) { pair ->
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -154,13 +155,13 @@ fun AppearanceScreen(
         item { SectionLabel("Published schemes") }
         item {
             Text(
-                "The same schemes, with the same colours, as the Windows app.",
+                "The same paired dark and light schemes, with the same colours, as the desktop app.",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 20.dp)
             )
         }
-        items(AppPalette.entries.filter { it.fixedDark != null }.chunked(2)) { pair ->
+        items(AppPalette.entries.filter { it.showInPicker && it.publishedFamily }.chunked(2)) { pair ->
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -171,12 +172,35 @@ fun AppearanceScreen(
                     PaletteCard(
                         palette = palette,
                         selected = theme.palette == palette && !theme.dynamicColor,
-                        dark = palette.fixedDark == true,
+                        dark = theme.resolvedDark(),
                         onClick = { onPalette(palette) },
                         modifier = Modifier.weight(1f)
                     )
                 }
                 if (pair.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+
+        if (advancedRowShown(advancedMode, theme.hasCustomColours)) {
+            item {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedButton(onClick = onEditColours) {
+                        Text("Edit colours")
+                    }
+                    if (theme.palette == AppPalette.CUSTOM && !theme.dynamicColor) {
+                        Text(
+                            "Custom theme active",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
             }
         }
 
