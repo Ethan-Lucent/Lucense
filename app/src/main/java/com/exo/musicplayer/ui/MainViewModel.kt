@@ -344,6 +344,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun seekToFraction(fraction: Float) = playback.seekToFraction(fraction)
     fun toggleShuffle() = playback.toggleShuffle()
     fun cycleRepeat() = playback.cycleRepeat()
+    fun cycleAbLoop() = playback.cycleAbLoop()
     fun playNext(track: Track) = playback.playNext(listOf(track))
     fun addToQueue(track: Track) = playback.addToQueue(listOf(track))
     fun playNext(tracks: List<Track>) { if (tracks.isNotEmpty()) playback.playNext(tracks) }

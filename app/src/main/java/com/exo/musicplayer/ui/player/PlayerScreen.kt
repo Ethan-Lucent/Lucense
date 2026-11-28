@@ -71,6 +71,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -152,6 +154,7 @@ fun PlayerScreen(
     onSeek: (Float) -> Unit,
     onToggleShuffle: () -> Unit,
     onCycleRepeat: () -> Unit,
+    onCycleAbLoop: () -> Unit = {},
     onToggleFavorite: () -> Unit,
     onRate: (Int) -> Unit,
     onSleep: (Int) -> Unit,
@@ -305,7 +308,8 @@ fun PlayerScreen(
                     onNext = onNext,
                     onPrevious = onPrevious,
                     onToggleShuffle = onToggleShuffle,
-                    onCycleRepeat = onCycleRepeat
+                    onCycleRepeat = onCycleRepeat,
+                    onCycleAbLoop = onCycleAbLoop
                 )
                 Spacer(Modifier.height(6.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
@@ -505,6 +509,8 @@ private fun Scrubber(state: PlaybackState, onSeek: (Float) -> Unit) {
     var scrubbing by remember { mutableStateOf(false) }
     var scrubValue by remember { mutableFloatStateOf(0f) }
     val shown = if (scrubbing) scrubValue else state.progress
+    val markA = state.abStartMs?.takeIf { state.durationMs > 0L }?.let { (it.toFloat() / state.durationMs).coerceIn(0f, 1f) }
+    val markB = state.abEndMs?.takeIf { state.durationMs > 0L }?.let { (it.toFloat() / state.durationMs).coerceIn(0f, 1f) }
 
     Column {
         LineSlider(
@@ -518,15 +524,28 @@ private fun Scrubber(state: PlaybackState, onSeek: (Float) -> Unit) {
                 scrubbing = false
             },
             enabled = state.durationMs > 0,
-            description = "Seek"
+            description = "Seek",
+            markA = markA,
+            markB = markB
         )
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             val tabular = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum")
             Text(
                 text = (shown * state.durationMs).toLong().asDuration(),
                 style = tabular,
                 color = if (scrubbing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
             )
+            if (state.abStartMs != null) {
+                Text(
+                    text = if (state.abEndMs != null) {
+                        "A ${state.abStartMs.asDuration()} – B ${state.abEndMs.asDuration()}"
+                    } else {
+                        "A ${state.abStartMs.asDuration()} – B …"
+                    },
+                    style = tabular,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
             Text(
                 text = state.durationMs.asDuration(),
                 style = tabular,
@@ -543,7 +562,8 @@ private fun Controls(
     onNext: () -> Unit,
     onPrevious: () -> Unit,
     onToggleShuffle: () -> Unit,
-    onCycleRepeat: () -> Unit
+    onCycleRepeat: () -> Unit,
+    onCycleAbLoop: () -> Unit
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -587,6 +607,26 @@ private fun Controls(
                     else -> "Repeat off"
                 },
                 tint = if (state.repeatMode == Player.REPEAT_MODE_OFF) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary
+            )
+        }
+        val abOn = state.abStartMs != null
+        val abText = when {
+            state.abEndMs != null -> "A-B"
+            state.abStartMs != null -> "A…"
+            else -> "A-B"
+        }
+        val abDescription = when {
+            state.abEndMs != null -> "A-B loop active, tap to turn off"
+            state.abStartMs != null -> "A set, tap to set B"
+            else -> "A-B loop off, tap to set A"
+        }
+        IconButton(onClick = onCycleAbLoop, enabled = state.durationMs > 0L) {
+            Text(
+                text = abText,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (abOn) FontWeight.Bold else FontWeight.Medium,
+                color = if (abOn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.semantics { contentDescription = abDescription }
             )
         }
     }

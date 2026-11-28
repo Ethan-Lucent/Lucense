@@ -108,6 +108,7 @@ class SearchEverythingActions(
     val onPrevious: () -> Unit,
     val onToggleShuffle: () -> Unit,
     val onCycleRepeat: () -> Unit,
+    val onCycleAbLoop: () -> Unit = {},
     val onSleepMinutes: (Int) -> Unit,
     val onSleepEndOfSong: () -> Unit,
     val onCancelSleep: () -> Unit,
@@ -377,6 +378,7 @@ private fun buildActionAndPageEntries(
             run = actions.onToggleShuffle
         ),
         SearchEntry(a, "Repeat", "All, then one, then off", Icons.Default.Repeat, "loop", actions.onCycleRepeat),
+        SearchEntry(a, "A-B loop", "A here, then B here and round, then off", Icons.Default.Repeat, "ab repeat section", actions.onCycleAbLoop),
         SearchEntry(a, "Library tools", "Change many songs at once", Icons.Default.AutoFixHigh, "bulk edit tags covers lyrics", actions.onOpenTools),
         SearchEntry(a, "Find duplicates", "Matched by how the songs sound", Icons.Default.FilterNone, "doubles copies", actions.onFindDuplicates),
         SearchEntry(
