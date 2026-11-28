@@ -942,6 +942,7 @@ private fun AppScaffold(
                     onEqEnabled = viewModel::setEqEnabled,
                     onEqBand = viewModel::setEqBand,
                     onEqFlat = viewModel::flattenEq,
+                    onEqPreset = viewModel::applyEqPreset,
                     onReset = viewModel::resetFx,
                     onRemember = viewModel::rememberFxForSong,
                     onForget = viewModel::forgetFxForSong,

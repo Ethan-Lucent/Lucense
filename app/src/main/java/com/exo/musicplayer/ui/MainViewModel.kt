@@ -1025,6 +1025,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         app.audioFx.setCharacter(effect, amount)
     fun setEqBand(band: Int, db: Float) = app.audioFx.setEqBand(band, db)
     fun flattenEq() = app.audioFx.flattenEq()
+    fun applyEqPreset(preset: com.exo.musicplayer.data.audio.EqPreset) = app.audioFx.applyEqPreset(preset)
     fun resetFx() = app.audioFx.reset()
 
     fun rememberFxForSong() {

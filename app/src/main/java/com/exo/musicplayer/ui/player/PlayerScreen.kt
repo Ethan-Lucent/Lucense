@@ -109,6 +109,7 @@ class FxControls(
     val onEqEnabled: (Boolean) -> Unit,
     val onEqBand: (Int, Float) -> Unit,
     val onEqFlat: () -> Unit,
+    val onEqPreset: (com.exo.musicplayer.data.audio.EqPreset) -> Unit = {},
     val onReset: () -> Unit,
     val onRemember: () -> Unit,
     val onForget: () -> Unit,
