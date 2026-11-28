@@ -1,9 +1,8 @@
 package com.exo.musicplayer.desktop.data
 
+import com.exo.musicplayer.data.library.GroupKeys
 import com.exo.musicplayer.desktop.library.DesktopTrack
 import java.io.File
-import java.text.Normalizer
-import java.util.Locale
 
 /** The two ways the library is gathered into cards. */
 enum class CollectionKind(val singular: String, val plural: String) {
@@ -68,75 +67,31 @@ data class TagChange(
  */
 object TrackGroups {
 
-    /**
-     * What separates the names in a credit such as "A, B & C feat. D" or
-     * "A x B (with C)". A plain " x " needs a space either side, so "Lil Nas X"
-     * stays one name.
-     */
-    private val SEPARATOR = Regex(
-        """\s*(?:[,;&]|[(\[]\s*(?:feat\.?|ft\.?|featuring|with)\s|\s(?:x|×|feat\.?|ft\.?|featuring|vs\.?)\s)\s*""",
-        RegexOption.IGNORE_CASE
-    )
-
-    /** Bracketed edition notes: "(Deluxe Edition)", "[Remastered 2011]", "(Single)". */
-    private val EDITION = Regex(
-        """\s*[(\[][^)\]]*\b(?:deluxe|edition|remaster(?:ed)?|explicit|clean|expanded|bonus|single|ep|version|anniversary|special)\b[^)\]]*[)\]]""",
-        RegexOption.IGNORE_CASE
-    )
-
-    /** A dashed edition note at the end: "Name - Single", "Name - EP". */
-    private val DASHED = Regex(
-        """\s+[-–]\s+(?:single|ep|deluxe(?: edition)?|remaster(?:ed)?.*)$""",
-        RegexOption.IGNORE_CASE
-    )
-
-    private val SPACES = Regex("""\s+""")
-    private val MARKS = Regex("""\p{M}+""")
-
-    fun splitArtists(credit: String?): List<String> {
-        if (credit.isNullOrBlank()) return emptyList()
-        return credit.split(SEPARATOR)
-            .map(::bare)
-            .filter { it.isNotEmpty() }
-            .distinctBy(::caseKey)
-    }
-
-    private fun bare(segment: String): String = segment.trim { it.isWhitespace() || it in "()[]" }
+    fun splitArtists(credit: String?): List<String> = GroupKeys.splitArtists(credit)
 
     /** The same name whatever its case or spacing. */
-    fun caseKey(text: String): String = text.trim().replace(SPACES, " ").lowercase(Locale.ROOT)
+    fun caseKey(text: String): String = GroupKeys.caseKey(text)
 
     /**
      * The same name whatever its case, accents, punctuation, spacing or a
      * leading "The": "$kirmish" and "Kirmish", "Pröz" and "PROZ".
      */
-    fun looseKey(text: String): String {
-        var plain = MARKS.replace(Normalizer.normalize(text, Normalizer.Form.NFKD), "")
-            .lowercase(Locale.ROOT)
-            .trim()
-        if (plain.startsWith("the ")) plain = plain.substring(4)
-        return buildString { plain.forEach { if (it.isLetterOrDigit()) append(it) } }
-    }
+    fun looseKey(text: String): String = GroupKeys.looseKey(text)
 
     /** An album's [looseKey], with edition notes such as "(Deluxe)" or "- Single" left off. */
-    fun albumKey(album: String): String = looseKey(DASHED.replace(EDITION.replace(album, ""), ""))
+    fun albumKey(album: String): String = GroupKeys.albumKey(album)
 
     /** Who an album is filed under: its album artist, or else the first name in the song's credit. */
-    fun albumArtistOf(track: DesktopTrack): String =
-        track.albumArtist?.trim()?.takeIf { it.isNotEmpty() }
-            ?: splitArtists(track.artist).firstOrNull()
-            ?: ""
+    fun albumArtistOf(track: DesktopTrack): String = GroupKeys.albumArtistOf(track.albumArtist, track.artist)
 
     /**
      * The key of the album card [track] is on, or null for a song with no album:
      * the album's name and who it is filed under, each whatever its case.
      */
-    fun albumGroupKey(track: DesktopTrack): String? =
-        track.album?.takeIf { it.isNotBlank() }
-            ?.let { "album:" + caseKey(it) + "\u0000" + caseKey(albumArtistOf(track)) }
+    fun albumGroupKey(track: DesktopTrack): String? = GroupKeys.albumGroupKey(track.album, track.albumArtist, track.artist)
 
     /** The key of the artist card for a name credited on a song. */
-    fun artistGroupKey(name: String): String = "artist:" + caseKey(name)
+    fun artistGroupKey(name: String): String = GroupKeys.artistGroupKey(name)
 
     fun gather(kind: CollectionKind, tracks: List<DesktopTrack>, sort: GroupSort): List<TrackGroup> =
         if (kind == CollectionKind.ALBUMS) albums(tracks, sort) else artists(tracks, sort)
@@ -218,8 +173,7 @@ object TrackGroups {
     }
 
     /** The spelling used most, the first one met on a tie. */
-    private fun mostCommon(values: List<String>): String =
-        values.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key ?: ""
+    private fun mostCommon(values: List<String>): String = GroupKeys.mostCommon(values)
 
     /**
      * Sets of cards that look like one album or artist spelled more than one
@@ -227,38 +181,16 @@ object TrackGroups {
      * [albumKey] and must share an artist as well, so two artists' "Greatest
      * Hits" are left apart.
      */
-    fun duplicates(kind: CollectionKind, groups: List<TrackGroup>): List<List<TrackGroup>> {
-        val sets = mutableListOf<List<TrackGroup>>()
-        val byName = groups.groupBy { if (kind == CollectionKind.ALBUMS) albumKey(it.name) else looseKey(it.name) }
-        for ((key, same) in byName) {
-            if (key.isEmpty() || same.size < 2) continue
-            if (kind == CollectionKind.ARTISTS) sets.add(same) else sets.addAll(sharingAnArtist(same))
-        }
-        return sets.sortedByDescending { set -> set.sumOf { it.tracks.size } }
-    }
-
-    private fun sharingAnArtist(albums: List<TrackGroup>): List<List<TrackGroup>> {
-        val names = albums.map { album ->
-            album.tracks.flatMap { splitArtists(it.artist) + listOfNotNull(it.albumArtist) }
-                .map(::looseKey)
-                .filter { it.isNotEmpty() }
-                .toSet()
-        }
-        val root = IntArray(albums.size) { it }
-        fun find(i: Int): Int {
-            var x = i
-            while (root[x] != x) x = root[x]
-            return x
-        }
-        for (i in albums.indices) {
-            for (j in i + 1 until albums.size) {
-                if (names[i].any { it in names[j] }) root[find(i)] = find(j)
+    fun duplicates(kind: CollectionKind, groups: List<TrackGroup>): List<List<TrackGroup>> =
+        GroupKeys.duplicateSets(
+            isAlbum = kind == CollectionKind.ALBUMS,
+            groups = groups,
+            nameOf = { it.name },
+            trackCountOf = { it.tracks.size },
+            artistNamesOf = { album ->
+                album.tracks.flatMap { splitArtists(it.artist) + listOfNotNull(it.albumArtist) }.toSet()
             }
-        }
-        return albums.indices.groupBy { find(it) }.values
-            .filter { it.size > 1 }
-            .map { set -> set.map { albums[it] } }
-    }
+        )
 
     /** The name with the most songs is kept; an album keeps the artist most of its songs are credited to. */
     fun plan(kind: CollectionKind, groups: List<TrackGroup>): MergePlan {
@@ -307,25 +239,6 @@ object TrackGroups {
      * the separators kept, and a name that now appears twice kept once:
      * "4ORTAKE, Pröz, 4ortake" becomes "4ortake, Pröz".
      */
-    fun renameInCredit(credit: String, from: Set<String>, to: String): String {
-        val out = StringBuilder()
-        val seen = HashSet<String>()
-        var separator = ""
-        fun take(segment: String) {
-            val name = bare(segment)
-            if (name.isEmpty()) return
-            val renamed = caseKey(name) in from
-            if (!seen.add(if (renamed) caseKey(to) else caseKey(name))) return
-            if (out.isNotEmpty()) out.append(separator)
-            out.append(if (renamed) segment.replaceFirst(name, to) else segment)
-        }
-        var start = 0
-        for (match in SEPARATOR.findAll(credit)) {
-            take(credit.substring(start, match.range.first))
-            separator = match.value
-            start = match.range.last + 1
-        }
-        take(credit.substring(start))
-        return out.toString().trim().ifEmpty { credit }
-    }
+    fun renameInCredit(credit: String, from: Set<String>, to: String): String =
+        GroupKeys.renameInCredit(credit, from, to)
 }

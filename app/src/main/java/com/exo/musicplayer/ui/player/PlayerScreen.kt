@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Article
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.BedtimeOff
@@ -37,6 +38,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
@@ -242,15 +244,48 @@ fun PlayerScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Text(
-                            text = listOfNotNull(track?.artist, track?.album)
-                                .ifEmpty { listOf("Unknown artist") }
-                                .joinToString("  ·  "),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        val playerActions = LocalTrackActions.current
+                        val hasArtist = !track?.artist.isNullOrBlank()
+                        val hasAlbum = !track?.album.isNullOrBlank()
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = track?.artist?.takeIf { it.isNotBlank() } ?: "Unknown artist",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .weight(1f, fill = false)
+                                    .then(
+                                        if (track != null && hasArtist) {
+                                            Modifier.clickable {
+                                                onCollapse()
+                                                playerActions.goToArtist(track)
+                                            }
+                                        } else Modifier
+                                    )
+                            )
+                            if (track != null && hasAlbum) {
+                                Text(
+                                    text = "  ·  ",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = track.album.orEmpty(),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier
+                                        .weight(1f, fill = false)
+                                        .clickable {
+                                            onCollapse()
+                                            playerActions.goToAlbum(track)
+                                        }
+                                )
+                            }
+                        }
                     }
                     IconButton(onClick = onToggleFavorite, enabled = track != null) {
                         Icon(
@@ -377,6 +412,20 @@ private fun TopBar(
             }
             DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
                 if (track != null) {
+                    if (!track.album.isNullOrBlank()) {
+                        DropdownMenuItem(
+                            text = { Text("Go to album") },
+                            leadingIcon = { Icon(Icons.Default.Album, null) },
+                            onClick = { more = false; onCollapse(); actions.goToAlbum(track) }
+                        )
+                    }
+                    if (!track.artist.isNullOrBlank()) {
+                        DropdownMenuItem(
+                            text = { Text("Go to artist") },
+                            leadingIcon = { Icon(Icons.Default.Person, null) },
+                            onClick = { more = false; onCollapse(); actions.goToArtist(track) }
+                        )
+                    }
                     DropdownMenuItem(
                         text = { Text("Add to playlist") },
                         leadingIcon = { Icon(Icons.AutoMirrored.Filled.PlaylistAdd, null) },

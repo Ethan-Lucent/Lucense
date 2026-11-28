@@ -27,4 +27,11 @@ dependencies {
     // collide. Each consumer supplies it: Android from the platform, desktop as
     // a real dependency.
     compileOnly(libs.org.json)
+
+    testImplementation(kotlin("test-junit5"))
+    testImplementation(libs.org.json)
+}
+
+tasks.test {
+    useJUnitPlatform()
 }

@@ -97,6 +97,7 @@ import com.exo.musicplayer.data.db.Track
 import com.exo.musicplayer.data.prefs.GroupSort
 import com.exo.musicplayer.data.prefs.LibrarySort
 import com.exo.musicplayer.data.prefs.LibraryView
+import com.exo.musicplayer.ui.OpenGroupPage
 import com.exo.musicplayer.ui.TrackGroup
 import com.exo.musicplayer.ui.common.ArtworkLarge
 import com.exo.musicplayer.ui.common.TrackRow
@@ -131,7 +132,7 @@ fun LibraryScreen(
     artists: List<TrackGroup>,
     albumSort: GroupSort,
     artistSort: GroupSort,
-    openGroup: TrackGroup?,
+    openGroupPage: OpenGroupPage?,
     currentTrackId: Long?,
     isPlaying: Boolean,
     selectedIds: Set<Long>,
@@ -141,7 +142,13 @@ fun LibraryScreen(
     onSortChange: (LibrarySort) -> Unit,
     onAlbumSortChange: (GroupSort) -> Unit,
     onArtistSortChange: (GroupSort) -> Unit,
-    onOpenGroup: (String?) -> Unit,
+    onOpenAlbum: (String) -> Unit,
+    onOpenArtist: (String) -> Unit,
+    onCloseGroup: () -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onPlayNext: (List<Track>) -> Unit,
+    onAddToQueue: (List<Track>) -> Unit,
+    onAddToPlaylist: (List<Track>) -> Unit,
     onAddFiles: () -> Unit,
     onAddFolder: () -> Unit,
     onOpenDownload: () -> Unit,
@@ -175,11 +182,12 @@ fun LibraryScreen(
         return
     }
 
-    // Leaving selection, an open album, or the search, with the back gesture,
+    // Leaving selection, an open album/artist page, or the search, with the back gesture,
     // which is what the gesture is for.
+    val openGroup = openGroupPage?.group
     BackHandler(enabled = selecting, onBack = onClearSelection)
-    BackHandler(enabled = !selecting && openGroup != null) { onOpenGroup(null) }
-    BackHandler(enabled = !selecting && openGroup == null && searchOpen) {
+    BackHandler(enabled = !selecting && openGroupPage != null) { onCloseGroup() }
+    BackHandler(enabled = !selecting && openGroupPage == null && searchOpen) {
         searchOpen = false
         onQueryChange("")
     }
@@ -192,7 +200,7 @@ fun LibraryScreen(
 
     Box(modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            if (openGroup == null) Column(Modifier.onSizeChanged { headerHeight = it.height }) {
+            if (openGroupPage == null) Column(Modifier.onSizeChanged { headerHeight = it.height }) {
                 Header(
                     // Searches the tab that is open: songs, albums or artists.
                     onSearch = {
@@ -224,16 +232,21 @@ fun LibraryScreen(
                 }
             }
 
-            if (openGroup != null) {
-                GroupDetail(
-                    group = openGroup,
-                    isAlbum = view == LibraryView.ALBUMS,
+            if (openGroupPage != null) {
+                GroupPage(
+                    page = openGroupPage,
                     currentTrackId = currentTrackId,
                     isPlaying = isPlaying,
                     selectedIds = selectedIds,
-                    onBack = { onOpenGroup(null) },
+                    onBack = onCloseGroup,
                     onPlayFrom = onPlayFrom,
+                    onTogglePlayPause = onTogglePlayPause,
                     onShuffle = onShuffle,
+                    onPlayNext = onPlayNext,
+                    onAddToQueue = onAddToQueue,
+                    onAddToPlaylist = onAddToPlaylist,
+                    onOpenAlbum = onOpenAlbum,
+                    onOpenArtist = onOpenArtist,
                     onToggleSelect = onToggleSelect
                 )
                 return@Column
@@ -268,7 +281,7 @@ fun LibraryScreen(
                     isAlbum = true,
                     sort = albumSort,
                     onSortChange = onAlbumSortChange,
-                    onOpen = { onOpenGroup(it.key) },
+                    onOpen = { onOpenAlbum(it.key) },
                     emptyNote = "No albums yet. Songs with an album in their details gather here."
                 )
 
@@ -280,7 +293,7 @@ fun LibraryScreen(
                     isAlbum = false,
                     sort = artistSort,
                     onSortChange = onArtistSortChange,
-                    onOpen = { onOpenGroup(it.key) },
+                    onOpen = { onOpenArtist(it.key) },
                     emptyNote = "No artists yet. Songs with an artist in their details gather here."
                 )
             }
@@ -622,91 +635,6 @@ private fun GroupGrid(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun GroupDetail(
-    group: TrackGroup,
-    isAlbum: Boolean,
-    currentTrackId: Long?,
-    isPlaying: Boolean,
-    selectedIds: Set<Long>,
-    onBack: () -> Unit,
-    onPlayFrom: (List<Track>, Int) -> Unit,
-    onShuffle: (List<Track>) -> Unit,
-    onToggleSelect: (Track) -> Unit
-) {
-    val selecting = selectedIds.isNotEmpty()
-    LazyColumn(Modifier.fillMaxSize()) {
-        item {
-            Row(
-                Modifier.padding(start = 4.dp, top = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-                Text(
-                    if (isAlbum) "Album" else "Artist",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Row(
-                Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                ArtworkLarge(track = group.cover, modifier = Modifier.size(120.dp))
-                Spacer(Modifier.width(16.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        group.name,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    group.subtitle?.let {
-                        Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Text(
-                        listOfNotNull(
-                            group.year?.toString(),
-                            "${group.tracks.size} ${if (group.tracks.size == 1) "song" else "songs"}",
-                            group.tracks.sumOf { it.durationMs }.takeIf { it > 0 }?.asDuration()
-                        ).joinToString("  ·  "),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-            Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                Button(onClick = { onPlayFrom(group.tracks, 0) }) {
-                    Icon(Icons.Default.PlayArrow, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Play")
-                }
-                Spacer(Modifier.width(10.dp))
-                OutlinedButton(onClick = { onShuffle(group.tracks) }) {
-                    Icon(Icons.Default.Shuffle, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Shuffle")
-                }
-            }
-            Spacer(Modifier.height(6.dp))
-        }
-        itemsIndexed(group.tracks, key = { _, t -> t.id }) { index, track ->
-            TrackRow(
-                track = track,
-                isCurrent = track.id == currentTrackId,
-                isPlaying = isPlaying,
-                onClick = { if (selecting) onToggleSelect(track) else onPlayFrom(group.tracks, index) },
-                isSelected = track.id in selectedIds,
-                onLongPress = { onToggleSelect(track) },
-                number = if (isAlbum) track.trackNumber ?: (index + 1) else null,
-                artSize = 44.dp
-            )
-        }
-        item { Spacer(Modifier.height(16.dp)) }
     }
 }
 

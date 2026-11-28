@@ -268,6 +268,7 @@ private fun AppScaffold(
     val albumSort by viewModel.albumSort.collectAsStateWithLifecycle()
     val artistSort by viewModel.artistSort.collectAsStateWithLifecycle()
     val openGroup by viewModel.openGroup.collectAsStateWithLifecycle()
+    val openGroupPage by viewModel.openGroupPage.collectAsStateWithLifecycle()
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
     val autoLists by viewModel.autoLists.collectAsStateWithLifecycle()
     val smartLists by viewModel.smartPlaylists.collectAsStateWithLifecycle()
@@ -441,7 +442,37 @@ private fun AppScaffold(
             trim = { trimming = it },
             revert = { viewModel.revertTrackToFile(it) },
             share = { share(listOf(it)) },
-            delete = { pendingDelete = listOf(it) }
+            delete = { pendingDelete = listOf(it) },
+            goToAlbum = { track ->
+                if (viewModel.openAlbumFor(track)) {
+                    playerOpen = false
+                    showDownload = false
+                    settingsRoute = null
+                    tab = Tab.LIBRARY
+                }
+            },
+            goToArtist = { track ->
+                if (viewModel.openArtistFor(track)) {
+                    playerOpen = false
+                    showDownload = false
+                    settingsRoute = null
+                    tab = Tab.LIBRARY
+                }
+            },
+            openArtistKey = { key ->
+                viewModel.openArtist(key)
+                playerOpen = false
+                showDownload = false
+                settingsRoute = null
+                tab = Tab.LIBRARY
+            },
+            openAlbumKey = { key ->
+                viewModel.openAlbum(key)
+                playerOpen = false
+                showDownload = false
+                settingsRoute = null
+                tab = Tab.LIBRARY
+            }
         )
     }
 
@@ -487,7 +518,7 @@ private fun AppScaffold(
                                             viewModel.showPlaylist(null)
                                             openAuto = null
                                         }
-                                        if (entry == Tab.LIBRARY) viewModel.openGroup(null)
+                                        if (entry == Tab.LIBRARY) viewModel.clearGroups()
                                         if (entry == Tab.DISCOVER) discover.browser.home()
                                     }
                                     returnToDiscover = false
@@ -534,7 +565,7 @@ private fun AppScaffold(
                         artists = artists,
                         albumSort = albumSort,
                         artistSort = artistSort,
-                        openGroup = openGroup,
+                        openGroupPage = openGroupPage,
                         currentTrackId = currentTrackId,
                         isPlaying = isPlaying,
                         selectedIds = selectedIds,
@@ -544,7 +575,13 @@ private fun AppScaffold(
                         onSortChange = viewModel::setSort,
                         onAlbumSortChange = viewModel::setAlbumSort,
                         onArtistSortChange = viewModel::setArtistSort,
-                        onOpenGroup = viewModel::openGroup,
+                        onOpenAlbum = viewModel::openAlbum,
+                        onOpenArtist = viewModel::openArtist,
+                        onCloseGroup = viewModel::popGroup,
+                        onTogglePlayPause = viewModel::togglePlayPause,
+                        onPlayNext = { viewModel.playNext(it) },
+                        onAddToQueue = { viewModel.addToQueue(it) },
+                        onAddToPlaylist = { addingToPlaylist = it },
                         onAddFiles = { audioImportLauncher.launchOrExplain(AUDIO_MIME_TYPES, context) },
                         onAddFolder = { folderImportLauncher.launchOrExplain(null, context) },
                         onOpenDownload = { showDownload = true },
