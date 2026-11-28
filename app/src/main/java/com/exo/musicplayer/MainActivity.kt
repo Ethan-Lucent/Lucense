@@ -116,6 +116,8 @@ import com.exo.musicplayer.ui.playlists.PlaylistsScreen
 import com.exo.musicplayer.ui.recognition.RecognitionScreen
 import com.exo.musicplayer.ui.recognition.RecognitionViewModel
 import com.exo.musicplayer.ui.recognition.SearchMode
+import com.exo.musicplayer.ui.search.SearchEverythingActions
+import com.exo.musicplayer.ui.search.SearchEverythingScreen
 import com.exo.musicplayer.ui.settings.AppearanceScreen
 import com.exo.musicplayer.ui.settings.SettingsActions
 import com.exo.musicplayer.ui.settings.SettingsScreen
@@ -258,6 +260,7 @@ private fun AppScaffold(
     var deleteSelection by remember { mutableStateOf(false) }
     var showTools by remember { mutableStateOf(false) }
     var showDuplicates by remember { mutableStateOf(false) }
+    var searchEverythingOpen by rememberSaveable { mutableStateOf(false) }
     var openAuto by rememberSaveable { mutableStateOf<AutoPlaylist?>(null) }
 
     val tracks by viewModel.tracks.collectAsStateWithLifecycle()
@@ -589,6 +592,7 @@ private fun AppScaffold(
                         },
                         onAddFiles = { audioImportLauncher.launchOrExplain(AUDIO_MIME_TYPES, context) },
                         onAddFolder = { folderImportLauncher.launchOrExplain(null, context) },
+                        onOpenSearchEverything = { searchEverythingOpen = true },
                         onOpenDownload = { showDownload = true },
                         onOpenTools = { showTools = true },
                         onOpenSettings = { settingsRoute = SettingsRoute.HOME },
@@ -949,6 +953,120 @@ private fun AppScaffold(
                     onRemove = viewModel::removeFromQueue,
                     onClear = viewModel::clearQueue
                 )
+            )
+        }
+
+        AnimatedVisibility(
+            visible = searchEverythingOpen,
+            enter = fadeIn(),
+            exit = fadeOut()
+        ) {
+            val darkNow = theme.palette.fixedDark?.takeUnless { theme.dynamicColor } ?: when (theme.mode) {
+                com.exo.musicplayer.ui.theme.ThemeMode.SYSTEM -> androidx.compose.foundation.isSystemInDarkTheme()
+                com.exo.musicplayer.ui.theme.ThemeMode.LIGHT -> false
+                com.exo.musicplayer.ui.theme.ThemeMode.DARK -> true
+            }
+            SearchEverythingScreen(
+                tracks = tracks,
+                albums = albums,
+                artists = artists,
+                playlists = playlists,
+                smartPlaylists = smartLists,
+                recentSearches = recentSearches,
+                shuffleEnabled = state.shuffleEnabled,
+                isDark = darkNow,
+                actions = SearchEverythingActions(
+                    onTogglePlayPause = viewModel::togglePlayPause,
+                    onNext = { viewModel.next() },
+                    onPrevious = { viewModel.previous() },
+                    onToggleShuffle = viewModel::toggleShuffle,
+                    onCycleRepeat = viewModel::cycleRepeat,
+                    onSleepMinutes = viewModel::sleepIn,
+                    onSleepEndOfSong = viewModel::sleepAtEndOfSong,
+                    onCancelSleep = viewModel::cancelSleep,
+                    onOpenLibrary = { tab = Tab.LIBRARY; viewModel.clearGroups() },
+                    onOpenPlaylists = { tab = Tab.PLAYLISTS },
+                    onOpenMoods = { tab = Tab.MOODS },
+                    onOpenIdentify = { tab = Tab.IDENTIFY },
+                    onOpenDiscover = { tab = Tab.DISCOVER },
+                    onOpenStats = { tab = Tab.STATS },
+                    onOpenDownload = { showDownload = true },
+                    onOpenSettings = { settingsRoute = SettingsRoute.HOME },
+                    onOpenTools = { showTools = true },
+                    onFindDuplicates = { showDuplicates = true; viewModel.scanDuplicates() },
+                    onToggleDarkLight = {
+                        themeSettings.setMode(
+                            if (darkNow) com.exo.musicplayer.ui.theme.ThemeMode.LIGHT
+                            else com.exo.musicplayer.ui.theme.ThemeMode.DARK
+                        )
+                    },
+                    onPlayAuto = { kind -> viewModel.playAuto(kind) },
+                    onOpenPlaylist = { id ->
+                        openAuto = null
+                        viewModel.showPlaylist(id)
+                        tab = Tab.PLAYLISTS
+                    },
+                    onPlaySmart = { smart -> viewModel.playSmartPlaylist(smart) },
+                    onOpenAlbum = { key ->
+                        viewModel.openAlbum(key)
+                        tab = Tab.LIBRARY
+                    },
+                    onOpenArtist = { key ->
+                        viewModel.openArtist(key)
+                        tab = Tab.LIBRARY
+                    },
+                    onPlayTrack = { track ->
+                        val idx = tracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+                        viewModel.playFrom(tracks, idx)
+                    },
+                    onDownloadUrl = { url ->
+                        download.setUrl(url)
+                        download.download()
+                        showDownload = true
+                    },
+                    onDownloadPlaylistUrl = { url ->
+                        download.setUrl(url)
+                        download.download()
+                        showDownload = true
+                    },
+                    onImportPlaylistUrl = { url ->
+                        viewModel.showPlaylist(null)
+                        tab = Tab.PLAYLISTS
+                        viewModel.importPlaylistLink(url, download::readPlaylistLink)
+                    },
+                    onIdentifyUrl = { url ->
+                        recognition.setMode(SearchMode.LINK)
+                        recognition.setQuery(url)
+                        recognition.identifyLink(url)
+                        tab = Tab.IDENTIFY
+                    },
+                    onFilterLibrary = { q ->
+                        viewModel.clearGroups()
+                        viewModel.setView(com.exo.musicplayer.data.prefs.LibraryView.SONGS)
+                        viewModel.setQuery(q)
+                        tab = Tab.LIBRARY
+                    },
+                    onIdentifyText = { q ->
+                        recognition.setMode(SearchMode.NAME)
+                        recognition.setArtist("")
+                        recognition.setTitle(q)
+                        recognition.searchByName()
+                        tab = Tab.IDENTIFY
+                    },
+                    onSearchYouTube = { q ->
+                        recognition.setMode(SearchMode.YOUTUBE)
+                        recognition.setQuery(q)
+                        recognition.searchYouTube()
+                        tab = Tab.IDENTIFY
+                    },
+                    onRememberSearch = { q ->
+                        viewModel.setQuery(q)
+                        viewModel.rememberSearch()
+                        viewModel.setQuery("")
+                    },
+                    onForgetSearches = viewModel::forgetSearches
+                ),
+                onClose = { searchEverythingOpen = false }
             )
         }
 

@@ -87,9 +87,12 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.exo.musicplayer.data.NameSearch
-import com.exo.musicplayer.data.download.LinkResolver
 import com.exo.musicplayer.data.library.AutoPlaylist
-import com.exo.musicplayer.data.playlist.PlaylistLinks
+import com.exo.musicplayer.data.search.LinkAction as SharedLinkAction
+import com.exo.musicplayer.data.search.PaletteLinkClassifier
+import com.exo.musicplayer.data.search.PaletteRankable
+import com.exo.musicplayer.data.search.PaletteRanker
+import com.exo.musicplayer.data.search.PaletteSection as SharedPaletteSection
 import com.exo.musicplayer.desktop.data.CollectionKind
 import com.exo.musicplayer.desktop.data.DesktopController
 import com.exo.musicplayer.desktop.data.IdentifyMode
@@ -97,183 +100,49 @@ import com.exo.musicplayer.desktop.data.TrackGroups
 import java.net.URI
 
 /** The palette's groups, in the order they are shown when equally good. */
-internal enum class PaletteSection(val label: String) {
-    LINK("This link"),
-    ACTIONS("Actions"),
-    PAGES("Pages"),
-    PLAYLISTS("Playlists"),
-    ALBUMS("Albums"),
-    ARTISTS("Artists"),
-    SONGS("Songs"),
-    SEARCH("Elsewhere")
-}
+internal typealias PaletteSection = SharedPaletteSection
 
 /** One row of the palette: what it says, what key does the same, and what Enter does. */
 internal class PaletteItem(
-    val section: PaletteSection,
-    val title: String,
+    override val section: PaletteSection,
+    override val title: String,
     val subtitle: String = "",
     val icon: ImageVector,
     val hint: String = "",
     /** Other words it is found by: "pause" finds Play or pause. */
     val words: String = "",
     val run: () -> Unit = {}
-) {
+) : PaletteRankable {
     // Folded once, on first search, so typing doesn't redo 10,000 songs' accents a key.
-    internal val foldedTitle: String by lazy { NameSearch.fold(title) }
-    internal val foldedAll: String by lazy { foldedTitle + " " + NameSearch.fold("$subtitle $words") }
+    override val foldedTitle: String by lazy { NameSearch.fold(title) }
+    override val foldedAll: String by lazy { foldedTitle + " " + NameSearch.fold("$subtitle $words") }
 }
 
-/**
- * The palette's ranking, apart from the screen so it can be tested.
- *
- * Every word typed has to be in the row somewhere, in any order and with or
- * without accents, as on the album and artist pages ([NameSearch]). Then the
- * title decides how good a match it is: the whole title, then its start, then
- * the start of a word in it, then anywhere. Groups come in the order of their
- * best row, and actions and pages before songs when that is a tie.
- */
+/** The palette's ranking, backed by [PaletteRanker] in `:shared`. */
 internal object PaletteSearch {
 
-    /** More songs than this is a list, which the library page is better at. */
-    const val SONG_CAP = 25
-    const val GROUP_CAP = 8
-
-    private val SPACES = Regex("\\s+")
-
-    /**
-     * What the empty box offers, in this order: the few things most often wanted,
-     * rather than the whole list. Shuffle is named by what it will do next, so it
-     * is matched on its first word. Typing still searches everything.
-     */
-    private val STARTERS = listOf(
-        "Play or pause", "Next song", "Previous song", "Shuffle",
-        "Library", "Playlists", "Discover", "Identify", "Download", "Settings"
-    )
-
-    /** The fixed bottom line of the palette: what the box is for. Not a row, so it can't scroll away or be picked. */
-    const val TIP = "Type to find songs, albums, artists, settings and more"
-
-    /** The same line while the box holds a link, where the rows are what to do with it. */
-    const val LINK_TIP = "Pick what to do with this link"
-
-    /** Keys the box answers to, shown small and faint at the right of the bottom line. */
+    const val SONG_CAP = PaletteRanker.SONG_CAP
+    const val GROUP_CAP = PaletteRanker.GROUP_CAP
+    const val TIP = PaletteRanker.TIP
+    const val LINK_TIP = PaletteRanker.LINK_TIP
     const val KEY_HINTS = "↑↓ move · Enter open · Esc close"
 
-    /** 0 for no match; higher is better. */
-    fun score(query: String, item: PaletteItem): Int {
-        val folded = NameSearch.fold(query).trim().replace(SPACES, " ")
-        if (folded.isEmpty()) return 0
-        return score(folded, folded.split(' '), item)
-    }
+    fun score(query: String, item: PaletteItem): Int = PaletteRanker.score(query, item)
 
-    private fun score(folded: String, words: List<String>, item: PaletteItem): Int {
-        val all = item.foldedAll
-        if (!words.all { it in all }) return 0
-        val title = item.foldedTitle
-        return when {
-            title == folded -> 4
-            title.startsWith(folded) -> 3
-            title.contains(" $folded") || words.all { title.startsWith(it) || title.contains(" $it") } -> 2
-            else -> 1
-        }
-    }
-
-    /** [items] for [query]: an empty one gives the short starter list, and no songs. */
-    fun rank(query: String, items: List<PaletteItem>): List<PaletteItem> {
-        val folded = NameSearch.fold(query).trim().replace(SPACES, " ")
-        if (folded.isEmpty()) {
-            val starters = STARTERS.mapNotNull { name ->
-                items.firstOrNull {
-                    (it.section == PaletteSection.ACTIONS || it.section == PaletteSection.PAGES) &&
-                        (it.title == name || (name == "Shuffle" && it.title.startsWith("Shuffle ")))
-                }
-            }
-            return starters
-        }
-        val words = folded.split(' ')
-        val bySection = HashMap<PaletteSection, MutableList<Pair<PaletteItem, Int>>>()
-        for (item in items) {
-            val s = score(folded, words, item)
-            if (s > 0) bySection.getOrPut(item.section) { ArrayList() } += item to s
-        }
-        return bySection.entries
-            .map { (section, found) ->
-                val cap = when (section) {
-                    PaletteSection.SONGS -> SONG_CAP
-                    PaletteSection.ALBUMS, PaletteSection.ARTISTS, PaletteSection.PLAYLISTS -> GROUP_CAP
-                    else -> Int.MAX_VALUE
-                }
-                // sortedByDescending is stable: equal matches stay in the library's order.
-                section to found.sortedByDescending { it.second }.take(cap)
-            }
-            .sortedWith(compareByDescending<Pair<PaletteSection, List<Pair<PaletteItem, Int>>>> { it.second.first().second }
-                .thenBy { it.first.ordinal })
-            .flatMap { (_, found) -> found.map { it.first } }
-    }
+    fun rank(query: String, items: List<PaletteItem>): List<PaletteItem> = PaletteRanker.rank(query, items)
 }
 
 /** What can be done with a link, most likely first. */
-internal enum class LinkAction { DOWNLOAD, DOWNLOAD_PLAYLIST, MAKE_PLAYLIST, IDENTIFY }
+internal typealias LinkAction = SharedLinkAction
 
-/** Telling what a pasted or typed link is, and so what to offer for it. */
+/** Telling what a pasted or typed link is, backed by [PaletteLinkClassifier] in `:shared`. */
 internal object PaletteLinks {
-
-    private val LIST_ID = Regex("""[?&]list=([\w-]+)""")
-
-    /** [text] as a web link, trimmed; null when it is anything else. */
-    fun urlOf(text: String?): String? {
-        val link = text?.trim().orEmpty()
-        if (link.isEmpty() || link.any(Char::isWhitespace)) return null
-        if (!link.startsWith("http://", ignoreCase = true) && !link.startsWith("https://", ignoreCase = true)) return null
-        val host = runCatching { URI(link).host }.getOrNull()
-        return link.takeIf { !host.isNullOrBlank() }
-    }
-
-    /** Whether [url] is a whole playlist or album that the Playlists page can read. */
-    fun isList(url: String): Boolean {
-        val uri = runCatching { URI(url.trim()) }.getOrNull() ?: return false
-        val path = uri.path.orEmpty().lowercase().split('/').filter { it.isNotEmpty() }
-        return when (PlaylistLinks.serviceOf(url)) {
-            PlaylistLinks.Service.SPOTIFY -> "playlist" in path || "album" in path
-            // An Apple Music song's link is its album's with ?i= on the end.
-            PlaylistLinks.Service.APPLE_MUSIC ->
-                "playlist" in path || ("album" in path && uri.query.orEmpty().split('&').none { it.startsWith("i=") })
-            PlaylistLinks.Service.YOUTUBE -> LinkResolver.isYouTubePlaylist(url, wholeList = false)
-            PlaylistLinks.Service.SOUNDCLOUD -> "sets" in path
-            else -> false
-        }
-    }
-
-    /** A YouTube video played from inside a playlist: one song, or the whole list. */
-    fun isVideoInList(url: String): Boolean =
-        LinkResolver.isYouTubePlaylist(url, wholeList = true) && !LinkResolver.isYouTubePlaylist(url, wholeList = false)
-
-    fun actionsFor(url: String): List<LinkAction> = when {
-        isList(url) -> listOf(LinkAction.MAKE_PLAYLIST, LinkAction.DOWNLOAD, LinkAction.IDENTIFY)
-        isVideoInList(url) -> listOf(LinkAction.DOWNLOAD, LinkAction.DOWNLOAD_PLAYLIST, LinkAction.MAKE_PLAYLIST, LinkAction.IDENTIFY)
-        else -> listOf(LinkAction.DOWNLOAD, LinkAction.IDENTIFY)
-    }
-
-    /**
-     * Just the video, its list left off. Download's "whole playlist" setting
-     * would otherwise decide, and "Download it" next to "Download the whole
-     * playlist" should mean the one song whatever that is set to.
-     */
-    fun singleVideo(url: String): String {
-        val link = url.trim()
-        val at = link.indexOf('?')
-        if (at < 0) return link
-        val kept = link.substring(at + 1).split('&').filterNot {
-            val name = it.substringBefore('=')
-            name == "list" || name == "index" || name == "start_radio" || name == "pp"
-        }
-        return link.substring(0, at) + if (kept.isEmpty()) "" else "?" + kept.joinToString("&")
-    }
-
-    /** The playlist itself, which is always downloaded whole, again whatever the setting. */
-    fun wholeList(url: String): String =
-        LIST_ID.find(url)?.let { "https://www.youtube.com/playlist?list=" + it.groupValues[1] } ?: url.trim()
+    fun urlOf(text: String?): String? = PaletteLinkClassifier.urlOf(text)
+    fun isList(url: String): Boolean = PaletteLinkClassifier.isList(url)
+    fun isVideoInList(url: String): Boolean = PaletteLinkClassifier.isVideoInList(url)
+    fun actionsFor(url: String): List<LinkAction> = PaletteLinkClassifier.actionsFor(url)
+    fun singleVideo(url: String): String = PaletteLinkClassifier.singleVideo(url)
+    fun wholeList(url: String): String = PaletteLinkClassifier.wholeList(url)
 }
 
 /**

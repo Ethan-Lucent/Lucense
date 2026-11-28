@@ -164,6 +164,7 @@ fun LibraryScreen(
     onClearDuplicates: (List<Track>) -> Unit = {},
     onAddFiles: () -> Unit,
     onAddFolder: () -> Unit,
+    onOpenSearchEverything: (() -> Unit)? = null,
     onOpenDownload: () -> Unit,
     onOpenTools: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -176,6 +177,7 @@ fun LibraryScreen(
     modifier: Modifier = Modifier
 ) {
     var searchOpen by rememberSaveable { mutableStateOf(query.isNotBlank()) }
+    LaunchedEffect(query) { if (query.isNotBlank()) searchOpen = true }
     val searching = query.isNotBlank()
     val shown = if (searching) searchResults else tracks
     val selecting = selectedIds.isNotEmpty()
@@ -215,12 +217,16 @@ fun LibraryScreen(
         Column(Modifier.fillMaxSize()) {
             if (openGroupPage == null) Column(Modifier.onSizeChanged { headerHeight = it.height }) {
                 Header(
-                    // Searches the tab that is open: songs, albums or artists.
+                    // Opens full-screen Search Everything when provided (Ctrl+K equivalent); falls back to inline filter.
                     onSearch = {
-                        searchOpen = !searchOpen
-                        if (!searchOpen) onQueryChange("")
+                        if (onOpenSearchEverything != null && !searchOpen && query.isBlank()) {
+                            onOpenSearchEverything()
+                        } else {
+                            searchOpen = !searchOpen
+                            if (!searchOpen) onQueryChange("")
+                        }
                     },
-                    searchOpen = searchOpen,
+                    searchOpen = searchOpen || query.isNotBlank(),
                     onAddFiles = onAddFiles,
                     onAddFolder = onAddFolder,
                     onOpenDownload = onOpenDownload,
