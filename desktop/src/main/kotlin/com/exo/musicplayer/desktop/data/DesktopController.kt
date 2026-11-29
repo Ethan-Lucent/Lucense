@@ -1,8 +1,8 @@
 package com.exo.musicplayer.desktop.data
 
-import com.exo.musicplayer.compat.BluetoothConnectAction
-import com.exo.musicplayer.compat.BluetoothDeviceTracker
-import com.exo.musicplayer.compat.BluetoothDisconnectAction
+import com.exo.musicplayer.compat.AudioDeviceConnectAction
+import com.exo.musicplayer.compat.AudioDeviceDisconnectAction
+import com.exo.musicplayer.compat.AudioDeviceTracker
 import com.exo.musicplayer.compat.SystemDiagnosticsReport
 import com.exo.musicplayer.desktop.system.DesktopAudioHotplugMonitor
 import com.exo.musicplayer.desktop.system.DesktopCompatibilityFacade
@@ -824,20 +824,20 @@ class DesktopController(parent: CoroutineScope) {
             engine.effects.dspBypass = value
         }
 
-    private val bluetoothConnectState = mutableStateOf(BluetoothConnectAction.fromName(settings.bluetoothConnectAction))
-    var bluetoothConnectAction: BluetoothConnectAction
-        get() = bluetoothConnectState.value
+    private val deviceConnectState = mutableStateOf(AudioDeviceConnectAction.fromName(settings.deviceConnectAction))
+    var deviceConnectAction: AudioDeviceConnectAction
+        get() = deviceConnectState.value
         set(value) {
-            bluetoothConnectState.value = value
-            settings.bluetoothConnectAction = value.name
+            deviceConnectState.value = value
+            settings.deviceConnectAction = value.name
         }
 
-    private val bluetoothDisconnectState = mutableStateOf(BluetoothDisconnectAction.fromName(settings.bluetoothDisconnectAction))
-    var bluetoothDisconnectAction: BluetoothDisconnectAction
-        get() = bluetoothDisconnectState.value
+    private val deviceDisconnectState = mutableStateOf(AudioDeviceDisconnectAction.fromName(settings.deviceDisconnectAction))
+    var deviceDisconnectAction: AudioDeviceDisconnectAction
+        get() = deviceDisconnectState.value
         set(value) {
-            bluetoothDisconnectState.value = value
-            settings.bluetoothDisconnectAction = value.name
+            deviceDisconnectState.value = value
+            settings.deviceDisconnectAction = value.name
         }
 
     private val volumeState = mutableStateOf(settings.volume)
@@ -1187,6 +1187,14 @@ class DesktopController(parent: CoroutineScope) {
             settings.glassRainbow = value
         }
 
+    /** Optical refraction lens on floating glass controls (Settings > Appearance). */
+    var glassRefractive: Boolean
+        get() = Glass.refractiveLens
+        set(value) {
+            Glass.refractiveLens = value
+            settings.glassRefractive = value
+        }
+
     /**
      * Whether resting the mouse on a menu item shows its note. [Notes.on] is
      * already Compose state, so it is the mirror; this keeps it and the
@@ -1249,6 +1257,7 @@ class DesktopController(parent: CoroutineScope) {
         Glass.on = settings.glass
         Glass.seeThrough = settings.glassSeeThrough.coerceIn(0f, 1f)
         Glass.colourful = settings.glassRainbow
+        Glass.refractiveLens = settings.glassRefractive
         Notes.on = settings.hoverNotes
         Advanced.on = settings.advancedMode
         UiScale.factor = settings.uiScale.coerceIn(UI_SCALES.first().second, UI_SCALES.last().second)
@@ -5211,34 +5220,34 @@ class DesktopController(parent: CoroutineScope) {
         }
     }
 
-    private var knownBluetoothDevices: Set<String>? = null
-    private var mutedByBluetoothDisconnect: Boolean = false
+    private var knownAudioDevices: Set<String>? = null
+    private var mutedByDeviceDisconnect: Boolean = false
 
     fun refreshOutputs(reopenDefaultIfPlaying: Boolean = false) {
         scope.launch {
             val found = io { AudioDevices.outputs() }
-            val currentBt = io { compat.detectBluetoothDeviceIds(found) }
-            val btDelta = BluetoothDeviceTracker.diff(knownBluetoothDevices, currentBt)
-            knownBluetoothDevices = currentBt
+            val currentDevices = io { compat.detectAudioDeviceIds(found) }
+            val delta = AudioDeviceTracker.diff(knownAudioDevices, currentDevices)
+            knownAudioDevices = currentDevices
 
             val previousSelected = selectedOutputs
             outputs = found
             val kept = previousSelected.filter { name -> found.any { it.name == name } }
             var next = kept.ifEmpty { listOf(found.first().name) }
 
-            if (btDelta.connected.isNotEmpty()) {
-                when (bluetoothConnectAction) {
-                    BluetoothConnectAction.DO_NOTHING -> Unit
-                    BluetoothConnectAction.SWITCH_ONLY, BluetoothConnectAction.RESUME -> {
-                        if (mutedByBluetoothDisconnect) {
-                            mutedByBluetoothDisconnect = false
+            if (delta.connected.isNotEmpty()) {
+                when (deviceConnectAction) {
+                    AudioDeviceConnectAction.DO_NOTHING -> Unit
+                    AudioDeviceConnectAction.SWITCH_ONLY, AudioDeviceConnectAction.RESUME -> {
+                        if (mutedByDeviceDisconnect) {
+                            mutedByDeviceDisconnect = false
                             if (volume <= 0.001f) toggleMute()
                         }
-                        val btMixerName = btDelta.connected
+                        val newMixerName = delta.connected
                             .firstOrNull { it.startsWith("mixer:") }
                             ?.removePrefix("mixer:")
-                        if (btMixerName != null && found.any { it.name == btMixerName }) {
-                            next = listOf(btMixerName)
+                        if (newMixerName != null && found.any { it.name == newMixerName }) {
+                            next = listOf(newMixerName)
                         }
                     }
                 }
@@ -5249,31 +5258,31 @@ class DesktopController(parent: CoroutineScope) {
             if (selectionChanged) {
                 applyOutputs()
             } else if (reopenDefaultIfPlaying && "System default" in next &&
-                !(btDelta.connected.isNotEmpty() && bluetoothConnectAction == BluetoothConnectAction.DO_NOTHING)
+                !(delta.connected.isNotEmpty() && deviceConnectAction == AudioDeviceConnectAction.DO_NOTHING)
             ) {
                 engine.reopenIfPlaying()
             }
 
-            if (btDelta.connected.isNotEmpty() && bluetoothConnectAction == BluetoothConnectAction.RESUME) {
+            if (delta.connected.isNotEmpty() && deviceConnectAction == AudioDeviceConnectAction.RESUME) {
                 val status = engine.status.value
                 if (status.track != null && !status.playing) {
-                    System.err.println("Lucense: resuming playback after Bluetooth audio device connected")
+                    System.err.println("Lucense: resuming playback after new audio device connected")
                     togglePlay()
                 }
-            } else if (btDelta.disconnected.isNotEmpty()) {
-                when (bluetoothDisconnectAction) {
-                    BluetoothDisconnectAction.PAUSE -> {
+            } else if (delta.disconnected.isNotEmpty()) {
+                when (deviceDisconnectAction) {
+                    AudioDeviceDisconnectAction.PAUSE -> {
                         if (engine.status.value.playing) {
-                            System.err.println("Lucense: pausing playback after Bluetooth audio device disconnected")
+                            System.err.println("Lucense: pausing playback after audio device disconnected")
                             togglePlay()
                         }
                     }
-                    BluetoothDisconnectAction.KEEP_PLAYING -> {
+                    AudioDeviceDisconnectAction.KEEP_PLAYING -> {
                         if ("System default" in next) engine.reopenIfPlaying()
                     }
-                    BluetoothDisconnectAction.MUTE -> {
+                    AudioDeviceDisconnectAction.MUTE -> {
                         if (volume > 0.001f) {
-                            mutedByBluetoothDisconnect = true
+                            mutedByDeviceDisconnect = true
                             toggleMute()
                         }
                         if ("System default" in next) engine.reopenIfPlaying()
@@ -5300,7 +5309,7 @@ class DesktopController(parent: CoroutineScope) {
         // Enumerate audio mixers off the UI thread so startup isn't blocked by DirectSound/ALSA probing.
         scope.launch {
             val found = io { AudioDevices.outputs() }
-            knownBluetoothDevices = io { compat.detectBluetoothDeviceIds(found) }
+            knownAudioDevices = io { compat.detectAudioDeviceIds(found) }
             outputs = found
             selectedOutputs = settings.outputs.filter { name -> found.any { it.name == name } }
                 .ifEmpty { listOf(found.first().name) }

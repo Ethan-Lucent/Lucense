@@ -104,9 +104,17 @@ internal fun TransportBar(
             Modifier
                 .height(76.dp)
                 .then(
-                    // A floating capsule of glass, as the controls are on Apple's.
+                    // A floating capsule of glass, as the controls are on Apple's:
+                    // uses the scoped optical refraction lens when enabled.
                     if (Glass.on) {
-                        Modifier.glassPane(LocalGlass.current, RoundedCornerShape(28.dp), Palette.Raised, 0.42f)
+                        Modifier.liquidGlassLens(
+                            state = LocalGlass.current,
+                            shape = RoundedCornerShape(28.dp),
+                            cornerRadius = 28.dp,
+                            tint = Palette.Raised,
+                            tintAlpha = 0.42f,
+                            strength = 1f
+                        )
                     } else {
                         Modifier.background(Palette.Raised)
                     }

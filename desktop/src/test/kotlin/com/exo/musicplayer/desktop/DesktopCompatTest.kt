@@ -104,23 +104,78 @@ class DesktopCompatTest {
     }
 
     @Test
-    fun `Bluetooth connect and disconnect settings persist and appear in Settings search`() {
-        val node = java.util.prefs.Preferences.userRoot().node("com/exo/musicplayer/test_bt_${System.nanoTime()}")
+    fun `Audio device connect and disconnect settings persist and appear in Settings search`() {
+        val node = java.util.prefs.Preferences.userRoot().node("com/exo/musicplayer/test_dev_${System.nanoTime()}")
         try {
             val settings = com.exo.musicplayer.desktop.data.DesktopSettings(node)
-            assertEquals("SWITCH_ONLY", settings.bluetoothConnectAction)
-            assertEquals("PAUSE", settings.bluetoothDisconnectAction)
+            assertEquals("SWITCH_ONLY", settings.deviceConnectAction)
+            assertEquals("PAUSE", settings.deviceDisconnectAction)
 
-            settings.bluetoothConnectAction = "RESUME"
-            settings.bluetoothDisconnectAction = "MUTE"
-            assertEquals("RESUME", settings.bluetoothConnectAction)
-            assertEquals("MUTE", settings.bluetoothDisconnectAction)
+            settings.deviceConnectAction = "RESUME"
+            settings.deviceDisconnectAction = "MUTE"
+            assertEquals("RESUME", settings.deviceConnectAction)
+            assertEquals("MUTE", settings.deviceDisconnectAction)
 
-            val hits = com.exo.musicplayer.desktop.ui.findSettings("bluetooth")
-            assertTrue(hits.any { it.label.contains("connects") })
-            assertTrue(hits.any { it.label.contains("disconnects") })
+            val btHits = com.exo.musicplayer.desktop.ui.findSettings("bluetooth")
+            assertTrue(btHits.any { it.label.contains("connects") })
+            assertTrue(btHits.any { it.label.contains("disconnects") })
+
+            val usbHits = com.exo.musicplayer.desktop.ui.findSettings("usb dac")
+            assertTrue(usbHits.any { it.label.contains("connects") })
+            assertTrue(usbHits.any { it.label.contains("disconnects") })
+
+            assertTrue(settings.glassRefractive)
+            settings.glassRefractive = false
+            assertFalse(settings.glassRefractive)
+            assertTrue(com.exo.musicplayer.desktop.ui.findSettings("refractive lens").isNotEmpty())
         } finally {
             runCatching { node.removeNode() }
+        }
+    }
+
+    @Test
+    fun `LiquidGlassLensShader compiles SkSL and builds a ShaderBrush over cached backdrop`() {
+        val shader = com.exo.musicplayer.desktop.ui.LiquidGlassLensShader.instance
+        assertTrue(shader != null, "Expected SkSL LiquidGlassLensShader to compile on Skiko")
+        val bmp = org.jetbrains.skia.Bitmap().apply {
+            allocN32Pixels(16, 16, true)
+            erase(0xFF224466.toInt())
+            setImmutable()
+        }
+        org.jetbrains.skia.Image.makeFromBitmap(bmp).use { img ->
+            img.makeShader(
+                org.jetbrains.skia.FilterTileMode.CLAMP,
+                org.jetbrains.skia.FilterTileMode.CLAMP,
+                org.jetbrains.skia.SamplingMode.LINEAR,
+                null
+            ).use { bgShader ->
+                val brush = shader.brush(
+                    backdropShader = bgShader,
+                    width = 320f,
+                    height = 76f,
+                    originX = 40f,
+                    originY = 600f,
+                    rootWidth = 1280f,
+                    rootHeight = 720f,
+                    texWidth = 16f,
+                    texHeight = 16f,
+                    cornerRadiusPx = 28f,
+                    tint = androidx.compose.ui.graphics.Color(0x66111118),
+                    lightTheme = false,
+                    strength = 1f
+                )
+                val skShader = brush.createShader(androidx.compose.ui.geometry.Size(64f, 32f))
+                org.jetbrains.skia.Surface.makeRasterN32Premul(64, 32).use { surface ->
+                    org.jetbrains.skia.Paint().use { paint ->
+                        paint.shader = skShader
+                        surface.canvas.drawRect(org.jetbrains.skia.Rect.makeWH(64f, 32f), paint)
+                    }
+                    surface.makeImageSnapshot().use { snap ->
+                        assertEquals(64, snap.width)
+                        assertEquals(32, snap.height)
+                    }
+                }
+            }
         }
     }
 }

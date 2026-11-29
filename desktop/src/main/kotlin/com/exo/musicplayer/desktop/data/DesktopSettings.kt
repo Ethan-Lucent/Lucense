@@ -223,6 +223,11 @@ class DesktopSettings(
         get() = prefs.getBoolean(KEY_GLASS_RAINBOW, false)
         set(value) = prefs.putBoolean(KEY_GLASS_RAINBOW, value)
 
+    /** Scoped Hybrid Liquid Glass: optical SkSL refraction lens on floating controls. */
+    var glassRefractive: Boolean
+        get() = prefs.getBoolean(KEY_GLASS_REFRACTIVE, true)
+        set(value) = prefs.putBoolean(KEY_GLASS_REFRACTIVE, value)
+
     /** Whether the accent follows the cover of the song playing. */
     var coverColours: Boolean
         get() = prefs.getBoolean(KEY_COVER_COLOURS, false)
@@ -452,15 +457,15 @@ class DesktopSettings(
         get() = prefs.getBoolean(KEY_DSP_BYPASS, false)
         set(value) = prefs.putBoolean(KEY_DSP_BYPASS, value)
 
-    /** A BluetoothConnectAction name: what happens when a Bluetooth audio device connects. */
-    var bluetoothConnectAction: String
-        get() = prefs.get(KEY_BT_CONNECT, "SWITCH_ONLY")
-        set(value) = prefs.put(KEY_BT_CONNECT, value)
+    /** An AudioDeviceConnectAction name: what happens when a new audio output device connects. */
+    var deviceConnectAction: String
+        get() = prefs.get(KEY_DEVICE_CONNECT, null) ?: prefs.get(KEY_BT_CONNECT, "SWITCH_ONLY")
+        set(value) = prefs.put(KEY_DEVICE_CONNECT, value)
 
-    /** A BluetoothDisconnectAction name: what happens when a Bluetooth audio device disconnects. */
-    var bluetoothDisconnectAction: String
-        get() = prefs.get(KEY_BT_DISCONNECT, "PAUSE")
-        set(value) = prefs.put(KEY_BT_DISCONNECT, value)
+    /** An AudioDeviceDisconnectAction name: what happens when an audio output device disconnects. */
+    var deviceDisconnectAction: String
+        get() = prefs.get(KEY_DEVICE_DISCONNECT, null) ?: prefs.get(KEY_BT_DISCONNECT, "PAUSE")
+        set(value) = prefs.put(KEY_DEVICE_DISCONNECT, value)
 
     /**
      * How things were last ordered and laid out, by name. Kept as plain names
@@ -515,6 +520,7 @@ class DesktopSettings(
         const val KEY_GLASS = "glass_ui"
         const val KEY_GLASS_SEE_THROUGH = "glass_see_through"
         const val KEY_GLASS_RAINBOW = "glass_rainbow"
+        const val KEY_GLASS_REFRACTIVE = "glass_refractive"
         const val KEY_LYRICS_OWN_BACKGROUND = "lyrics_own_background"
         const val KEY_KEEP_IN_TRAY = "keep_in_tray"
         const val KEY_TRAY_MINI_PLAYER = "tray_mini_player"
@@ -575,6 +581,8 @@ class DesktopSettings(
         const val KEY_DSP_BYPASS = "dsp_bypass"
         const val KEY_BT_CONNECT = "bluetooth_connect_action"
         const val KEY_BT_DISCONNECT = "bluetooth_disconnect_action"
+        const val KEY_DEVICE_CONNECT = "audio_device_connect_action"
+        const val KEY_DEVICE_DISCONNECT = "audio_device_disconnect_action"
     }
 }
 

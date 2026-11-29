@@ -1,7 +1,7 @@
 package com.exo.musicplayer.desktop.ui
 
-import com.exo.musicplayer.compat.BluetoothConnectAction
-import com.exo.musicplayer.compat.BluetoothDisconnectAction
+import com.exo.musicplayer.compat.AudioDeviceConnectAction
+import com.exo.musicplayer.compat.AudioDeviceDisconnectAction
 import com.exo.musicplayer.compat.HealthStatus
 import com.exo.musicplayer.data.ProviderNotes
 import com.exo.musicplayer.desktop.system.Platform
@@ -130,8 +130,8 @@ internal val settingsIndex: List<SettingEntry> = buildList {
     if (Platform.isLinux) {
         add(SettingEntry("Ignore pause from notifications and other apps", "don't pause notification mpris external stop", playback))
     }
-    add(SettingEntry("When a Bluetooth device connects", "bluetooth headphones earbuds resume switch output connect", playback))
-    add(SettingEntry("When a Bluetooth device disconnects", "bluetooth headphones earbuds pause mute keep playing disconnect", playback))
+    add(SettingEntry("When a new audio device connects", "audio output bluetooth headphones usb dac headset hdmi earbuds resume switch connect", playback))
+    add(SettingEntry("When an audio device disconnects", "audio output bluetooth headphones usb dac headset hdmi earbuds pause mute keep playing disconnect", playback))
     add(SettingEntry("Mouse side buttons", "back forward thumb buttons, previous next song, page history", playback))
     add(SettingEntry("Keep playing in the tray when the window is closed", "background system tray", playback))
     add(SettingEntry("Show the mini player while it's in the tray", "small window on top", playback))
@@ -146,6 +146,7 @@ internal val settingsIndex: List<SettingEntry> = buildList {
         it.glassSeeThrough != Glass.SEE_THROUGH_DEFAULT
     })
     add(SettingEntry("Colourful glow", "the glass background drifts through several hues, rainbow, calm, liquid glass", look))
+    add(SettingEntry("Refractive lens", "optical liquid glass lens refraction bevel dispersion transport bar pill", look))
     add(SettingEntry("Take the accent from the song's cover", "colours from the artwork", look))
     add(SettingEntry("Show notes when hovering", "tooltips, help text", look))
     add(SettingEntry("Show advanced options", "expert extra controls", look))
@@ -512,6 +513,12 @@ private fun AppearanceSettings(controller: DesktopController) {
                     note = "The glass background drifts through several hues instead of staying close to your theme's colour."
                 ) { controller.glassRainbow = it }
                 Hint("The glass background drifts through several hues instead of staying close to your theme's colour.")
+                Spacer(Modifier.height(6.dp))
+                CheckRow(
+                    "Refractive lens",
+                    controller.glassRefractive,
+                    note = "Adds optical edge refraction and subtle dispersion to floating controls (transport bar and active pills) while keeping large panes fast."
+                ) { controller.glassRefractive = it }
             }
         }
         Spacer(Modifier.height(6.dp))
@@ -789,28 +796,28 @@ private fun PlaybackOptionsSettings(controller: DesktopController) {
             ) { controller.ignoreExternalPause = it }
         }
         Spacer(Modifier.height(18.dp))
-        Text("When a Bluetooth device connects", style = MaterialTheme.typography.titleMedium, color = Palette.Text)
+        Text("When a new audio device connects", style = MaterialTheme.typography.titleMedium, color = Palette.Text)
         Spacer(Modifier.height(6.dp))
         SegmentedRow(
-            options = BluetoothConnectAction.entries,
-            selected = controller.bluetoothConnectAction,
+            options = AudioDeviceConnectAction.entries,
+            selected = controller.deviceConnectAction,
             label = { it.label },
-            onSelect = { controller.bluetoothConnectAction = it }
+            onSelect = { controller.deviceConnectAction = it }
         )
         Spacer(Modifier.height(4.dp))
-        Hint(controller.bluetoothConnectAction.description)
+        Hint(controller.deviceConnectAction.description)
 
         Spacer(Modifier.height(14.dp))
-        Text("When a Bluetooth device disconnects", style = MaterialTheme.typography.titleMedium, color = Palette.Text)
+        Text("When an audio device disconnects", style = MaterialTheme.typography.titleMedium, color = Palette.Text)
         Spacer(Modifier.height(6.dp))
         SegmentedRow(
-            options = BluetoothDisconnectAction.entries,
-            selected = controller.bluetoothDisconnectAction,
+            options = AudioDeviceDisconnectAction.entries,
+            selected = controller.deviceDisconnectAction,
             label = { it.label },
-            onSelect = { controller.bluetoothDisconnectAction = it }
+            onSelect = { controller.deviceDisconnectAction = it }
         )
         Spacer(Modifier.height(4.dp))
-        Hint(controller.bluetoothDisconnectAction.description)
+        Hint(controller.deviceDisconnectAction.description)
         Spacer(Modifier.height(18.dp))
         Text("Mouse side buttons", style = MaterialTheme.typography.titleMedium, color = Palette.Text)
         Spacer(Modifier.height(8.dp))

@@ -304,8 +304,20 @@ private fun SegmentPill(text: String, isSelected: Boolean, glass: Boolean, onCli
             .widthIn(min = PILL_MIN_WIDTH)
             .then(
                 if (glass && isSelected) {
-                    Modifier.glassChip(shape, fill = 0.12f, edge = 1.1f)
-                        .background(Palette.Selected.copy(alpha = 0.55f))
+                    val backdrop = LocalGlass.current
+                    if (Glass.refractiveLens && backdrop != null) {
+                        Modifier.liquidGlassLens(
+                            state = backdrop,
+                            shape = shape,
+                            cornerRadius = PILL_HEIGHT / 2,
+                            tint = Palette.Selected,
+                            tintAlpha = 0.48f,
+                            strength = 0.75f
+                        )
+                    } else {
+                        Modifier.glassChip(shape, fill = 0.12f, edge = 1.1f)
+                            .background(Palette.Selected.copy(alpha = 0.55f))
+                    }
                 } else {
                     Modifier.clip(shape)
                 }
