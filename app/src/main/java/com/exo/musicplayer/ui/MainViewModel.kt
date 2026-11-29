@@ -573,6 +573,61 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Scans the Downloads folder or all device audio via MediaStore (requires storage/audio permission). */
+    fun scanDeviceAudio(downloadsOnly: Boolean, quiet: Boolean = false) {
+        importJob?.cancel()
+        importJob = viewModelScope.launch {
+            val ctx = getApplication<android.app.Application>()
+            if (!com.exo.musicplayer.data.ingest.DeviceAudioScanner.hasAudioPermission(ctx)) {
+                if (!quiet) _notice.value = "Storage permission is needed to access Downloads."
+                return@launch
+            }
+            if (!quiet) _bulk.value = BulkProgress(scanning = true)
+            val found = com.exo.musicplayer.data.ingest.DeviceAudioScanner.findAudio(ctx, downloadsOnly)
+            if (found.isEmpty()) {
+                _bulk.value = null
+                if (!quiet) {
+                    _notice.value = if (downloadsOnly) {
+                        "No audio files found in Downloads"
+                    } else {
+                        "No audio files found on device"
+                    }
+                }
+                return@launch
+            }
+
+            var added = 0
+            var duplicates = 0
+            var failed = 0
+            if (!quiet) _bulk.value = BulkProgress(total = found.size)
+            val source = if (downloadsOnly) "Downloads" else "Device storage"
+
+            for ((index, item) in found.withIndex()) {
+                if (!isActive) return@launch
+                if (!quiet) {
+                    _bulk.value = BulkProgress(
+                        done = index,
+                        total = found.size,
+                        added = added,
+                        duplicates = duplicates,
+                        failed = failed,
+                        currentName = item.name
+                    )
+                }
+                when (app.importer.import(item.uri, sourceApp = source)) {
+                    is ImportResult.Imported -> added++
+                    is ImportResult.Duplicate -> duplicates++
+                    else -> failed++
+                }
+            }
+
+            _bulk.value = null
+            if (!quiet || added > 0) {
+                _notice.value = summarise(added, duplicates, failed)
+            }
+        }
+    }
+
     private fun summarise(added: Int, duplicates: Int, failed: Int): String = buildString {
         append(if (added == 1) "Added 1 song" else "Added $added songs")
         if (duplicates > 0) append(", $duplicates already in library")

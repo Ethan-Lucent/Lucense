@@ -196,6 +196,17 @@ class AppPrefs(context: Context) {
     fun setSkippedUpdateVersion(value: String) =
         put(_skippedUpdateVersion, value) { putString(KEY_SKIPPED_UPDATE, value) }
 
+    /** Whether we already ran the startup storage/audio permission prompt once. */
+    private val _storagePermissionAsked = MutableStateFlow(prefs.getBoolean(KEY_STORAGE_ASKED, false))
+    val storagePermissionAsked: StateFlow<Boolean> = _storagePermissionAsked.asStateFlow()
+    fun markStoragePermissionAsked() = put(_storagePermissionAsked, true) { putBoolean(KEY_STORAGE_ASKED, true) }
+
+    /** Automatically scan new audio files in Downloads on startup once storage permission is granted. */
+    private val _autoScanDownloads = MutableStateFlow(prefs.getBoolean(KEY_AUTO_SCAN_DOWNLOADS, true))
+    val autoScanDownloads: StateFlow<Boolean> = _autoScanDownloads.asStateFlow()
+    fun setAutoScanDownloads(value: Boolean) =
+        put(_autoScanDownloads, value) { putBoolean(KEY_AUTO_SCAN_DOWNLOADS, value) }
+
     private inline fun <T> put(
         flow: MutableStateFlow<T>,
         value: T,
@@ -232,5 +243,7 @@ class AppPrefs(context: Context) {
         const val KEY_ADVANCED_MODE = "advanced_mode"
         const val KEY_UPDATE_NOTICE = "update_notice"
         const val KEY_SKIPPED_UPDATE = "skipped_update_version"
+        const val KEY_STORAGE_ASKED = "storage_permission_asked"
+        const val KEY_AUTO_SCAN_DOWNLOADS = "auto_scan_downloads"
     }
 }

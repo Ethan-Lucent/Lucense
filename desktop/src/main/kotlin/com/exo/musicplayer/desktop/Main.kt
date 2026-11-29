@@ -246,7 +246,10 @@ private fun lucense(args: Array<String>) = application {
         onKeyEvent = shortcuts::bubble
     ) {
         EveryIconSize()
-        LaunchedEffect(Unit) { mainAwt = window }
+        LaunchedEffect(Unit) {
+            mainAwt = window
+            controller.attachWindow(window)
+        }
         // Before Compose has painted anything the window shows its own background, which was
         // white (or black): the theme's base colour instead, so there is no flash. Done at once
         // and again once the window's inner parts exist.

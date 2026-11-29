@@ -73,6 +73,7 @@ class DesktopAudioHotplugMonitor(
         }.getOrNull() ?: return false
         process = started
         val lastFired = AtomicLong(0L)
+        var lastDefaultSink = runProcess("pactl", "get-default-sink")
         return try {
             BufferedReader(InputStreamReader(started.inputStream)).use { reader ->
                 while (running.get()) {
@@ -81,10 +82,31 @@ class DesktopAudioHotplugMonitor(
                     val isSinkEvent = " on sink " in lower || " on card " in lower
                     val isServerEvent = " on server " in lower
                     if (!isSinkEvent && !isServerEvent) continue
+                    // Routine PipeWire volume/metadata changes fire 'change' on sink/server continuously;
+                    // only reopen the playing stream if a device appeared/disappeared or the default sink moved.
+                    val topologyChange = "new" in lower || "remove" in lower
+                    var defaultMoved = false
+                    var nextDefaultSink: String? = null
+                    if (isServerEvent && !topologyChange) {
+                        val currentDefault = runProcess("pactl", "get-default-sink")
+                        if (currentDefault != null && currentDefault != lastDefaultSink) {
+                            nextDefaultSink = currentDefault
+                            defaultMoved = true
+                        } else {
+                            continue
+                        }
+                    } else if (isSinkEvent && !topologyChange) {
+                        continue
+                    }
                     val now = System.currentTimeMillis()
                     if (now - lastFired.get() >= DEBOUNCE_MS) {
                         lastFired.set(now)
-                        runCatching { onDevicesChanged(isServerEvent || "remove" in lower || "new" in lower) }
+                        if (nextDefaultSink != null) {
+                            lastDefaultSink = nextDefaultSink
+                        } else if (topologyChange) {
+                            runProcess("pactl", "get-default-sink")?.let { lastDefaultSink = it }
+                        }
+                        runCatching { onDevicesChanged(topologyChange || defaultMoved) }
                     }
                 }
             }
@@ -225,7 +247,8 @@ class DesktopCompatibilityFacade(
     private val outputsProvider: () -> List<DesktopAudioOutput>,
     private val selectedOutputsProvider: () -> List<String>,
     private val mediaKeysActive: () -> Boolean,
-    private val ignoreExternalPause: () -> Boolean
+    private val ignoreExternalPause: () -> Boolean,
+    private val smtcActive: () -> Boolean = { false }
 ) : SystemCompatibilityFacade {
 
     val desktopEnvironment: DesktopEnvironment = DesktopEnvironmentDetector.detectDesktop(
@@ -357,10 +380,17 @@ class DesktopCompatibilityFacade(
             )
             add(
                 HealthCheckItem(
-                    name = if (Platform.isLinux) "MPRIS & media keys" else "Media keys",
-                    status = if (mediaKeysActive()) HealthStatus.OK else HealthStatus.WARNING,
+                    name = when {
+                        Platform.isLinux -> "MPRIS & media keys"
+                        smtcActive() -> "Windows SMTC & media controls"
+                        else -> "Media keys"
+                    },
+                    status = if (mediaKeysActive() || smtcActive()) HealthStatus.OK else HealthStatus.WARNING,
                     detail = buildString {
-                        append(if (mediaKeysActive()) "Enabled" else "Disabled in settings")
+                        append(if (mediaKeysActive() || smtcActive()) "Enabled" else "Disabled in settings")
+                        if (Platform.isWindows) {
+                            append(if (smtcActive()) " · System media overlay active" else " · Hotkeys only")
+                        }
                         if (Platform.isLinux && ignoreExternalPause()) {
                             append(" · External pause guard active")
                         }

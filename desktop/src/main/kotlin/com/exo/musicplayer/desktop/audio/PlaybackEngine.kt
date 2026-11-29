@@ -329,6 +329,7 @@ class PlaybackEngine(
         var incoming: Decoder? = null
         var fadeFrames = 0L
         var fadeLength = 0L
+        var lastTrackGain = trackGain
         // Whether the decoder ran out with nothing to follow it, as opposed to
         // being stopped or failing: the difference between the queue being
         // finished and playback merely ending here.
@@ -398,6 +399,7 @@ class PlaybackEngine(
                     spectrum.reset()
                     resetMeter()
                     beat.reset()
+                    lastTrackGain = trackGain
                     // Drops what is already queued at the old position. Without
                     // it, up to a fifth of a second of the old spot still plays
                     // after the jump, which is what makes a seek feel sluggish.
@@ -502,6 +504,7 @@ class PlaybackEngine(
                     incoming = null
                     incomingTrack = null
                     trackGain = upNextGain
+                    lastTrackGain = upNextGain
                     // Where the new song already is, which after an overlap is
                     // however much of it has been playing underneath.
                     framesPlayed = handover.positionFrames
@@ -519,9 +522,22 @@ class PlaybackEngine(
 
                 // Before the effects rather than after: the meter, the reverb
                 // and the limiter downstream should all see the level that is
-                // actually going out.
+                // actually going out. Ramp mid-track ReplayGain updates smoothly.
                 val gain = trackGain
-                if (gain < 0.999f || gain > 1.001f) {
+                if (kotlin.math.abs(gain - lastTrackGain) > 0.001f) {
+                    val frames = (raw.size / 2).coerceAtLeast(1)
+                    val delta = gain - lastTrackGain
+                    var frame = 0
+                    var i = 0
+                    while (i + 1 < raw.size) {
+                        val g = lastTrackGain + delta * ((frame + 1).toFloat() / frames)
+                        raw[i] *= g
+                        raw[i + 1] *= g
+                        i += 2
+                        frame++
+                    }
+                    lastTrackGain = gain
+                } else if (gain < 0.999f || gain > 1.001f) {
                     for (i in raw.indices) raw[i] *= gain
                 }
 
@@ -538,9 +554,13 @@ class PlaybackEngine(
                     }
                 }
 
+                val hadActiveDsp = effects.hasActiveDsp()
                 val processed = effects.process(raw)
                 framesPlayed += raw.size / 2
                 if (processed.isEmpty()) continue
+                if (!effects.dspBypass && !hadActiveDsp && gain > 1.001f) {
+                    EffectChain.softLimit(processed)
+                }
                 // After the chain, so speed, pitch and reverb are all visible
                 // in the meter rather than it showing the untouched source.
                 feedMeter(processed)
@@ -640,7 +660,9 @@ class PlaybackEngine(
         while (true) {
             if (session.stopped || seekToMs != null || !playing || outputsDirty) return false
             val queued = queuedFrames()
-            val wait = pacing.waitNanos(queued)
+            // TimeStretcher buffers ~85-100 ms before emitting a grain burst, so hold 100 ms when stretching.
+            val dspFloor = if (effects.isTimeStretching()) rate / 10 else 0
+            val wait = pacing.waitNanos(queued, dspFloor)
             if (wait <= 0L) return true
             val now = System.currentTimeMillis()
             if (queued == lastQueued) {

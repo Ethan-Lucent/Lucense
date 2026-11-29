@@ -165,6 +165,8 @@ fun LibraryScreen(
     onClearDuplicates: (List<Track>) -> Unit = {},
     onAddFiles: () -> Unit,
     onAddFolder: () -> Unit,
+    onScanDownloads: () -> Unit = {},
+    onScanAllAudio: () -> Unit = {},
     onOpenSearchEverything: (() -> Unit)? = null,
     onOpenDownload: () -> Unit,
     onOpenTools: () -> Unit,
@@ -189,11 +191,13 @@ fun LibraryScreen(
                 onSearch = null,
                 onAddFiles = onAddFiles,
                 onAddFolder = onAddFolder,
+                onScanDownloads = onScanDownloads,
+                onScanAllAudio = onScanAllAudio,
                 onOpenDownload = onOpenDownload,
                 onOpenTools = onOpenTools,
                 onOpenSettings = onOpenSettings
             )
-            EmptyLibrary(onAddFiles, onAddFolder)
+            EmptyLibrary(onAddFiles, onAddFolder, onScanDownloads)
         }
         return
     }
@@ -230,6 +234,8 @@ fun LibraryScreen(
                     searchOpen = searchOpen || query.isNotBlank(),
                     onAddFiles = onAddFiles,
                     onAddFolder = onAddFolder,
+                    onScanDownloads = onScanDownloads,
+                    onScanAllAudio = onScanAllAudio,
                     onOpenDownload = onOpenDownload,
                     onOpenTools = onOpenTools,
                     onOpenSettings = onOpenSettings
@@ -342,6 +348,8 @@ private fun Header(
     searchOpen: Boolean = false,
     onAddFiles: () -> Unit,
     onAddFolder: () -> Unit,
+    onScanDownloads: () -> Unit,
+    onScanAllAudio: () -> Unit,
     onOpenDownload: () -> Unit,
     onOpenTools: () -> Unit,
     onOpenSettings: () -> Unit
@@ -370,7 +378,7 @@ private fun Header(
         IconButton(onClick = onOpenDownload) {
             Icon(Icons.Default.Download, contentDescription = "Downloads")
         }
-        AddMenu(onAddFiles, onAddFolder, onOpenDownload)
+        AddMenu(onAddFiles, onAddFolder, onScanDownloads, onScanAllAudio, onOpenDownload)
         IconButton(onClick = onOpenTools) {
             Icon(Icons.Default.Build, contentDescription = "Library tools")
         }
@@ -804,6 +812,8 @@ private fun GroupGrid(
 private fun AddMenu(
     onAddFiles: () -> Unit,
     onAddFolder: () -> Unit,
+    onScanDownloads: () -> Unit,
+    onScanAllAudio: () -> Unit,
     onOpenDownload: () -> Unit
 ) {
     var open by remember { mutableStateOf(false) }
@@ -813,8 +823,18 @@ private fun AddMenu(
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             DropdownMenuItem(
-                text = { Text("Add files…") },
+                text = { Text("Scan Downloads folder") },
+                leadingIcon = { Icon(Icons.Default.Download, null) },
+                onClick = { open = false; onScanDownloads() }
+            )
+            DropdownMenuItem(
+                text = { Text("Scan all device audio") },
                 leadingIcon = { Icon(Icons.Default.LibraryMusic, null) },
+                onClick = { open = false; onScanAllAudio() }
+            )
+            DropdownMenuItem(
+                text = { Text("Add files…") },
+                leadingIcon = { Icon(Icons.Default.Add, null) },
                 onClick = { open = false; onAddFiles() }
             )
             DropdownMenuItem(
@@ -832,7 +852,11 @@ private fun AddMenu(
 }
 
 @Composable
-private fun EmptyLibrary(onAddFiles: () -> Unit, onAddFolder: () -> Unit) {
+private fun EmptyLibrary(
+    onAddFiles: () -> Unit,
+    onAddFolder: () -> Unit,
+    onScanDownloads: () -> Unit
+) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -854,15 +878,21 @@ private fun EmptyLibrary(onAddFiles: () -> Unit, onAddFolder: () -> Unit) {
         )
         Spacer(Modifier.height(10.dp))
         Text(
-            text = "Open a song in Telegram, tap Share, and pick Lucense. " +
-                "It gets copied here and stays in your library.",
+            text = "Scan your Downloads folder, pick files or a folder, " +
+                "or share a song from Telegram or a browser straight to Lucense.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center
         )
         Spacer(Modifier.height(20.dp))
+        Button(onClick = onScanDownloads) {
+            Icon(Icons.Default.Download, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Scan Downloads folder")
+        }
+        Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Button(onClick = onAddFiles) {
+            OutlinedButton(onClick = onAddFiles) {
                 Icon(Icons.Default.Add, null, Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Text("Add files")

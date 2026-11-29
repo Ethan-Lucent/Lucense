@@ -46,6 +46,23 @@ jobs:
         shell: bash
         run: bash tools/fetch-tools.sh windows
 
+      - name: Build Windows SMTC bridge DLL
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          if (-not (Test-Path $vswhere)) { throw "vswhere.exe not found" }
+          $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vsPath) { throw "Visual Studio C++ x64 build tools not found" }
+          $vcvars = Join-Path $vsPath "VC\Auxiliary\Build\vcvars64.bat"
+          if (-not (Test-Path $vcvars)) { throw "vcvars64.bat not found at $vcvars" }
+          $outDir = "desktop\resources\windows-x64"
+          $objDir = "desktop\build\smtc-obj"
+          New-Item -ItemType Directory -Force $outDir, $objDir | Out-Null
+          $outDll = "$outDir\lucense-smtc.dll"
+          cmd /c "call `"$vcvars`" && cl /nologo /std:c++17 /O2 /EHsc /MT /LD /Fo:$objDir\ desktop\native\lucense_smtc.cpp /link /OUT:$outDll /IMPLIB:$objDir\lucense-smtc.lib ole32.lib runtimeobject.lib user32.lib"
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path $outDll)) { throw "Failed to build lucense-smtc.dll" }
+          Get-Item $outDll | Format-Table Name, Length
+
       # Reported, not a gate: a few tests are about Linux's desktop and say so.
       - name: Tests
         id: tests

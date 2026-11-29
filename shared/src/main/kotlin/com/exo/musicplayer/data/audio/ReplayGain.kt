@@ -50,7 +50,8 @@ data class ReplayGainInfo(
         private const val MAX_HEADER_BYTES = 131_072
 
         fun gainFor(gainDb: Float, peak: Float = 0f): Float {
-            val clampedDb = gainDb.coerceIn(-MOST_DB, MOST_DB)
+            val maxPositiveDb = if (peak > 0.001f) MOST_DB else 6f
+            val clampedDb = gainDb.coerceIn(-MOST_DB, maxPositiveDb)
             val gain = 10f.pow(clampedDb / 20f)
             val headroom = if (peak > 0.001f) 0.99f / peak else gain
             return max(0.05f, min(gain, headroom))

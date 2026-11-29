@@ -76,9 +76,10 @@ internal class OutputPacing(
     }
 
     /** How long to wait before making the next block, with [queuedFrames] still in the line; 0 to go now. */
-    fun waitNanos(queuedFrames: Int): Long {
+    fun waitNanos(queuedFrames: Int, minTargetFrames: Int = 0): Long {
         if (filling) return 0L
-        val excess = queuedFrames - targetFrames
+        val target = minOf(ceilingFrames, maxOf(targetFrames, minTargetFrames))
+        val excess = queuedFrames - target
         return if (excess <= 0) 0L else excess * 1_000_000_000L / rate
     }
 
@@ -97,7 +98,7 @@ internal class OutputPacing(
     }
 
     companion object {
-        const val LINUX_START_MS = 60
+        const val LINUX_START_MS = 80
         const val STEP_MS = 20
 
         /** About 6 ms: less than this left in the line counts as running dry. */

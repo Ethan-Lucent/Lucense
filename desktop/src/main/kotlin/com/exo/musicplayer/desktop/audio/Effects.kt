@@ -50,6 +50,8 @@ class TimeStretcher(private val sampleRate: Int = 44_100) {
     private val previous = FloatArray(overlap * 2)
     private var primed = false
     private var skipCarry = 0.0
+    /** Next nominal read frame relative to the start of [pending]. */
+    private var readOffset = 0
 
     /** Rises from 0 to 1 across the crossfade; with 1 - w it always sums to 1. */
     private val fade = FloatArray(overlap) { i ->
@@ -68,6 +70,7 @@ class TimeStretcher(private val sampleRate: Int = 44_100) {
         pendingLength = 0
         primed = false
         skipCarry = 0.0
+        readOffset = 0
         previous.fill(0f)
         // Release stretch scratch arrays whenever playback is at normal 1x speed.
         if (factor in 0.999f..1.001f) {
@@ -93,13 +96,21 @@ class TimeStretcher(private val sampleRate: Int = 44_100) {
 
         val sequence = sequenceFrames(f)
         val seek = seekFrames(f)
+        val halfSeek = seek / 2
         val body = sequence - 2 * overlap
         val advance = f * (sequence - overlap)
 
         var written = 0
-        var read = 0
-        while ((read + seek + sequence) * 2 <= pendingLength) {
-            val start = read + if (primed) bestOffset(read, seek) else 0
+        while (true) {
+            val minSearch = (readOffset - halfSeek).coerceAtLeast(0)
+            val maxSearch = minSearch + seek
+            if ((maxSearch + sequence) * 2 > pendingLength) break
+
+            val start = if (primed) {
+                minSearch + bestOffset(minSearch, seek)
+            } else {
+                readOffset
+            }
             val needed = written + (sequence - overlap) * 2
             if (output.size < needed) output = output.copyOf(maxOf(needed, output.size * 2))
 
@@ -120,28 +131,30 @@ class TimeStretcher(private val sampleRate: Int = 44_100) {
             skipCarry += advance
             val skip = skipCarry.toInt()
             skipCarry -= skip
-            read += skip
+            readOffset += skip
         }
 
-        if (read > 0) {
-            val keepFrom = (read * 2).coerceAtMost(pendingLength)
+        val keepFromFrames = (readOffset - halfSeek).coerceIn(0, pendingLength / 2)
+        if (keepFromFrames > 0) {
+            val keepFrom = keepFromFrames * 2
             System.arraycopy(pending, keepFrom, pending, 0, pendingLength - keepFrom)
             pendingLength -= keepFrom
+            readOffset -= keepFromFrames
         }
         return output.copyOf(written)
     }
 
     /**
-     * Where, within [seek] frames of [read], the next sequence's opening best
+     * Where, within [seek] frames of [base], the next sequence's opening best
      * continues the end of the previous one: every fourth offset first, then
      * each frame around the best of those.
      */
-    private fun bestOffset(read: Int, seek: Int): Int {
+    private fun bestOffset(base: Int, seek: Int): Int {
         var best = 0
         var bestScore = Double.NEGATIVE_INFINITY
         var offset = 0
         while (offset < seek) {
-            val score = similarity(read + offset)
+            val score = similarity(base + offset)
             if (score > bestScore) {
                 bestScore = score
                 best = offset
@@ -151,7 +164,7 @@ class TimeStretcher(private val sampleRate: Int = 44_100) {
         val coarse = best
         for (fine in (coarse - 3)..(coarse + 3)) {
             if (fine == coarse || fine < 0 || fine >= seek) continue
-            val score = similarity(read + fine)
+            val score = similarity(base + fine)
             if (score > bestScore) {
                 bestScore = score
                 best = fine
@@ -563,6 +576,14 @@ class EffectChain(private val sampleRate: Int = 44_100) {
             CharacterFx.on(character.echo)
     }
 
+    /** True when the WSOLA time stretcher is actively re-segmenting blocks (vs pure passthrough / 1:1 resample). */
+    fun isTimeStretching(): Boolean {
+        if (dspBypass) return false
+        val pitch = 2f.pow(pitchSemitones / 12f)
+        val factor = speed / pitch
+        return factor !in 0.999f..1.001f
+    }
+
     fun reset() {
         stretcher.reset()
         reverb.reset()
@@ -604,6 +625,31 @@ class EffectChain(private val sampleRate: Int = 44_100) {
         if (volume !in 0.999f..1.001f) {
             for (i in buffer.indices) buffer[i] *= volume
         }
+        // Prevent intersample overshoots (resampling / EQ / reverb) from hard-clipping in PCM conversion.
+        if (buffer.isNotEmpty() && hasActiveDsp()) {
+            softLimit(buffer)
+        }
         return buffer
+    }
+
+    companion object {
+        private const val SOFT_KNEE = 0.95f
+        private const val SOFT_CEILING = 0.999f
+
+        /**
+         * Transparent peak limiter: samples below [knee] pass bit-identically untouched,
+         * while hot overshoots saturate smoothly into [SOFT_CEILING] instead of hard-clipping.
+         */
+        internal fun softLimit(buffer: FloatArray, knee: Float = SOFT_KNEE) {
+            val span = SOFT_CEILING - knee
+            if (span <= 0f) return
+            for (i in buffer.indices) {
+                val x = buffer[i]
+                val magnitude = abs(x)
+                if (magnitude > knee) {
+                    buffer[i] = sign(x) * (knee + span * tanh((magnitude - knee) / span))
+                }
+            }
+        }
     }
 }
