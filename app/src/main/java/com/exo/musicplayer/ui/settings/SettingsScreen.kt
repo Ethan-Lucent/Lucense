@@ -92,6 +92,8 @@ class SettingsActions(
     val onContact: () -> Unit,
     /** Opens Riff's page, credited for the features adapted from it. */
     val onRiff: () -> Unit,
+    /** Opens Lucent Audio's GitHub page, credited for its MIT-licensed colour themes. */
+    val onLucentAudio: () -> Unit = {},
     val onCrossfade: (Int) -> Unit,
     val onLevelling: (Boolean) -> Unit,
     val onSleepFade: (Boolean) -> Unit,
@@ -393,6 +395,12 @@ fun SettingsScreen(values: SettingsValues, actions: SettingsActions, modifier: M
             "Thanks to Riff",
             "Several features are adapted from Riff by rootscripts, a free desktop music player (MIT)",
             actions.onRiff
+        )
+        LinkRow(
+            Icons.Default.Favorite,
+            "Thanks to Lucent Audio",
+            "Ultraviolet, Emerald, Velvet and Ivory themes are adapted from Lucent by Joshua Davidson (MIT)",
+            actions.onLucentAudio
         )
 
         Spacer(Modifier.height(28.dp))

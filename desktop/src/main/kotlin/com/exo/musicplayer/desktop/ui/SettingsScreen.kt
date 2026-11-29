@@ -1054,6 +1054,18 @@ private fun AboutSettings(controller: DesktopController) {
             GhostButton("Riff on GitHub") { openLink("https://github.com/rootscripts/riff") }
         }
         Spacer(Modifier.height(12.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Thanks to Lucent Audio", style = MaterialTheme.typography.bodyMedium, color = Palette.Text)
+                Hint(
+                    "The Ultraviolet, Emerald, Velvet, Ember and Ivory colour themes and the " +
+                        "Enso, Eclipse, Hex Grid and Neon Horizon reactive backgrounds are adapted " +
+                        "from Lucent by Joshua Davidson (MIT licensed)."
+                )
+            }
+            GhostButton("Lucent on GitHub") { openLink("https://github.com/joshuadav86/Lucid") }
+        }
+        Spacer(Modifier.height(12.dp))
         UpdateRow(controller, ::openLink)
         Spacer(Modifier.height(16.dp))
         Text("Backups", style = MaterialTheme.typography.bodyMedium, color = Palette.Text)

@@ -374,6 +374,42 @@ enum class AppPalette(
         dark = published(0xFF1C6FA5, 0xFFEEE8D5, 0xFFF3EDDC, 0xFFFDF6E3, 0xFFEEE8D5, 0xFFE0D9C0, 0xFFCFC8AF, 0xFF073642, 0xFF3F5B63, 0xFF6C7D7D, dark = false),
         credit = "Solarized Light",
         fixedDark = false
+    ),
+    ULTRAVIOLET(
+        label = "Ultraviolet",
+        swatch = Color(0xFFB885F8),
+        accent = Color(0xFFB885F8),
+        starsByDefault = true,
+        light = published(0xFF7A42C8, 0xFFEBE6F4, 0xFFF5F1FA, 0xFFFCF9FF, 0xFFEFEAF7, 0xFFE2DBEE, 0xFFD1C7E2, 0xFF20172E, 0xFF524566, 0xFF675A7B, dark = false),
+        dark = published(0xFFB885F8, 0xFF0C0914, 0xFF130F1D, 0xFF151120, 0xFF201A2F, 0xFF2B2638, 0xFF3A3449, 0xFFF3EAFF, 0xFFC2B4DA, 0xFF9889B3, dark = true),
+        credit = "Lucent Audio"
+    ),
+    EMERALD(
+        label = "Emerald",
+        swatch = Color(0xFF3BC998),
+        accent = Color(0xFF3BC998),
+        starsByDefault = true,
+        light = published(0xFF0A7855, 0xFFE3EFEA, 0xFFEFF7F3, 0xFFF8FCFA, 0xFFEBF4F0, 0xFFDCEAE4, 0xFFC8DCD4, 0xFF12261F, 0xFF415E54, 0xFF547268, dark = false),
+        dark = published(0xFF3BC998, 0xFF07110E, 0xFF0E1A16, 0xFF101E19, 0xFF192B25, 0xFF233831, 0xFF324B42, 0xFFE8FFF6, 0xFFA8C8BC, 0xFF7F9F93, dark = true),
+        credit = "Lucent Audio"
+    ),
+    VELVET(
+        label = "Velvet",
+        swatch = Color(0xFFEE84BA),
+        accent = Color(0xFFEE84BA),
+        starsByDefault = true,
+        light = published(0xFFBD3E7F, 0xFFF3E6EC, 0xFFFAF0F4, 0xFFFFF9FB, 0xFFF5E9EE, 0xFFE9DAE1, 0xFFDAC6CF, 0xFF2C1720, 0xFF624552, 0xFF775966, dark = false),
+        dark = published(0xFFEE84BA, 0xFF120B0E, 0xFF1B1216, 0xFF1E1418, 0xFF2A1E23, 0xFF37282F, 0xFF49373F, 0xFFFFEFF5, 0xFFD0B0BC, 0xFFA48591, dark = true),
+        credit = "Lucent Audio"
+    ),
+    IVORY(
+        label = "Ivory",
+        swatch = Color(0xFFEEEAE2),
+        accent = Color(0xFFEEEAE2),
+        starsByDefault = true,
+        light = published(0xFF474239, 0xFFEAE6DE, 0xFFF4F0E8, 0xFFFAF7F1, 0xFFEEEAE2, 0xFFE2DDD3, 0xFFD1CBC0, 0xFF1D1B17, 0xFF545047, 0xFF68635A, dark = false),
+        dark = published(0xFFEEEAE2, 0xFF060605, 0xFF10100E, 0xFF131311, 0xFF1F1F1C, 0xFF2B2B27, 0xFF3C3C37, 0xFFF5F1E9, 0xFFC2BEB6, 0xFF96928A, dark = true),
+        credit = "Lucent Audio"
     );
 
     companion object {

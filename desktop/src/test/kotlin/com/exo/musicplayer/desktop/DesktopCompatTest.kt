@@ -178,4 +178,41 @@ class DesktopCompatTest {
             }
         }
     }
+
+    @Test
+    fun `Minimal and Cyberpunk reactive SkSL shaders compile and rasterize cleanly`() {
+        val shaders = listOf(
+            "Enso" to com.exo.musicplayer.desktop.ui.ReactiveSkslShader.enso,
+            "Eclipse" to com.exo.musicplayer.desktop.ui.ReactiveSkslShader.eclipse,
+            "HexGrid" to com.exo.musicplayer.desktop.ui.ReactiveSkslShader.hexGrid,
+            "NeonHorizon" to com.exo.musicplayer.desktop.ui.ReactiveSkslShader.neonHorizon
+        )
+        shaders.forEach { (name, shader) ->
+            assertTrue(shader != null, "Expected $name SkSL shader to compile")
+            val brush = shader.brush(
+                width = 64f,
+                height = 36f,
+                windowWidth = 64f,
+                offsetX = 0f,
+                time = 2.4f,
+                bass = 0.7f,
+                mid = 0.5f,
+                treble = 0.4f,
+                kick = 0.8f,
+                energy = 0.6f,
+                color = androidx.compose.ui.graphics.Color(0xFFB885F8)
+            )
+            val skShader = brush.createShader(androidx.compose.ui.geometry.Size(64f, 36f))
+            org.jetbrains.skia.Surface.makeRasterN32Premul(64, 36).use { surface ->
+                org.jetbrains.skia.Paint().use { paint ->
+                    paint.shader = skShader
+                    surface.canvas.drawRect(org.jetbrains.skia.Rect.makeWH(64f, 36f), paint)
+                }
+                surface.makeImageSnapshot().use { snap ->
+                    assertEquals(64, snap.width)
+                    assertEquals(36, snap.height)
+                }
+            }
+        }
+    }
 }

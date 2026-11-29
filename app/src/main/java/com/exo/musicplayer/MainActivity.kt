@@ -1091,6 +1091,7 @@ private fun AppScaffold(
                                     onSound = { settingsRoute = SettingsRoute.SOUND },
                                     onContact = { openTelegram(context) },
                                     onRiff = { openUrl(context, "https://github.com/rootscripts/riff") },
+                                    onLucentAudio = { openUrl(context, "https://github.com/joshuadav86/Lucid") },
                                     onCrossfade = viewModel::setCrossfadeSeconds,
                                     onLevelling = viewModel::setLevelling,
                                     onSleepFade = viewModel::setSleepFade,
