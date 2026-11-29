@@ -98,7 +98,7 @@ flowchart LR
 | 19 dark/light theme families (Radix, Catppuccin, Dracula, Tokyo Night, Nord, Lucent Audio, etc.) + Custom editor | ✅ | ✅ | 🚧 |
 | Dynamic accent colours extracted from playing cover art | ✅ | ✅ | 🚧 |
 | Scoped Hybrid Liquid Glass (cached backdrop frosting + SkSL/AGSL refractive optical lens & sheen) | ✅ | ✅ | 🚧 *(MiniPlayer)* |
-| Custom wallpaper & animated backdrops (Stars, Aurora, Fireflies, Snow, Waves, Reactive Ball/Bars/Enso/Eclipse/Hex Grid/Neon Horizon) | ✅ | ✅ | 🚧 |
+| Custom wallpaper & animated backdrops (Stars, Aurora, Fireflies, Snow, Waves, Reactive Ball/Bars/Enso/Eclipse/Hex Grid/Neon Horizon; optional unfocused when-visible animation) | ✅ | ✅ | 🚧 |
 | Custom frameless window with native OS drag/resize/snap, generous hitboxes & 1:1 DPI scaling | ✅ | ✅ | — |
 | Mini player, tray playback, fast single-instance handoff, drag songs out to apps/chats | ✅ | ✅ | — |
 | Global keyboard shortcuts, Command Palette (`Ctrl+K`), media keys / MPRIS (+ Linux notification pause guard) | ✅ | ✅ | — |

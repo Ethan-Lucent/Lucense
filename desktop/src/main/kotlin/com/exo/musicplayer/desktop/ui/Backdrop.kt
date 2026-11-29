@@ -447,13 +447,15 @@ private fun Animated(
     val pulse = remember(spectrum) { Pulse(spectrum?.bands() ?: 14) }
     val place = remember { Placement() }
     val guard = remember { FrameGuard() }
-    val focused = LocalWindowInfo.current.isWindowFocused || !pauseWhenUnfocused
+    val motion = LocalBackdropMotion.current
+    val focused = LocalWindowInfo.current.isWindowFocused || !pauseWhenUnfocused || motion.animateWhenUnfocused
+    val throttled = !LocalWindowInfo.current.isWindowFocused && pauseWhenUnfocused && motion.animateWhenUnfocused
     val moving = style == BackdropStyle.REACTIVE || style == BackdropStyle.WAVES
     // Null unless this style listens, so the tick has one thing to test.
     val analyser = if (moving) spectrum else null
     val listening = analyser != null
 
-    LaunchedEffect(focused, style) {
+    LaunchedEffect(focused, throttled, style) {
         if (!focused) return@LaunchedEffect
         // Reactive with nothing to listen to never changes: drawn once, it's done.
         if (style == BackdropStyle.REACTIVE && analyser == null) return@LaunchedEffect
@@ -461,8 +463,8 @@ private fun Animated(
         // Resuming after a pause is not a slow frame.
         guard.restart()
         val raw = FloatArray(spectrum?.bands() ?: 1)
-        // Which display frames get a step: see [FramePacer].
-        val pacer = FramePacer()
+        // Which display frames get a step: ~30 fps when unfocused, up to ~60-80 fps when focused.
+        val pacer = FramePacer(if (throttled) FramePacer.UNFOCUSED_STEP_NANOS else FramePacer.MIN_STEP_NANOS)
         // Ticks in a row that changed nothing to see.
         var still = 0
         while (isActive) {
@@ -516,7 +518,7 @@ private fun Animated(
                     }
                 }
             } else {
-                delay(50L)
+                delay(if (throttled) 67L else 50L)
                 advance()
             }
         }
@@ -652,6 +654,7 @@ internal class FramePacer(private val minIntervalNanos: Long = MIN_STEP_NANOS) {
 
     companion object {
         const val MIN_STEP_NANOS = 9_500_000L
+        const val UNFOCUSED_STEP_NANOS = 33_000_000L
     }
 }
 

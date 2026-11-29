@@ -260,6 +260,11 @@ class DesktopSettings(
         get() = prefs.get(KEY_BACKDROP, null) ?: if (starryBackground) "STARS" else "NONE"
         set(value) = prefs.put(KEY_BACKDROP, value)
 
+    /** What unfocused moving backgrounds do (Off / When visible / Always). */
+    var unfocusedBackdrop: String
+        get() = prefs.get(KEY_UNFOCUSED_BACKDROP, "OFF")
+        set(value) = prefs.put(KEY_UNFOCUSED_BACKDROP, value)
+
     /** A ReactiveMode name. */
     var reactiveMode: String
         get() = prefs.get(KEY_REACTIVE_MODE, "BALL")
@@ -567,6 +572,7 @@ class DesktopSettings(
         const val KEY_DUCK_PERCENT = "duck_percent"
         const val KEY_STARS = "starry_background"
         const val KEY_BACKDROP = "backdrop_style"
+        const val KEY_UNFOCUSED_BACKDROP = "unfocused_backdrop_mode"
         const val KEY_REACTIVE_MODE = "reactive_mode"
         const val KEY_BALL_COVER = "ball_cover"
         const val KEY_SHUFFLE = "shuffle"
