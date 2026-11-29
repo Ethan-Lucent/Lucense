@@ -27,6 +27,8 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.SystemUpdate
@@ -60,6 +62,7 @@ import com.exo.musicplayer.compat.AndroidOem
 import com.exo.musicplayer.compat.HealthStatus
 import com.exo.musicplayer.compat.SystemDiagnosticsReport
 import com.exo.musicplayer.data.download.DownloadProxy
+import com.exo.musicplayer.data.ingest.WatchedFolder
 import com.exo.musicplayer.data.lyrics.LyricsTerm
 import com.exo.musicplayer.ui.UpdateState
 
@@ -81,7 +84,9 @@ class SettingsValues(
     /** Whether Android lets Lucense run in the background, off battery saving. */
     val backgroundAllowed: Boolean = true,
     val oem: AndroidOem = AndroidOem.GENERIC,
-    val diagnostics: SystemDiagnosticsReport? = null
+    val diagnostics: SystemDiagnosticsReport? = null,
+    val watchedFolders: List<WatchedFolder> = emptyList(),
+    val watchedScanBusy: Boolean = false
 )
 
 /** What the settings page can change. */
@@ -106,6 +111,9 @@ class SettingsActions(
     val onBackUp: () -> Unit,
     val onRestore: () -> Unit,
     val onSyncWithPc: () -> Unit = {},
+    val onAddWatchedFolder: () -> Unit = {},
+    val onRemoveWatchedFolder: (String) -> Unit = {},
+    val onScanWatchedFolders: () -> Unit = {},
     val onCheckUpdate: () -> Unit,
     val onOpenUpdate: (String) -> Unit,
     val onYouTubeSignIn: () -> Unit = {},
@@ -291,6 +299,49 @@ fun SettingsScreen(values: SettingsValues, actions: SettingsActions, modifier: M
                 } else {
                     Button(onClick = actions.onYouTubeSignIn) { Text("Sign in to YouTube") }
                     OutlinedButton(onClick = actions.onYouTubeCookieFile) { Text("cookies.txt…") }
+                }
+            }
+        }
+
+        Section("Watched folders")
+        Setting(
+            "Auto-import new music from folders",
+            "Pick any folder via Android's folder picker. Lucense checks it on startup and whenever you tap Scan now — no extra storage permission needed."
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = actions.onAddWatchedFolder) {
+                    Icon(Icons.Default.FolderOpen, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Add folder…")
+                }
+                if (values.watchedFolders.isNotEmpty()) {
+                    OutlinedButton(
+                        onClick = actions.onScanWatchedFolders,
+                        enabled = !values.watchedScanBusy
+                    ) {
+                        Text(if (values.watchedScanBusy) "Scanning…" else "Scan now")
+                    }
+                }
+            }
+            if (values.watchedFolders.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    values.watchedFolders.forEach { folder ->
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                folder.label,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(onClick = { actions.onRemoveWatchedFolder(folder.uri) }) {
+                                Icon(Icons.Default.Close, contentDescription = "Remove folder", modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
                 }
             }
         }

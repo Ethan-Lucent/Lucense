@@ -41,6 +41,9 @@ class MusicApp : Application() {
 
     val library: LibraryRepository by lazy { LibraryRepository(this) }
     val importer: TrackImporter by lazy { TrackImporter(this) }
+    val watchedFolders: com.exo.musicplayer.data.ingest.WatchedFolders by lazy {
+        com.exo.musicplayer.data.ingest.WatchedFolders(this)
+    }
     val stats: StatsRepository by lazy { StatsRepository(this) }
     val weather: WeatherRepository by lazy { WeatherRepository(this) }
     val shazam: ShazamClient by lazy { ShazamClient() }
@@ -109,6 +112,8 @@ class MusicApp : Application() {
             // Storage the user cleared behind our back shouldn't leave ghost rows.
             library.pruneMissingFiles()
             importer.cleanupOrphans()
+            // Incrementally import any new audio files from persisted SAF watched folders.
+            watchedFolders.scanAll(importer)
         }
     }
 }

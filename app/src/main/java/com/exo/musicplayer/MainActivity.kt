@@ -73,6 +73,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
 import com.exo.musicplayer.playback.BackgroundPlay
 import com.exo.musicplayer.data.db.Track
 import com.exo.musicplayer.data.discover.DiscoverBrowser
@@ -298,6 +299,19 @@ private fun AppScaffold(
     var lanSyncStatus by remember { mutableStateOf<String?>(null) }
     var signingInToYouTube by remember { mutableStateOf(false) }
     val youtubeSignedIn by context.musicApp.youtubeCookies.signedIn.collectAsStateWithLifecycle()
+    val watchedFolders by context.musicApp.watchedFolders.folders.collectAsStateWithLifecycle()
+    var watchedScanBusy by remember { mutableStateOf(false) }
+    val watchFolderLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            context.musicApp.watchedFolders.addFolder(uri)
+            watchedScanBusy = true
+            context.musicApp.appScope.launch {
+                val summary = context.musicApp.watchedFolders.scanAll(context.musicApp.importer)
+                watchedScanBusy = false
+                Toast.makeText(context, summary.describe(), Toast.LENGTH_LONG).show()
+            }
+        }
+    }
     // A cookies.txt exported from a browser, for when Google won't sign in inside the app.
     val cookieFileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -1098,7 +1112,9 @@ private fun AppScaffold(
                                     update = update,
                                     backgroundAllowed = backgroundAllowed,
                                     oem = context.musicApp.compat.oem,
-                                    diagnostics = diagnosticsReport
+                                    diagnostics = diagnosticsReport,
+                                    watchedFolders = watchedFolders,
+                                    watchedScanBusy = watchedScanBusy
                                 ),
                                 actions = SettingsActions(
                                     onBack = { settingsRoute = null },
@@ -1142,6 +1158,22 @@ private fun AppScaffold(
                                     onSyncWithPc = {
                                         lanSyncStatus = null
                                         showLanSyncDialog = true
+                                    },
+                                    onAddWatchedFolder = {
+                                        watchFolderLauncher.launchOrExplain(null, context)
+                                    },
+                                    onRemoveWatchedFolder = { uri ->
+                                        context.musicApp.watchedFolders.removeFolder(uri)
+                                    },
+                                    onScanWatchedFolders = {
+                                        if (!watchedScanBusy) {
+                                            watchedScanBusy = true
+                                            context.musicApp.appScope.launch {
+                                                val summary = context.musicApp.watchedFolders.scanAll(context.musicApp.importer)
+                                                watchedScanBusy = false
+                                                Toast.makeText(context, summary.describe(), Toast.LENGTH_LONG).show()
+                                            }
+                                        }
                                     },
                                     onCheckUpdate = viewModel::checkForUpdate,
                                     onOpenUpdate = { openUrl(context, it) }

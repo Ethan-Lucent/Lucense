@@ -139,6 +139,19 @@
             </intent-filter>
         </receiver>
 
+        <!-- Home screen playback widget -->
+        <receiver
+            android:name=".widget.PlaybackWidgetProvider"
+            android:exported="true"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/playback_widget_info" />
+        </receiver>
+
         <service
             android:name=".playback.PlaybackService"
             android:exported="true"

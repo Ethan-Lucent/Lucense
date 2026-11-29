@@ -211,6 +211,7 @@ class PlaybackService : MediaLibraryService(), PlayerHost {
             p.shuffleModeEnabled = saved.shuffle
             if (saved.shuffle) QueueOps.setOrder(p, order)
             p.prepare()
+            updateWidget(p.currentMediaItem, p.isPlaying)
         }
     }
 
@@ -254,6 +255,17 @@ class PlaybackService : MediaLibraryService(), PlayerHost {
         )
     }
 
+    private fun updateWidget(item: MediaItem? = active.player.currentMediaItem, playing: Boolean = active.player.isPlaying) {
+        val meta = item?.mediaMetadata
+        com.exo.musicplayer.widget.PlaybackWidgetProvider.update(
+            context = this,
+            title = meta?.title?.toString(),
+            artist = meta?.artist?.toString(),
+            artPath = meta?.artworkUri?.path,
+            isPlaying = playing
+        )
+    }
+
     // ---- Each deck --------------------------------------------------------------
 
     private fun deckListener(deck: Deck) = object : Player.Listener {
@@ -262,6 +274,7 @@ class PlaybackService : MediaLibraryService(), PlayerHost {
             if (deck === active) {
                 app.audioFx.onTrackChanged(mediaItem?.trackId())
                 rememberSoon()
+                updateWidget(mediaItem, deck.player.isPlaying)
             }
         }
 
@@ -276,6 +289,7 @@ class PlaybackService : MediaLibraryService(), PlayerHost {
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             if (deck !== active) return
+            updateWidget(deck.player.currentMediaItem, isPlaying)
             if (isPlaying) {
                 failedInARow = 0
                 startWatching()
