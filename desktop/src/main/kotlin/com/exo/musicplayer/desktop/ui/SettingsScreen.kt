@@ -1039,30 +1039,32 @@ private fun ScrobblingSettings(controller: DesktopController) {
             note = if (controller.lastFmSessionKey.isNotBlank()) {
                 "Connected to Last.fm. Songs played past half (or 4 minutes) are scrobbled."
             } else {
-                "Enter your Last.fm Shared Secret and sign in once to start scrobbling."
+                "Sign in once with your Last.fm username and password to start scrobbling."
             }
         ) { controller.lastFmEnabled = it }
 
         if (controller.lastFmEnabled) {
-            Spacer(Modifier.height(10.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("API Key", style = MaterialTheme.typography.bodySmall, color = Palette.TextDim, modifier = Modifier.width(110.dp))
-                TextInput(
-                    value = controller.lastFmApiKey,
-                    onValueChange = { controller.lastFmApiKey = it.trim() },
-                    placeholder = "Last.fm API key",
-                    modifier = Modifier.width(280.dp)
-                )
-            }
-            Spacer(Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Shared Secret", style = MaterialTheme.typography.bodySmall, color = Palette.TextDim, modifier = Modifier.width(110.dp))
-                TextInput(
-                    value = controller.lastFmSecret,
-                    onValueChange = { controller.lastFmSecret = it.trim() },
-                    placeholder = "Required by Last.fm to sign scrobbles",
-                    modifier = Modifier.width(280.dp)
-                )
+            if (Advanced.on) {
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("API Key", style = MaterialTheme.typography.bodySmall, color = Palette.TextDim, modifier = Modifier.width(110.dp))
+                    TextInput(
+                        value = controller.lastFmApiKey,
+                        onValueChange = { controller.lastFmApiKey = it.trim() },
+                        placeholder = "Last.fm API key",
+                        modifier = Modifier.width(280.dp)
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Shared Secret", style = MaterialTheme.typography.bodySmall, color = Palette.TextDim, modifier = Modifier.width(110.dp))
+                    TextInput(
+                        value = controller.lastFmSecret,
+                        onValueChange = { controller.lastFmSecret = it.trim() },
+                        placeholder = "Last.fm shared secret",
+                        modifier = Modifier.width(280.dp)
+                    )
+                }
             }
             Spacer(Modifier.height(10.dp))
             if (controller.lastFmSessionKey.isBlank()) {

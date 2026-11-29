@@ -477,11 +477,18 @@ class DesktopSettings(
         set(value) = prefs.putBoolean(KEY_LASTFM_ENABLED, value)
 
     var lastFmApiKey: String
-        get() = prefs.get(KEY_LASTFM_API_KEY, com.exo.musicplayer.data.scrobble.LastFmClient.DEFAULT_API_KEY)
+        get() {
+            val saved = prefs.get(KEY_LASTFM_API_KEY, "")
+            return if (saved.isBlank() || saved == "5941764629373d954556bfa17fbdbc3e") {
+                com.exo.musicplayer.data.scrobble.LastFmClient.DEFAULT_API_KEY
+            } else saved
+        }
         set(value) = prefs.put(KEY_LASTFM_API_KEY, value)
 
     var lastFmSecret: String
-        get() = prefs.get(KEY_LASTFM_SECRET, "")
+        get() = prefs.get(KEY_LASTFM_SECRET, "").ifBlank {
+            com.exo.musicplayer.data.scrobble.LastFmClient.DEFAULT_SHARED_SECRET
+        }
         set(value) = prefs.put(KEY_LASTFM_SECRET, value)
 
     var lastFmSessionKey: String

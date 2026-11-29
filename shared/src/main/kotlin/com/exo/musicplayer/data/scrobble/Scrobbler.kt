@@ -34,7 +34,8 @@ object ScrobbleRules {
  */
 object LastFmClient {
 
-    const val DEFAULT_API_KEY = "5941764629373d954556bfa17fbdbc3e"
+    const val DEFAULT_API_KEY = "5c2e3ec372ea23e6bee01ffa3cb00f8d"
+    const val DEFAULT_SHARED_SECRET = "e4e3fe7f5747752fc89a26829ae03121"
     private const val ENDPOINT = "https://ws.audioscrobbler.com/2.0/"
 
     /** Computes the standard Last.fm MD5 `api_sig` over sorted non-format params + sharedSecret. */
