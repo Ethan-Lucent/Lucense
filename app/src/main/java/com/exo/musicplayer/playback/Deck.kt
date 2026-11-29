@@ -47,7 +47,7 @@ class Deck(context: Context, sinks: List<TeeAudioProcessor.AudioBufferSink>) {
         set(value) { field = value; applyVolume() }
     var fadeVolume = 1f
         set(value) { field = value; applyVolume() }
-    var bluetoothMuteVolume = 1f
+    var deviceMuteVolume = 1f
         set(value) { field = value; applyVolume() }
 
     init {
@@ -88,7 +88,7 @@ class Deck(context: Context, sinks: List<TeeAudioProcessor.AudioBufferSink>) {
     }
 
     private fun applyVolume() {
-        player.volume = (levelVolume * focusVolume * sleepVolume * fadeVolume * bluetoothMuteVolume).coerceIn(0f, 1f)
+        player.volume = (levelVolume * focusVolume * sleepVolume * fadeVolume * deviceMuteVolume).coerceIn(0f, 1f)
     }
 
     fun release() {

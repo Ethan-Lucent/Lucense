@@ -17,8 +17,8 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionError
 import com.exo.musicplayer.MainActivity
 import com.exo.musicplayer.MusicApp
-import com.exo.musicplayer.compat.BluetoothConnectAction
-import com.exo.musicplayer.compat.BluetoothDisconnectAction
+import com.exo.musicplayer.compat.AudioDeviceConnectAction
+import com.exo.musicplayer.compat.AudioDeviceDisconnectAction
 import com.exo.musicplayer.data.db.Track
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
@@ -139,14 +139,14 @@ class PlaybackService : MediaLibraryService(), PlayerHost {
         serviceScope.launch { app.sleep.state.collect { runSleep(it) } }
         serviceScope.launch {
             app.interruption.state.collect { settings ->
-                val pauseOnNoisy = settings.bluetoothDisconnect == BluetoothDisconnectAction.PAUSE
+                val pauseOnNoisy = settings.deviceDisconnect == AudioDeviceDisconnectAction.PAUSE
                 decks.first.player.setHandleAudioBecomingNoisy(pauseOnNoisy)
                 decks.second.player.setHandleAudioBecomingNoisy(pauseOnNoisy)
             }
         }
         serviceScope.launch {
-            app.audioOutputs.bluetoothEvents.collect { event ->
-                handleBluetoothEvent(event)
+            app.audioOutputs.deviceEvents.collect { event ->
+                handleAudioDeviceEvent(event)
             }
         }
 
@@ -753,22 +753,22 @@ class PlaybackService : MediaLibraryService(), PlayerHost {
         )
         .build()
 
-    private fun handleBluetoothEvent(event: BluetoothDeviceEvent) {
+    private fun handleAudioDeviceEvent(event: AudioDeviceEvent) {
         val settings = app.interruption.state.value
         when (event.kind) {
-            BluetoothDeviceEventKind.CONNECTED -> {
-                decks.first.bluetoothMuteVolume = 1f
-                decks.second.bluetoothMuteVolume = 1f
-                when (settings.bluetoothConnect) {
-                    BluetoothConnectAction.DO_NOTHING -> Unit
-                    BluetoothConnectAction.SWITCH_ONLY -> {
+            AudioDeviceEventKind.CONNECTED -> {
+                decks.first.deviceMuteVolume = 1f
+                decks.second.deviceMuteVolume = 1f
+                when (settings.deviceConnect) {
+                    AudioDeviceConnectAction.DO_NOTHING -> Unit
+                    AudioDeviceConnectAction.SWITCH_ONLY -> {
                         if (app.audioOutputs.selectedKeys.value.isNotEmpty() &&
                             event.key !in app.audioOutputs.selectedKeys.value
                         ) {
                             app.audioOutputs.clearSelection()
                         }
                     }
-                    BluetoothConnectAction.RESUME -> {
+                    AudioDeviceConnectAction.RESUME -> {
                         if (app.audioOutputs.selectedKeys.value.isNotEmpty() &&
                             event.key !in app.audioOutputs.selectedKeys.value
                         ) {
@@ -782,15 +782,15 @@ class PlaybackService : MediaLibraryService(), PlayerHost {
                     }
                 }
             }
-            BluetoothDeviceEventKind.DISCONNECTED -> {
-                when (settings.bluetoothDisconnect) {
-                    BluetoothDisconnectAction.PAUSE -> {
+            AudioDeviceEventKind.DISCONNECTED -> {
+                when (settings.deviceDisconnect) {
+                    AudioDeviceDisconnectAction.PAUSE -> {
                         if (active.player.playWhenReady) active.player.pause()
                     }
-                    BluetoothDisconnectAction.KEEP_PLAYING -> Unit
-                    BluetoothDisconnectAction.MUTE -> {
-                        decks.first.bluetoothMuteVolume = 0f
-                        decks.second.bluetoothMuteVolume = 0f
+                    AudioDeviceDisconnectAction.KEEP_PLAYING -> Unit
+                    AudioDeviceDisconnectAction.MUTE -> {
+                        decks.first.deviceMuteVolume = 0f
+                        decks.second.deviceMuteVolume = 0f
                     }
                 }
             }

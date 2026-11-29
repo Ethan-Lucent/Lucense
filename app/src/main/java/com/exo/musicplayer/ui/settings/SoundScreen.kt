@@ -31,8 +31,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.exo.musicplayer.compat.BluetoothConnectAction
-import com.exo.musicplayer.compat.BluetoothDisconnectAction
+import com.exo.musicplayer.compat.AudioDeviceConnectAction
+import com.exo.musicplayer.compat.AudioDeviceDisconnectAction
 import com.exo.musicplayer.playback.InterruptionBehavior
 import com.exo.musicplayer.playback.InterruptionState
 
@@ -41,8 +41,8 @@ fun SoundScreen(
     interruption: InterruptionState,
     onInterruption: (InterruptionBehavior) -> Unit,
     onPlayDuringCalls: (Boolean) -> Unit,
-    onBluetoothConnect: (BluetoothConnectAction) -> Unit = {},
-    onBluetoothDisconnect: (BluetoothDisconnectAction) -> Unit = {},
+    onDeviceConnect: (AudioDeviceConnectAction) -> Unit = {},
+    onDeviceDisconnect: (AudioDeviceDisconnectAction) -> Unit = {},
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -131,7 +131,7 @@ fun SoundScreen(
         }
 
         Text(
-            text = "When a Bluetooth device connects",
+            text = "When a new audio device connects",
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -144,25 +144,25 @@ fun SoundScreen(
                 .padding(horizontal = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            BluetoothConnectAction.entries.forEach { action ->
+            AudioDeviceConnectAction.entries.forEach { action ->
                 Chip(
                     label = action.label,
-                    selected = interruption.bluetoothConnect == action,
-                    onClick = { onBluetoothConnect(action) },
+                    selected = interruption.deviceConnect == action,
+                    onClick = { onDeviceConnect(action) },
                     modifier = Modifier.weight(1f)
                 )
             }
         }
 
         Text(
-            text = interruption.bluetoothConnect.description,
+            text = interruption.deviceConnect.description,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
         )
 
         Text(
-            text = "When a Bluetooth device disconnects",
+            text = "When an audio device disconnects",
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -175,18 +175,18 @@ fun SoundScreen(
                 .padding(horizontal = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            BluetoothDisconnectAction.entries.forEach { action ->
+            AudioDeviceDisconnectAction.entries.forEach { action ->
                 Chip(
                     label = action.label,
-                    selected = interruption.bluetoothDisconnect == action,
-                    onClick = { onBluetoothDisconnect(action) },
+                    selected = interruption.deviceDisconnect == action,
+                    onClick = { onDeviceDisconnect(action) },
                     modifier = Modifier.weight(1f)
                 )
             }
         }
 
         Text(
-            text = interruption.bluetoothDisconnect.description,
+            text = interruption.deviceDisconnect.description,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)

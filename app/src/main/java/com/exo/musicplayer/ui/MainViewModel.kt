@@ -912,11 +912,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setPlayDuringCalls(enabled: Boolean) = app.interruption.setPlayDuringCalls(enabled)
 
-    fun setBluetoothConnect(action: com.exo.musicplayer.compat.BluetoothConnectAction) =
-        app.interruption.setBluetoothConnect(action)
+    fun setDeviceConnect(action: com.exo.musicplayer.compat.AudioDeviceConnectAction) =
+        app.interruption.setDeviceConnect(action)
 
-    fun setBluetoothDisconnect(action: com.exo.musicplayer.compat.BluetoothDisconnectAction) =
-        app.interruption.setBluetoothDisconnect(action)
+    fun setDeviceDisconnect(action: com.exo.musicplayer.compat.AudioDeviceDisconnectAction) =
+        app.interruption.setDeviceDisconnect(action)
 
     // ---- Audio output -----------------------------------------------------------
 

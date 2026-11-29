@@ -336,34 +336,34 @@ object OemCompatibility {
     }
 }
 
-// ---- Bluetooth device connect / disconnect policy ---------------------------
+// ---- Audio output device connect / disconnect policy ------------------------
 
-/** What Lucense should do when a Bluetooth audio device connects. */
-enum class BluetoothConnectAction(val label: String, val description: String) {
+/** What Lucense should do when a new audio output device connects (Bluetooth, USB DAC, headphones, HDMI). */
+enum class AudioDeviceConnectAction(val label: String, val description: String) {
     DO_NOTHING(
         "Keep as is",
-        "Leave playback and output selection unchanged when a Bluetooth device connects."
+        "Leave playback and output selection unchanged when a new audio device connects."
     ),
     SWITCH_ONLY(
         "Switch output",
-        "Route audio to the new Bluetooth device without starting playback."
+        "Route audio to the new device (headphones, USB DAC, Bluetooth, HDMI) without starting playback."
     ),
     RESUME(
         "Resume playback",
-        "Switch to the Bluetooth device and automatically resume the current song."
+        "Switch to the new audio device and automatically resume the current song."
     );
 
     companion object {
-        fun fromName(name: String?): BluetoothConnectAction =
+        fun fromName(name: String?): AudioDeviceConnectAction =
             entries.firstOrNull { it.name == name } ?: SWITCH_ONLY
     }
 }
 
-/** What Lucense should do when an active Bluetooth audio device disconnects. */
-enum class BluetoothDisconnectAction(val label: String, val description: String) {
+/** What Lucense should do when an audio output device disconnects. */
+enum class AudioDeviceDisconnectAction(val label: String, val description: String) {
     PAUSE(
         "Pause",
-        "Pause playback immediately so audio does not jump to the speakers."
+        "Pause playback immediately so audio does not jump to your speakers."
     ),
     KEEP_PLAYING(
         "Keep playing",
@@ -371,33 +371,33 @@ enum class BluetoothDisconnectAction(val label: String, val description: String)
     ),
     MUTE(
         "Mute",
-        "Keep the song advancing silently until you unmute or reconnect Bluetooth."
+        "Keep the song advancing silently until you unmute or reconnect an audio device."
     );
 
     companion object {
-        fun fromName(name: String?): BluetoothDisconnectAction =
+        fun fromName(name: String?): AudioDeviceDisconnectAction =
             entries.firstOrNull { it.name == name } ?: PAUSE
     }
 }
 
-/** Difference between two snapshots of connected Bluetooth audio device identifiers. */
-data class BluetoothDeviceDelta(
+/** Difference between two snapshots of connected audio output device identifiers. */
+data class AudioDeviceDelta(
     val connected: Set<String> = emptySet(),
     val disconnected: Set<String> = emptySet()
 ) {
     val hasChanges: Boolean get() = connected.isNotEmpty() || disconnected.isNotEmpty()
 }
 
-object BluetoothDeviceTracker {
+object AudioDeviceTracker {
     /**
-     * Computes newly connected and disconnected Bluetooth device IDs between
+     * Computes newly connected and disconnected audio device IDs between
      * [previous] and [current]. Returns an empty delta when [previous] is null
-     * (initial startup snapshot) so launching with Bluetooth already connected
-     * never triggers a spurious connect action.
+     * (initial startup snapshot) so launching with headphones or a DAC already
+     * plugged in never triggers a spurious connect action.
      */
-    fun diff(previous: Set<String>?, current: Set<String>): BluetoothDeviceDelta {
-        if (previous == null) return BluetoothDeviceDelta()
-        return BluetoothDeviceDelta(
+    fun diff(previous: Set<String>?, current: Set<String>): AudioDeviceDelta {
+        if (previous == null) return AudioDeviceDelta()
+        return AudioDeviceDelta(
             connected = current - previous,
             disconnected = previous - current
         )

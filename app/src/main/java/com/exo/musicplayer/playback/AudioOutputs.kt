@@ -13,10 +13,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-enum class BluetoothDeviceEventKind { CONNECTED, DISCONNECTED }
+enum class AudioDeviceEventKind { CONNECTED, DISCONNECTED }
 
-data class BluetoothDeviceEvent(
-    val kind: BluetoothDeviceEventKind,
+data class AudioDeviceEvent(
+    val kind: AudioDeviceEventKind,
     val device: AudioDeviceInfo,
     val key: String
 )
@@ -58,8 +58,8 @@ class AudioOutputRepository(context: Context) {
     private val _mirrorEnabled = MutableStateFlow(prefs.getBoolean(KEY_MIRROR, false))
     val mirrorEnabled: StateFlow<Boolean> = _mirrorEnabled.asStateFlow()
 
-    private val _bluetoothEvents = MutableSharedFlow<BluetoothDeviceEvent>(extraBufferCapacity = 8)
-    val bluetoothEvents: SharedFlow<BluetoothDeviceEvent> = _bluetoothEvents.asSharedFlow()
+    private val _deviceEvents = MutableSharedFlow<AudioDeviceEvent>(extraBufferCapacity = 8)
+    val deviceEvents: SharedFlow<AudioDeviceEvent> = _deviceEvents.asSharedFlow()
 
     private var callbackPrimed = false
 
@@ -73,18 +73,18 @@ class AudioOutputRepository(context: Context) {
                         callbackPrimed = true
                         return
                     }
-                    added?.firstOrNull { isBluetoothOutput(it) }?.let { dev ->
-                        _bluetoothEvents.tryEmit(
-                            BluetoothDeviceEvent(BluetoothDeviceEventKind.CONNECTED, dev, keyOf(dev))
+                    added?.firstOrNull { isExternalOutput(it) }?.let { dev ->
+                        _deviceEvents.tryEmit(
+                            AudioDeviceEvent(AudioDeviceEventKind.CONNECTED, dev, keyOf(dev))
                         )
                     }
                 }
 
                 override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>?) {
                     _outputs.value = currentOutputs()
-                    removed?.firstOrNull { isBluetoothOutput(it) }?.let { dev ->
-                        _bluetoothEvents.tryEmit(
-                            BluetoothDeviceEvent(BluetoothDeviceEventKind.DISCONNECTED, dev, keyOf(dev))
+                    removed?.firstOrNull { isExternalOutput(it) }?.let { dev ->
+                        _deviceEvents.tryEmit(
+                            AudioDeviceEvent(AudioDeviceEventKind.DISCONNECTED, dev, keyOf(dev))
                         )
                     }
                 }
@@ -93,11 +93,8 @@ class AudioOutputRepository(context: Context) {
         )
     }
 
-    private fun isBluetoothOutput(device: AudioDeviceInfo): Boolean =
-        device.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
-            (android.os.Build.VERSION.SDK_INT >= 31 &&
-                (device.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
-                    device.type == AudioDeviceInfo.TYPE_BLE_SPEAKER))
+    private fun isExternalOutput(device: AudioDeviceInfo): Boolean =
+        device.type != AudioDeviceInfo.TYPE_BUILTIN_SPEAKER && device.type in USABLE_TYPES
 
     fun refresh() { _outputs.value = currentOutputs() }
 

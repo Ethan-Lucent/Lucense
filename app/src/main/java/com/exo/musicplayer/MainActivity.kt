@@ -1061,8 +1061,8 @@ private fun AppScaffold(
                                 interruption = interruption,
                                 onInterruption = viewModel::setInterruptionBehavior,
                                 onPlayDuringCalls = viewModel::setPlayDuringCalls,
-                                onBluetoothConnect = viewModel::setBluetoothConnect,
-                                onBluetoothDisconnect = viewModel::setBluetoothDisconnect,
+                                onDeviceConnect = viewModel::setDeviceConnect,
+                                onDeviceDisconnect = viewModel::setDeviceDisconnect,
                                 onBack = { settingsRoute = SettingsRoute.HOME }
                             )
 

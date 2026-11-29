@@ -288,16 +288,16 @@ class DesktopCompatibilityFacade(
     fun formatStatus(): AudioFormatStatus = engine.formatStatus(audioBackend)
 
     /**
-     * Returns identifiers for currently connected Bluetooth audio devices.
+     * Returns identifiers for currently connected audio output devices
+     * (Bluetooth, USB DACs, wired headphones/headsets, HDMI/DisplayPort sinks, etc.).
      *
-     * On Windows, Bluetooth endpoints appear directly as Java Sound mixers.
+     * On Windows, output endpoints appear directly as Java Sound mixers.
      * On Linux (PipeWire/PulseAudio), Java Sound often exposes only a generic
-     * "default" sink, so we also inspect `pactl list short sinks` for BlueZ sinks.
+     * "default" sink, so we also inspect `pactl list short sinks` for real sinks.
      */
-    fun detectBluetoothDeviceIds(outputs: List<DesktopAudioOutput>): Set<String> = buildSet {
+    fun detectAudioDeviceIds(outputs: List<DesktopAudioOutput>): Set<String> = buildSet {
         outputs.forEach { out ->
-            val kind = DesktopEnvironmentDetector.classifyDesktopDevice(out.name)
-            if (kind == AudioDeviceKind.BLUETOOTH_A2DP || kind == AudioDeviceKind.BLUETOOTH_LE) {
+            if (!out.isDefault) {
                 add("mixer:${out.name}")
             }
         }
@@ -306,7 +306,10 @@ class DesktopCompatibilityFacade(
             sinks?.lineSequence()?.forEach { line ->
                 val cols = line.trim().split(Regex("\\s+"))
                 val sinkName = cols.getOrNull(1).orEmpty()
-                if (sinkName.contains("bluez", ignoreCase = true) || sinkName.contains("bluetooth", ignoreCase = true)) {
+                if (sinkName.isNotBlank() &&
+                    !sinkName.equals("auto_null", ignoreCase = true) &&
+                    !sinkName.endsWith(".monitor", ignoreCase = true)
+                ) {
                     add("pactl:$sinkName")
                 }
             }

@@ -81,21 +81,21 @@ class SystemCompatibilityTest {
     }
 
     @Test
-    fun `BluetoothDeviceTracker ignores initial snapshot and detects connect and disconnect`() {
-        val initial = BluetoothDeviceTracker.diff(null, setOf("bluez:wh1000xm5"))
+    fun `AudioDeviceTracker ignores initial snapshot and detects connect and disconnect for any output`() {
+        val initial = AudioDeviceTracker.diff(null, setOf("usb:fiio-k7"))
         assertFalse(initial.hasChanges)
 
-        val connected = BluetoothDeviceTracker.diff(emptySet(), setOf("bluez:airpods"))
+        val connected = AudioDeviceTracker.diff(setOf("usb:fiio-k7"), setOf("usb:fiio-k7", "bluez:airpods"))
         assertEquals(setOf("bluez:airpods"), connected.connected)
         assertTrue(connected.disconnected.isEmpty())
 
-        val disconnected = BluetoothDeviceTracker.diff(setOf("bluez:airpods"), emptySet())
+        val disconnected = AudioDeviceTracker.diff(setOf("usb:fiio-k7", "bluez:airpods"), setOf("usb:fiio-k7"))
         assertTrue(disconnected.connected.isEmpty())
         assertEquals(setOf("bluez:airpods"), disconnected.disconnected)
 
-        assertEquals(BluetoothConnectAction.SWITCH_ONLY, BluetoothConnectAction.fromName("unknown"))
-        assertEquals(BluetoothConnectAction.RESUME, BluetoothConnectAction.fromName("RESUME"))
-        assertEquals(BluetoothDisconnectAction.PAUSE, BluetoothDisconnectAction.fromName(null))
-        assertEquals(BluetoothDisconnectAction.MUTE, BluetoothDisconnectAction.fromName("MUTE"))
+        assertEquals(AudioDeviceConnectAction.SWITCH_ONLY, AudioDeviceConnectAction.fromName("unknown"))
+        assertEquals(AudioDeviceConnectAction.RESUME, AudioDeviceConnectAction.fromName("RESUME"))
+        assertEquals(AudioDeviceDisconnectAction.PAUSE, AudioDeviceDisconnectAction.fromName(null))
+        assertEquals(AudioDeviceDisconnectAction.MUTE, AudioDeviceDisconnectAction.fromName("MUTE"))
     }
 }
