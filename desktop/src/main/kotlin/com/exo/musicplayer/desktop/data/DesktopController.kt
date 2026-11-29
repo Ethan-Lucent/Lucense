@@ -618,11 +618,30 @@ class DesktopController(parent: CoroutineScope) {
             engine.trackGain = gainFor(engine.status.value.track)
         }
 
-    /** What a track is multiplied by, or 1 when it has not been measured. */
+    /** Cached standard ReplayGain tags read lazily off-thread for tracks without a measured level. */
+    private val replayGainCache = java.util.concurrent.ConcurrentHashMap<String, com.exo.musicplayer.data.audio.ReplayGainInfo>()
+    private val replayGainChecked = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /** What a track is multiplied by, using measured loudness first and standard ReplayGain tags as fallback. */
     fun gainFor(track: DesktopTrack?): Float {
         if (!levelling || track == null) return 1f
-        val measured = levels[track.file.absolutePath] ?: return 1f
-        return Loudness.gainFor(measured.first, measured.second)
+        val path = track.file.absolutePath
+        levels[path]?.let { measured ->
+            return Loudness.gainFor(measured.first, measured.second)
+        }
+        replayGainCache[path]?.let { return it.linearGain() }
+        if (replayGainChecked.add(path)) {
+            scope.launch {
+                val found = io { com.exo.musicplayer.data.audio.ReplayGainInfo.readFromFile(track.file) }
+                if (found != null) {
+                    replayGainCache[path] = found
+                    if (levelling && engine.status.value.track?.file?.absolutePath == path) {
+                        engine.trackGain = found.linearGain()
+                    }
+                }
+            }
+        }
+        return 1f
     }
 
     fun listenedMsOf(track: DesktopTrack): Long = listenTimes[track.file.absolutePath] ?: 0L

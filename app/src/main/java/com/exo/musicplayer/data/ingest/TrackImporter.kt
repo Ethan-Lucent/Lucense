@@ -133,6 +133,7 @@ class TrackImporter(private val context: Context) {
             staged = null
 
             val artPath = tags.artwork?.let { bytes -> writeArtwork(hash, bytes) }
+            val replayGain = com.exo.musicplayer.data.audio.ReplayGainInfo.readFromFile(destination)
 
             val track = Track(
                 filePath = destination.absolutePath,
@@ -151,7 +152,9 @@ class TrackImporter(private val context: Context) {
                 sizeBytes = destination.length(),
                 artPath = artPath,
                 sourceApp = sourceApp,
-                originalName = displayName
+                originalName = displayName,
+                levelDb = replayGain?.toLucenseLevelDb(),
+                levelPeak = replayGain?.effectivePeak
             )
             val id = db.trackDao().insert(track)
             ImportResult.Imported(track.copy(id = id))
