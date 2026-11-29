@@ -1,5 +1,6 @@
 import java.security.KeyStore
 import java.security.MessageDigest
+import java.util.Properties
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -53,6 +54,32 @@ android {
         }
     }
 
+    val localProps = Properties().apply {
+        val f = rootProject.file("local.properties")
+        if (f.isFile) f.inputStream().use { load(it) }
+    }
+    fun signingProp(gradleKey: String, localKey: String): String? =
+        providers.gradleProperty(gradleKey).orNull ?: localProps.getProperty(localKey)
+
+    val releaseStoreFile = signingProp("lucenseKeystorePath", "lucense.keystore.path")
+        ?.let { file(it) }
+        ?: file("${System.getProperty("user.home")}/.lucense-keys/lucense-release.jks")
+    val releaseStorePassword = signingProp("lucenseKeystorePassword", "lucense.keystore.password")
+    val releaseKeyAlias = signingProp("lucenseKeyAlias", "lucense.key.alias") ?: "lucense"
+    val releaseKeyPassword = signingProp("lucenseKeyPassword", "lucense.key.password") ?: releaseStorePassword
+
+    signingConfigs {
+        create("release") {
+            storeFile = releaseStoreFile
+            storePassword = releaseStorePassword
+            keyAlias = releaseKeyAlias
+            keyPassword = releaseKeyPassword
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
+        }
+    }
+
     buildTypes {
         debug {
             isMinifyEnabled = false
@@ -64,13 +91,9 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            // Every APK published so far was a debug build, signed with the debug
-            // key of the machine that builds releases. Android only installs an
-            // update signed by the same key, so the release build is signed with
-            // it too. What changes is the build itself: shrunk by R8, not
-            // debuggable, and carrying the AndroidX baseline profiles, so Compose
-            // is compiled ahead of time instead of interpreted on a debug runtime.
-            signingConfig = signingConfigs.getByName("debug")
+            // Signed with Lucense's dedicated 4096-bit RSA release keystore
+            // (v1 + v2 + v3 APK Signature Schemes), not the Android Debug key.
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 
@@ -148,23 +171,26 @@ dependencies {
 // the library. So a release build first checks the key is the one every APK
 // so far was signed with, and stops if not.
 val checkReleaseKey by tasks.registering {
-    val store = android.signingConfigs.getByName("debug").storeFile
-    val password = android.signingConfigs.getByName("debug").storePassword ?: "android"
-    val alias = android.signingConfigs.getByName("debug").keyAlias ?: "androiddebugkey"
+    val releaseSigning = android.signingConfigs.getByName("release")
+    val store = releaseSigning.storeFile
+    val password = releaseSigning.storePassword
+    val alias = releaseSigning.keyAlias ?: "lucense"
     val expected = providers.gradleProperty("lucenseReleaseKeySha256")
-        .getOrElse("893eab7415de067fa474a63a1bd4f79753ae970c735eb1ffe96f4871a9726b9e")
+        .getOrElse("31cf184c91060eb5ae296651dd915b5edaa5b5218bc394ed826cc9f51c3dc4c1")
     doLast {
-        val file = store ?: error("No signing key is set up for release builds.")
+        val file = store ?: error("No release signing keystore configured in local.properties.")
         check(file.isFile) {
-            "Lucense's signing key isn't at $file. Restore it from its backup before building a release: " +
+            "Lucense's release signing key isn't at $file. Restore it from its backup before building a release: " +
                 "an APK signed with any other key can't install over Lucense."
         }
-        val keys = KeyStore.getInstance(file, password.toCharArray())
+        val pass = password?.takeIf { it.isNotBlank() }
+            ?: error("Set lucense.keystore.password in local.properties (or -PlucenseKeystorePassword=...) before building a release.")
+        val keys = KeyStore.getInstance(file, pass.toCharArray())
         val cert = keys.getCertificate(alias) ?: error("$file has no key named $alias.")
         val found = MessageDigest.getInstance("SHA-256").digest(cert.encoded)
             .joinToString("") { "%02x".format(it) }
         check(found == expected) {
-            "$file is not Lucense's signing key (SHA-256 $found, expected $expected). Restore Lucense's key from " +
+            "$file is not Lucense's release signing key (SHA-256 $found, expected $expected). Restore Lucense's key from " +
                 "its backup: an APK signed with this one can't install over Lucense."
         }
     }
