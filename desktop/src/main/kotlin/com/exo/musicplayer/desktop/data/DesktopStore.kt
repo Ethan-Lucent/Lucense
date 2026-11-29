@@ -49,16 +49,20 @@ class DesktopStore(databaseFile: File) {
         Class.forName("org.sqlite.JDBC")
         connection = DriverManager.getConnection("jdbc:sqlite:${databaseFile.absolutePath}")
         connection.createStatement().use { st ->
-            // Write-ahead logging: a commit appends to a log instead of syncing the
-            // whole database to disk, and reading doesn't wait on writing. Every
-            // write here is its own commit, so a bulk run, an import or a delete of
-            // many songs was one disk sync per row - per table. NORMAL is what WAL
-            // is meant to run with: an app crash loses nothing, a power cut at
-            // worst the last moments' writes, and never the file. Android's Room
-            // keeps its databases this way too, so the file still moves between them.
+            // Wait briefly if a previous instance is still finishing a WAL checkpoint on relaunch.
+            st.execute("PRAGMA busy_timeout=2000")
             st.execute("PRAGMA journal_mode=WAL")
             st.execute("PRAGMA synchronous=NORMAL")
         }
+        val currentVersion = queryLong("PRAGMA user_version").toInt()
+        if (currentVersion < SCHEMA_VERSION) {
+            createSchema()
+            once(FALSE_MARKS_CLEARED) { forgetFalseMarks() }
+            connection.createStatement().use { st -> st.execute("PRAGMA user_version=$SCHEMA_VERSION") }
+        }
+    }
+
+    private fun createSchema() {
         connection.createStatement().use { st ->
             st.executeUpdate(
                 """
@@ -218,7 +222,6 @@ class DesktopStore(databaseFile: File) {
             // Things done to the database once, by name, so they are never done twice.
             st.executeUpdate("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)")
         }
-        once(FALSE_MARKS_CLEARED) { forgetFalseMarks() }
     }
 
     /**
@@ -940,6 +943,9 @@ class DesktopStore(databaseFile: File) {
 
         /** [once]'s key for [forgetFalseMarks]. */
         internal const val FALSE_MARKS_CLEARED = "bulk-false-marks-cleared"
+
+        /** Bumped whenever a new table or index is added so warm launches skip redundant DDL. */
+        private const val SCHEMA_VERSION = 1
 
         fun pathKey(path: String): Long = path.hashCode().toLong() and 0xFFFFFFFFL
     }

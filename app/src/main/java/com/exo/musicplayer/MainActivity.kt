@@ -358,10 +358,19 @@ private fun AppScaffold(
     val isPlaying by viewModel.isPlaying.collectAsStateWithLifecycle()
     // Whether Android lets Lucense off battery saving; read again on coming back from its question.
     var backgroundAllowed by remember { mutableStateOf(BackgroundPlay.allowed(context)) }
-    var diagnosticsReport by remember { mutableStateOf(context.musicApp.compat.diagnostics()) }
+    var diagnosticsReport by remember { mutableStateOf<com.exo.musicplayer.compat.SystemDiagnosticsReport?>(null) }
+    LaunchedEffect(settingsRoute) {
+        if (settingsRoute == SettingsRoute.HOME) {
+            diagnosticsReport = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                context.musicApp.compat.diagnostics()
+            }
+        }
+    }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         backgroundAllowed = BackgroundPlay.allowed(context)
-        diagnosticsReport = context.musicApp.compat.diagnostics()
+        if (settingsRoute == SettingsRoute.HOME) {
+            diagnosticsReport = context.musicApp.compat.diagnostics()
+        }
     }
     val backgroundAsked by context.musicApp.prefs.backgroundAsked.collectAsStateWithLifecycle()
     val currentTrack by viewModel.currentTrack.collectAsStateWithLifecycle()

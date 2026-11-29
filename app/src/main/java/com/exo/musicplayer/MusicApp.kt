@@ -104,6 +104,8 @@ class MusicApp : Application() {
         // was playing last time - before anything on screen asks for it.
         playback.connect()
         appScope.launch {
+            // Defer cold-start housekeeping so first frame & playback bind get full I/O priority.
+            kotlinx.coroutines.delay(4_000L)
             // Storage the user cleared behind our back shouldn't leave ghost rows.
             library.pruneMissingFiles()
             importer.cleanupOrphans()

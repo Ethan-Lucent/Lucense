@@ -467,6 +467,11 @@ class DesktopSettings(
         get() = prefs.get(KEY_DEVICE_DISCONNECT, null) ?: prefs.get(KEY_BT_DISCONNECT, "PAUSE")
         set(value) = prefs.put(KEY_DEVICE_DISCONNECT, value)
 
+    /** Last detected Linux PipeWire/PulseAudio server rate, cached so startup avoids blocking on pactl. */
+    var cachedServerRate: Int
+        get() = prefs.getInt(KEY_CACHED_SERVER_RATE, 0)
+        set(value) = prefs.putInt(KEY_CACHED_SERVER_RATE, value)
+
     /**
      * How things were last ordered and laid out, by name. Kept as plain names
      * so an option renamed or removed later just falls back to the default
@@ -583,6 +588,7 @@ class DesktopSettings(
         const val KEY_BT_DISCONNECT = "bluetooth_disconnect_action"
         const val KEY_DEVICE_CONNECT = "audio_device_connect_action"
         const val KEY_DEVICE_DISCONNECT = "audio_device_disconnect_action"
+        const val KEY_CACHED_SERVER_RATE = "cached_server_rate"
     }
 }
 

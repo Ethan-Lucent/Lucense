@@ -203,7 +203,7 @@ class DesktopController(parent: CoroutineScope) {
 
     val settings = DesktopSettings()
     val store = DesktopStore(AppDirs.database)
-    val engine = PlaybackEngine(AudioDevices.playbackRate(settings.outputRate))
+    val engine = PlaybackEngine(AudioDevices.playbackRateFast(settings.outputRate, settings.cachedServerRate))
 
     /** The playing song read ahead, for the Waves background. */
     val songGraph = SongGraph(engine)
@@ -5314,6 +5314,11 @@ class DesktopController(parent: CoroutineScope) {
             selectedOutputs = settings.outputs.filter { name -> found.any { it.name == name } }
                 .ifEmpty { listOf(found.first().name) }
             applyOutputs()
+            if (Platform.isLinux && settings.outputRate == 0) {
+                io { AudioDevices.detectServerRate() }?.let { detected ->
+                    if (detected != settings.cachedServerRate) settings.cachedServerRate = detected
+                }
+            }
             diagnosticsReport = io { compat.diagnostics() }
         }
         audioHotplug.start()
@@ -5343,6 +5348,8 @@ class DesktopController(parent: CoroutineScope) {
     }
 
     fun release() {
+        // Release the single-instance socket first so an immediate relaunch never connects to this dying JVM.
+        com.exo.musicplayer.desktop.system.SingleInstance.stop()
         audioHotplug.stop()
         wakeMonitor.stop()
         presence.stop()
@@ -5354,6 +5361,8 @@ class DesktopController(parent: CoroutineScope) {
         rememberPlace()
         mediaKeys.unbind()
         hotkey.unbind()
+        // Close MPRIS D-Bus cleanly on Linux so dbus-java's non-daemon threads never leave a zombie JVM.
+        mpris?.stop()
         songNotifications?.close()
         // The song playing as the app closes counts as listened to as well.
         // closeListenEvent writes from a coroutine, which never got to run

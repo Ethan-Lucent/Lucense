@@ -25,6 +25,8 @@ import kotlin.concurrent.thread
 object SingleInstance {
 
     private val file: File get() = File(AppDirs.root, "instance")
+    @Volatile private var activeServer: ServerSocket? = null
+    @Volatile private var activeFile: File? = null
 
     /** True when a Lucense already running took [args] and came to the front: this one should quit. */
     fun handOver(args: Array<String>): Boolean = handOver(args, file)
@@ -53,7 +55,22 @@ object SingleInstance {
      * one was opened with - none for a plain start - on the UI thread.
      */
     fun listen(onArrive: (List<String>) -> Unit) {
-        listen(file, onArrive)
+        stop()
+        activeFile = file
+        activeServer = listen(file, onArrive)
+    }
+
+    /**
+     * Closes the loopback listener and deletes the instance file immediately on
+     * shutdown so an instant relaunch never connects to a dying JVM or waits on
+     * a stale socket timeout.
+     */
+    @Synchronized
+    fun stop() {
+        runCatching { activeServer?.close() }
+        activeServer = null
+        runCatching { activeFile?.delete() }
+        activeFile = null
     }
 
     /** Listens with its port and token written to [file]; the server, so a test can close it. */
@@ -86,6 +103,6 @@ object SingleInstance {
         return server
     }
 
-    private const val CONNECT_MS = 500
-    private const val ANSWER_MS = 3_000
+    private const val CONNECT_MS = 250
+    private const val ANSWER_MS = 1_200
 }
