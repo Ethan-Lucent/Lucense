@@ -149,6 +149,13 @@ private enum class Tab(val label: String, val icon: ImageVector) {
     STATS("Stats", Icons.Default.BarChart)
 }
 
+private sealed interface LaunchCommand {
+    data object OpenPlayer : LaunchCommand
+    data object ShuffleLibrary : LaunchCommand
+    data object OpenIdentify : LaunchCommand
+    data class OpenDownload(val url: String? = null) : LaunchCommand
+}
+
 class MainActivity : ComponentActivity() {
 
     private val viewModel: MainViewModel by viewModels()
@@ -156,12 +163,15 @@ class MainActivity : ComponentActivity() {
     private val downloadViewModel: DownloadViewModel by viewModels()
     private val discoverViewModel: DiscoverViewModel by viewModels()
 
+    private val pendingCommand = mutableStateOf<LaunchCommand?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
         musicApp.playback.connect()
         val openPlayerOnLaunch = intent.getBooleanExtra(EXTRA_OPEN_PLAYER, false)
+        handleIncomingIntent(intent)
 
         val themeSettings = musicApp.themeSettings
         setContent {
@@ -186,7 +196,9 @@ class MainActivity : ComponentActivity() {
                     discover = discoverViewModel,
                     theme = theme,
                     themeSettings = themeSettings,
-                    openPlayerOnLaunch = openPlayerOnLaunch
+                    openPlayerOnLaunch = openPlayerOnLaunch,
+                    launchCommand = pendingCommand.value,
+                    onLaunchCommandHandled = { pendingCommand.value = null }
                 )
             }
         }
@@ -195,10 +207,41 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent == null) return
+        if (intent.getBooleanExtra(EXTRA_OPEN_PLAYER, false)) {
+            pendingCommand.value = LaunchCommand.OpenPlayer
+            return
+        }
+        when (intent.getStringExtra(EXTRA_SHORTCUT)) {
+            "shuffle" -> {
+                pendingCommand.value = LaunchCommand.ShuffleLibrary
+                return
+            }
+            "identify" -> {
+                pendingCommand.value = LaunchCommand.OpenIdentify
+                return
+            }
+            "download" -> {
+                pendingCommand.value = LaunchCommand.OpenDownload()
+                return
+            }
+        }
+        if (intent.action == Intent.ACTION_SEND && intent.type?.startsWith("text/") == true) {
+            val shared = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
+            if (shared.isNotEmpty()) {
+                val extractedUrl = Regex("https?://\\S+").find(shared)?.value ?: shared
+                pendingCommand.value = LaunchCommand.OpenDownload(extractedUrl)
+            }
+        }
     }
 
     companion object {
         const val EXTRA_OPEN_PLAYER = "open_player"
+        const val EXTRA_SHORTCUT = "shortcut_action"
     }
 }
 
@@ -218,7 +261,9 @@ private fun AppScaffold(
     discover: DiscoverViewModel,
     theme: ThemeState,
     themeSettings: ThemeSettings,
-    openPlayerOnLaunch: Boolean
+    openPlayerOnLaunch: Boolean,
+    launchCommand: LaunchCommand?,
+    onLaunchCommandHandled: () -> Unit
 ) {
     val context = LocalContext.current
     var settingsRoute by rememberSaveable { mutableStateOf<SettingsRoute?>(null) }
@@ -261,6 +306,36 @@ private fun AppScaffold(
     var openAuto by rememberSaveable { mutableStateOf<AutoPlaylist?>(null) }
 
     val tracks by viewModel.tracks.collectAsStateWithLifecycle()
+    LaunchedEffect(launchCommand, tracks.isNotEmpty()) {
+        when (val cmd = launchCommand) {
+            null -> Unit
+            LaunchCommand.OpenPlayer -> {
+                playerOpen = true
+                onLaunchCommandHandled()
+            }
+            LaunchCommand.ShuffleLibrary -> {
+                if (tracks.isNotEmpty()) {
+                    viewModel.shuffleAll()
+                    playerOpen = true
+                    onLaunchCommandHandled()
+                }
+            }
+            LaunchCommand.OpenIdentify -> {
+                settingsRoute = null
+                showDownload = false
+                playerOpen = false
+                tab = Tab.IDENTIFY
+                onLaunchCommandHandled()
+            }
+            is LaunchCommand.OpenDownload -> {
+                settingsRoute = null
+                playerOpen = false
+                cmd.url?.let { download.setUrl(it) }
+                showDownload = true
+                onLaunchCommandHandled()
+            }
+        }
+    }
     val sort by viewModel.sort.collectAsStateWithLifecycle()
     val view by viewModel.view.collectAsStateWithLifecycle()
     val albums by viewModel.albums.collectAsStateWithLifecycle()
