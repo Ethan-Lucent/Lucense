@@ -30,6 +30,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -85,6 +86,8 @@ import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
@@ -120,6 +123,63 @@ fun AccentButton(
     onClick: () -> Unit
 ) = Noted(null, note) { AccentChip(label, enabled, icon, onClick) }
 
+/**
+ * Expands the pointer hover and click area by [slopX]/[slopY] on each side
+ * without changing the visual footprint in its parent layout.
+ *
+ * The visual sits inset inside the expanded interactive box while the outer
+ * layout reports only the visual's own width and height and offsets the box
+ * by (-slopX, -slopY). Keep slop <= half the gap between neighbours so
+ * adjacent controls meet cleanly in the gap and never clip into each other.
+ */
+@Composable
+internal fun HitSlopBox(
+    interactionSource: MutableInteractionSource,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    slopX: Dp = 3.dp,
+    slopY: Dp = 3.dp,
+    enabled: Boolean = true,
+    role: Role? = Role.Button,
+    content: @Composable BoxScope.() -> Unit
+) {
+    Layout(
+        modifier = modifier,
+        content = {
+            Box(
+                Modifier
+                    .hoverable(interactionSource, enabled = enabled)
+                    .then(if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
+                    .clickable(
+                        interactionSource = interactionSource,
+                        indication = null,
+                        enabled = enabled,
+                        role = role,
+                        onClick = onClick
+                    )
+                    .padding(horizontal = slopX, vertical = slopY),
+                contentAlignment = Alignment.Center,
+                content = content
+            )
+        }
+    ) { measurables, constraints ->
+        val sx = slopX.roundToPx()
+        val sy = slopY.roundToPx()
+        val expanded = Constraints(
+            minWidth = (constraints.minWidth + sx * 2).coerceAtLeast(0),
+            maxWidth = if (constraints.hasBoundedWidth) constraints.maxWidth + sx * 2 else Constraints.Infinity,
+            minHeight = (constraints.minHeight + sy * 2).coerceAtLeast(0),
+            maxHeight = if (constraints.hasBoundedHeight) constraints.maxHeight + sy * 2 else Constraints.Infinity
+        )
+        val placeable = measurables.single().measure(expanded)
+        val w = (placeable.width - sx * 2).coerceIn(constraints.minWidth, constraints.maxWidth)
+        val h = (placeable.height - sy * 2).coerceIn(constraints.minHeight, constraints.maxHeight)
+        layout(w, h) {
+            placeable.placeRelative(-sx, -sy)
+        }
+    }
+}
+
 @Composable
 private fun AccentChip(
     label: String,
@@ -139,45 +199,51 @@ private fun AccentChip(
         label = "button"
     )
     val shape = if (Glass.on) RoundedCornerShape(50) else RoundedCornerShape(7.dp)
-    Row(
-        Modifier
-            .heightIn(min = CONTROL_HEIGHT)
-            .clip(shape)
-            .background(background)
-            .then(
-                if (Glass.on) {
-                    // Coloured glass: lit from above, with the same bright edge as the panes.
-                    Modifier
-                        .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.22f), Color.Transparent)))
-                        .border(1.dp, glassEdge(1.2f), shape)
-                } else {
-                    Modifier
-                }
-            )
-            .hoverable(interaction)
-            .clickable(enabled = enabled) { onClick() }
-            .padding(horizontal = 16.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically
+    HitSlopBox(
+        interactionSource = interaction,
+        enabled = enabled,
+        slopX = 3.dp,
+        slopY = 3.dp,
+        onClick = onClick
     ) {
-        val tint by animateColorAsState(
-            when {
-                !enabled -> Palette.TextFaint
-                hovered -> Palette.OnAccent
-                else -> Palette.OnButton
-            },
-            Motion.quick(),
-            label = "button text"
-        )
-        if (icon != null) {
-            Icon(icon, null, Modifier.size(15.dp), tint = tint)
-            Spacer(Modifier.width(8.dp))
+        Row(
+            Modifier
+                .heightIn(min = CONTROL_HEIGHT)
+                .clip(shape)
+                .background(background)
+                .then(
+                    if (Glass.on) {
+                        // Coloured glass: lit from above, with the same bright edge as the panes.
+                        Modifier
+                            .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.22f), Color.Transparent)))
+                            .border(1.dp, glassEdge(1.2f), shape)
+                    } else {
+                        Modifier
+                    }
+                )
+                .padding(horizontal = 16.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val tint by animateColorAsState(
+                when {
+                    !enabled -> Palette.TextFaint
+                    hovered -> Palette.OnAccent
+                    else -> Palette.OnButton
+                },
+                Motion.quick(),
+                label = "button text"
+            )
+            if (icon != null) {
+                Icon(icon, null, Modifier.size(15.dp), tint = tint)
+                Spacer(Modifier.width(8.dp))
+            }
+            Text(
+                label,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = tint
+            )
         }
-        Text(
-            label,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = tint
-        )
     }
 }
 
@@ -224,24 +290,30 @@ fun IconGhostButton(
 internal fun IconChip(label: String, icon: ImageVector, enabled: Boolean, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
-    Box(
-        Modifier
-            .size(CONTROL_HEIGHT)
-            .then(
-                if (Glass.on) {
-                    Modifier.glassChip(RoundedCornerShape(50), fill = if (hovered && enabled) 0.13f else 0.05f)
-                } else {
-                    Modifier
-                        .clip(RoundedCornerShape(7.dp))
-                        .background(hoverFill(hovered && enabled))
-                        .border(1.dp, Palette.Line, RoundedCornerShape(7.dp))
-                }
-            )
-            .hoverable(interaction)
-            .clickable(enabled = enabled) { onClick() },
-        contentAlignment = Alignment.Center
+    HitSlopBox(
+        interactionSource = interaction,
+        enabled = enabled,
+        slopX = 3.dp,
+        slopY = 3.dp,
+        onClick = onClick
     ) {
-        Icon(icon, label, Modifier.size(15.dp), tint = if (enabled) Palette.TextDim else Palette.TextFaint)
+        Box(
+            Modifier
+                .size(CONTROL_HEIGHT)
+                .then(
+                    if (Glass.on) {
+                        Modifier.glassChip(RoundedCornerShape(50), fill = if (hovered && enabled) 0.13f else 0.05f)
+                    } else {
+                        Modifier
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(hoverFill(hovered && enabled))
+                            .border(1.dp, Palette.Line, RoundedCornerShape(7.dp))
+                    }
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, label, Modifier.size(15.dp), tint = if (enabled) Palette.TextDim else Palette.TextFaint)
+        }
     }
 }
 
@@ -320,37 +392,43 @@ private fun GhostChip(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
-    Row(
-        Modifier
-            .heightIn(min = CONTROL_HEIGHT)
-            .then(
-                if (Glass.on) {
-                    Modifier.glassChip(RoundedCornerShape(50), fill = if (hovered && enabled) 0.13f else 0.05f)
-                } else {
-                    Modifier
-                        .clip(RoundedCornerShape(7.dp))
-                        .background(hoverFill(hovered && enabled))
-                        .border(1.dp, Palette.Line, RoundedCornerShape(7.dp))
-                }
-            )
-            .hoverable(interaction)
-            .clickable(enabled = enabled) { onClick() }
-            .padding(horizontal = 14.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
+    HitSlopBox(
+        interactionSource = interaction,
+        enabled = enabled,
+        slopX = 3.dp,
+        slopY = 3.dp,
+        onClick = onClick
     ) {
-        val tint = if (enabled) Palette.TextDim else Palette.TextFaint
-        if (icon != null) {
-            Icon(icon, null, Modifier.size(14.dp), tint = tint)
-            Spacer(Modifier.width(7.dp))
+        Row(
+            Modifier
+                .heightIn(min = CONTROL_HEIGHT)
+                .then(
+                    if (Glass.on) {
+                        Modifier.glassChip(RoundedCornerShape(50), fill = if (hovered && enabled) 0.13f else 0.05f)
+                    } else {
+                        Modifier
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(hoverFill(hovered && enabled))
+                            .border(1.dp, Palette.Line, RoundedCornerShape(7.dp))
+                    }
+                )
+                .padding(horizontal = 14.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val tint = if (enabled) Palette.TextDim else Palette.TextFaint
+            if (icon != null) {
+                Icon(icon, null, Modifier.size(14.dp), tint = tint)
+                Spacer(Modifier.width(7.dp))
+            }
+            Text(
+                label,
+                style = MaterialTheme.typography.bodySmall,
+                color = tint,
+                // A squeezed Row would otherwise break this one character per line.
+                maxLines = 1,
+                softWrap = false
+            )
         }
-        Text(
-            label,
-            style = MaterialTheme.typography.bodySmall,
-            color = tint,
-            // A squeezed Row would otherwise break this one character per line.
-            maxLines = 1,
-            softWrap = false
-        )
     }
 }
 
@@ -670,12 +748,17 @@ fun CheckRow(
     note: String? = null,
     onToggle: (Boolean) -> Unit
 ) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
     Row(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(6.dp))
+            .background(hoverFill(hovered && enabled))
+            .hoverable(interaction, enabled = enabled)
+            .then(if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
             .clickable(enabled = enabled) { onToggle(!checked) }
-            .padding(vertical = 5.dp),
+            .padding(horizontal = 6.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
@@ -838,7 +921,7 @@ fun LineSlider(
 
     Box(
         modifier
-            .height(20.dp)
+            .height(24.dp)
             .hoverable(interaction, enabled)
             .then(if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
             .pointerInput(enabled, live) {

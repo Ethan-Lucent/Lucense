@@ -252,18 +252,18 @@ fun AppearanceScreen(
         }
         if (theme.backdrop == BackdropStyle.REACTIVE) {
             item {
-                Row(
+                androidx.compose.foundation.layout.FlowRow(
                     Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     ReactiveMode.entries.forEach { mode ->
-                        SegmentChip(
-                            label = mode.label,
+                        androidx.compose.material3.FilterChip(
                             selected = theme.reactiveMode == mode,
                             onClick = { onReactiveMode(mode) },
-                            modifier = Modifier.weight(1f)
+                            label = { Text(mode.label) }
                         )
                     }
                 }

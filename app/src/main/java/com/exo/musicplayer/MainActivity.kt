@@ -26,6 +26,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -72,6 +73,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
 import com.exo.musicplayer.playback.BackgroundPlay
 import com.exo.musicplayer.data.db.Track
 import com.exo.musicplayer.data.discover.DiscoverBrowser
@@ -151,6 +153,13 @@ private enum class Tab(val label: String, val icon: ImageVector) {
     STATS("Stats", Icons.Default.BarChart)
 }
 
+private sealed interface LaunchCommand {
+    data object OpenPlayer : LaunchCommand
+    data object ShuffleLibrary : LaunchCommand
+    data object OpenIdentify : LaunchCommand
+    data class OpenDownload(val url: String? = null) : LaunchCommand
+}
+
 class MainActivity : ComponentActivity() {
 
     private val viewModel: MainViewModel by viewModels()
@@ -158,12 +167,15 @@ class MainActivity : ComponentActivity() {
     private val downloadViewModel: DownloadViewModel by viewModels()
     private val discoverViewModel: DiscoverViewModel by viewModels()
 
+    private val pendingCommand = mutableStateOf<LaunchCommand?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
         musicApp.playback.connect()
         val openPlayerOnLaunch = intent.getBooleanExtra(EXTRA_OPEN_PLAYER, false)
+        handleIncomingIntent(intent)
 
         val themeSettings = musicApp.themeSettings
         setContent {
@@ -188,7 +200,9 @@ class MainActivity : ComponentActivity() {
                     discover = discoverViewModel,
                     theme = theme,
                     themeSettings = themeSettings,
-                    openPlayerOnLaunch = openPlayerOnLaunch
+                    openPlayerOnLaunch = openPlayerOnLaunch,
+                    launchCommand = pendingCommand.value,
+                    onLaunchCommandHandled = { pendingCommand.value = null }
                 )
             }
         }
@@ -197,10 +211,41 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent == null) return
+        if (intent.getBooleanExtra(EXTRA_OPEN_PLAYER, false)) {
+            pendingCommand.value = LaunchCommand.OpenPlayer
+            return
+        }
+        when (intent.getStringExtra(EXTRA_SHORTCUT)) {
+            "shuffle" -> {
+                pendingCommand.value = LaunchCommand.ShuffleLibrary
+                return
+            }
+            "identify" -> {
+                pendingCommand.value = LaunchCommand.OpenIdentify
+                return
+            }
+            "download" -> {
+                pendingCommand.value = LaunchCommand.OpenDownload()
+                return
+            }
+        }
+        if (intent.action == Intent.ACTION_SEND && intent.type?.startsWith("text/") == true) {
+            val shared = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
+            if (shared.isNotEmpty()) {
+                val extractedUrl = Regex("https?://\\S+").find(shared)?.value ?: shared
+                pendingCommand.value = LaunchCommand.OpenDownload(extractedUrl)
+            }
+        }
     }
 
     companion object {
         const val EXTRA_OPEN_PLAYER = "open_player"
+        const val EXTRA_SHORTCUT = "shortcut_action"
     }
 }
 
@@ -220,7 +265,9 @@ private fun AppScaffold(
     discover: DiscoverViewModel,
     theme: ThemeState,
     themeSettings: ThemeSettings,
-    openPlayerOnLaunch: Boolean
+    openPlayerOnLaunch: Boolean,
+    launchCommand: LaunchCommand?,
+    onLaunchCommandHandled: () -> Unit
 ) {
     val context = LocalContext.current
     var settingsRoute by rememberSaveable { mutableStateOf<SettingsRoute?>(null) }
@@ -247,8 +294,27 @@ private fun AppScaffold(
     var addingToPlaylist by remember { mutableStateOf<List<Track>>(emptyList()) }
     var trimming by remember { mutableStateOf<Track?>(null) }
     var linkingPlaylist by remember { mutableStateOf(false) }
+    var showLanSyncDialog by remember { mutableStateOf(false) }
+    val lanSyncPrefs = remember { context.getSharedPreferences("lan_sync_prefs", android.content.Context.MODE_PRIVATE) }
+    var lanSyncAddress by rememberSaveable { mutableStateOf(lanSyncPrefs.getString("last_address", "").orEmpty()) }
+    var lanSyncPin by remember { mutableStateOf("") }
+    var lanSyncBusy by remember { mutableStateOf(false) }
+    var lanSyncStatus by remember { mutableStateOf<String?>(null) }
     var signingInToYouTube by remember { mutableStateOf(false) }
     val youtubeSignedIn by context.musicApp.youtubeCookies.signedIn.collectAsStateWithLifecycle()
+    val watchedFolders by context.musicApp.watchedFolders.folders.collectAsStateWithLifecycle()
+    var watchedScanBusy by remember { mutableStateOf(false) }
+    val watchFolderLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            context.musicApp.watchedFolders.addFolder(uri)
+            watchedScanBusy = true
+            context.musicApp.appScope.launch {
+                val summary = context.musicApp.watchedFolders.scanAll(context.musicApp.importer)
+                watchedScanBusy = false
+                Toast.makeText(context, summary.describe(), Toast.LENGTH_LONG).show()
+            }
+        }
+    }
     val advancedMode by context.musicApp.prefs.advancedMode.collectAsStateWithLifecycle()
     val updateNoticeEnabled by context.musicApp.prefs.updateNotice.collectAsStateWithLifecycle()
     val skippedUpdateVersion by context.musicApp.prefs.skippedUpdateVersion.collectAsStateWithLifecycle()
@@ -268,6 +334,36 @@ private fun AppScaffold(
     var openAuto by rememberSaveable { mutableStateOf<AutoPlaylist?>(null) }
 
     val tracks by viewModel.tracks.collectAsStateWithLifecycle()
+    LaunchedEffect(launchCommand, tracks.isNotEmpty()) {
+        when (val cmd = launchCommand) {
+            null -> Unit
+            LaunchCommand.OpenPlayer -> {
+                playerOpen = true
+                onLaunchCommandHandled()
+            }
+            LaunchCommand.ShuffleLibrary -> {
+                if (tracks.isNotEmpty()) {
+                    viewModel.shuffleAll()
+                    playerOpen = true
+                    onLaunchCommandHandled()
+                }
+            }
+            LaunchCommand.OpenIdentify -> {
+                settingsRoute = null
+                showDownload = false
+                playerOpen = false
+                tab = Tab.IDENTIFY
+                onLaunchCommandHandled()
+            }
+            is LaunchCommand.OpenDownload -> {
+                settingsRoute = null
+                playerOpen = false
+                cmd.url?.let { download.setUrl(it) }
+                showDownload = true
+                onLaunchCommandHandled()
+            }
+        }
+    }
     val sort by viewModel.sort.collectAsStateWithLifecycle()
     val view by viewModel.view.collectAsStateWithLifecycle()
     val albums by viewModel.albums.collectAsStateWithLifecycle()
@@ -291,7 +387,20 @@ private fun AppScaffold(
     val isPlaying by viewModel.isPlaying.collectAsStateWithLifecycle()
     // Whether Android lets Lucense off battery saving; read again on coming back from its question.
     var backgroundAllowed by remember { mutableStateOf(BackgroundPlay.allowed(context)) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { backgroundAllowed = BackgroundPlay.allowed(context) }
+    var diagnosticsReport by remember { mutableStateOf<com.exo.musicplayer.compat.SystemDiagnosticsReport?>(null) }
+    LaunchedEffect(settingsRoute) {
+        if (settingsRoute == SettingsRoute.HOME) {
+            diagnosticsReport = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                context.musicApp.compat.diagnostics()
+            }
+        }
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        backgroundAllowed = BackgroundPlay.allowed(context)
+        if (settingsRoute == SettingsRoute.HOME) {
+            diagnosticsReport = context.musicApp.compat.diagnostics()
+        }
+    }
     val backgroundAsked by context.musicApp.prefs.backgroundAsked.collectAsStateWithLifecycle()
     val currentTrack by viewModel.currentTrack.collectAsStateWithLifecycle()
     val queue by viewModel.queue.collectAsStateWithLifecycle()
@@ -1206,6 +1315,8 @@ private fun AppScaffold(
                                 interruption = interruption,
                                 onInterruption = viewModel::setInterruptionBehavior,
                                 onPlayDuringCalls = viewModel::setPlayDuringCalls,
+                                onDeviceConnect = viewModel::setDeviceConnect,
+                                onDeviceDisconnect = viewModel::setDeviceDisconnect,
                                 onBack = { settingsRoute = SettingsRoute.HOME }
                             )
 
@@ -1225,6 +1336,10 @@ private fun AppScaffold(
                                     youtubeSignedIn = youtubeSignedIn,
                                     update = update,
                                     backgroundAllowed = backgroundAllowed,
+                                    oem = context.musicApp.compat.oem,
+                                    diagnostics = diagnosticsReport,
+                                    watchedFolders = watchedFolders,
+                                    watchedScanBusy = watchedScanBusy,
                                     advancedMode = advancedMode,
                                     updateNotice = updateNoticeEnabled
                                 ),
@@ -1238,6 +1353,7 @@ private fun AppScaffold(
                                     },
                                     onContact = { openTelegram(context) },
                                     onRiff = { openUrl(context, "https://github.com/rootscripts/riff") },
+                                    onLucentAudio = { openUrl(context, "https://github.com/joshuadav86/Lucid") },
                                     onCrossfade = viewModel::setCrossfadeSeconds,
                                     onLevelling = viewModel::setLevelling,
                                     onSleepFade = viewModel::setSleepFade,
@@ -1251,6 +1367,17 @@ private fun AppScaffold(
                                     onYouTubeCookieFile = { cookieFileLauncher.launchOrExplain(arrayOf("text/*", "*/*"), context) },
                                     onYouTubeSignOut = { context.musicApp.youtubeCookies.signOut() },
                                     onAllowBackground = { BackgroundPlay.ask(context) },
+                                    onOpenOemBattery = { context.musicApp.compat.openOemBatterySettings(context) },
+                                    onRefreshDiagnostics = {
+                                        backgroundAllowed = BackgroundPlay.allowed(context)
+                                        diagnosticsReport = context.musicApp.compat.diagnostics()
+                                    },
+                                    onCopyDiagnostics = {
+                                        val report = context.musicApp.compat.diagnostics()
+                                        diagnosticsReport = report
+                                        copyToClipboard(context, report.toPlainText())
+                                        Toast.makeText(context, "System health report copied", Toast.LENGTH_SHORT).show()
+                                    },
                                     onBackUp = {
                                         viewModel.backUp { text ->
                                             pendingText = text
@@ -1259,6 +1386,26 @@ private fun AppScaffold(
                                         }
                                     },
                                     onRestore = { restoreLauncher.launchOrExplain(arrayOf("text/*"), context) },
+                                    onSyncWithPc = {
+                                        lanSyncStatus = null
+                                        showLanSyncDialog = true
+                                    },
+                                    onAddWatchedFolder = {
+                                        watchFolderLauncher.launchOrExplain(null, context)
+                                    },
+                                    onRemoveWatchedFolder = { uri ->
+                                        context.musicApp.watchedFolders.removeFolder(uri)
+                                    },
+                                    onScanWatchedFolders = {
+                                        if (!watchedScanBusy) {
+                                            watchedScanBusy = true
+                                            context.musicApp.appScope.launch {
+                                                val summary = context.musicApp.watchedFolders.scanAll(context.musicApp.importer)
+                                                watchedScanBusy = false
+                                                Toast.makeText(context, summary.describe(), Toast.LENGTH_LONG).show()
+                                            }
+                                        }
+                                    },
                                     onCheckUpdate = viewModel::checkForUpdate,
                                     onOpenUpdate = { openUrl(context, it) },
                                     onUpdateNotice = context.musicApp.prefs::setUpdateNotice,
@@ -1557,6 +1704,65 @@ private fun AppScaffold(
 
         bulk?.let { progress ->
             BulkImportDialog(progress = progress, onCancel = { viewModel.cancelBulkImport() })
+        }
+
+        if (showLanSyncDialog) {
+            AlertDialog(
+                onDismissRequest = { if (!lanSyncBusy) showLanSyncDialog = false },
+                title = { Text("Sync with Lucense Desktop") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            "On your PC, open Settings → About → Start LAN Sync, then enter the address and 6-digit PIN shown there.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        OutlinedTextField(
+                            value = lanSyncAddress,
+                            onValueChange = { lanSyncAddress = it.trim() },
+                            label = { Text("PC Address (IP:port)") },
+                            placeholder = { Text("192.168.1.42:54321") },
+                            singleLine = true,
+                            enabled = !lanSyncBusy
+                        )
+                        OutlinedTextField(
+                            value = lanSyncPin,
+                            onValueChange = { lanSyncPin = it.filter { ch -> ch.isDigit() }.take(6) },
+                            label = { Text("6-digit PIN") },
+                            placeholder = { Text("123456") },
+                            singleLine = true,
+                            enabled = !lanSyncBusy
+                        )
+                        lanSyncStatus?.let { status ->
+                            Text(status, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        enabled = !lanSyncBusy && lanSyncAddress.contains(':') && lanSyncPin.length == 6,
+                        onClick = {
+                            lanSyncPrefs.edit().putString("last_address", lanSyncAddress).apply()
+                            lanSyncBusy = true
+                            lanSyncStatus = "Syncing…"
+                            viewModel.syncWithPc(lanSyncAddress, lanSyncPin) { res ->
+                                lanSyncBusy = false
+                                res.onSuccess { summary ->
+                                    lanSyncStatus = summary.describe()
+                                    Toast.makeText(context, summary.describe(), Toast.LENGTH_LONG).show()
+                                }.onFailure { err ->
+                                    lanSyncStatus = err.message ?: "Could not reach PC."
+                                }
+                            }
+                        }
+                    ) { Text(if (lanSyncBusy) "Syncing…" else "Sync") }
+                },
+                dismissButton = {
+                    TextButton(
+                        enabled = !lanSyncBusy,
+                        onClick = { showLanSyncDialog = false }
+                    ) { Text("Close") }
+                }
+            )
         }
 
         if (signingInToYouTube) {

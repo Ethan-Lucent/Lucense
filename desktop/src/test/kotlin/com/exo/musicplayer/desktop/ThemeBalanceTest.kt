@@ -141,8 +141,8 @@ class ThemeBalanceTest {
         }
         assertEquals(AccentChoice.CUSTOM, AccentChoice.CUSTOM.variant(true))
         assertFalse(AccentChoice.CUSTOM.themeFamily.hasModes)
-        // Four new families, the ten published ones, and Custom.
-        assertEquals(15, AccentChoice.families.size)
+        // Four base families, ten classic published ones, five Lucent Audio themes, and Custom.
+        assertEquals(20, AccentChoice.families.size)
         assertEquals(AccentChoice.families.size, AccentChoice.families.map { it.name }.toSet().size)
         AccentChoice.families.filter { it.hasModes }.forEach { assertTrue(!it.dark.light && it.light.light, it.name) }
         assertEquals("Black", AccentChoice.families.first().name)

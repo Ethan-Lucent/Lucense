@@ -6,9 +6,20 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+
+enum class AudioDeviceEventKind { CONNECTED, DISCONNECTED }
+
+data class AudioDeviceEvent(
+    val kind: AudioDeviceEventKind,
+    val device: AudioDeviceInfo,
+    val key: String
+)
 
 /** One thing the phone can play sound out of. */
 data class AudioOutput(
@@ -47,20 +58,43 @@ class AudioOutputRepository(context: Context) {
     private val _mirrorEnabled = MutableStateFlow(prefs.getBoolean(KEY_MIRROR, false))
     val mirrorEnabled: StateFlow<Boolean> = _mirrorEnabled.asStateFlow()
 
+    private val _deviceEvents = MutableSharedFlow<AudioDeviceEvent>(extraBufferCapacity = 8)
+    val deviceEvents: SharedFlow<AudioDeviceEvent> = _deviceEvents.asSharedFlow()
+
+    private var callbackPrimed = false
+
     init {
         audioManager.registerAudioDeviceCallback(
             object : AudioDeviceCallback() {
                 override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>?) {
                     _outputs.value = currentOutputs()
+                    if (!callbackPrimed) {
+                        // Android delivers existing connected devices in the initial registration callback.
+                        callbackPrimed = true
+                        return
+                    }
+                    added?.firstOrNull { isExternalOutput(it) }?.let { dev ->
+                        _deviceEvents.tryEmit(
+                            AudioDeviceEvent(AudioDeviceEventKind.CONNECTED, dev, keyOf(dev))
+                        )
+                    }
                 }
 
                 override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>?) {
                     _outputs.value = currentOutputs()
+                    removed?.firstOrNull { isExternalOutput(it) }?.let { dev ->
+                        _deviceEvents.tryEmit(
+                            AudioDeviceEvent(AudioDeviceEventKind.DISCONNECTED, dev, keyOf(dev))
+                        )
+                    }
                 }
             },
             Handler(Looper.getMainLooper())
         )
     }
+
+    private fun isExternalOutput(device: AudioDeviceInfo): Boolean =
+        device.type != AudioDeviceInfo.TYPE_BUILTIN_SPEAKER && device.type in USABLE_TYPES
 
     fun refresh() { _outputs.value = currentOutputs() }
 

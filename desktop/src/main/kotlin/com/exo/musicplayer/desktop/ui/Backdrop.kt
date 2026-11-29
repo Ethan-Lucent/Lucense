@@ -81,10 +81,17 @@ enum class BackdropStyle(val label: String, val note: String) {
     }
 }
 
-/** Reactive's two looks. */
+/** Reactive's looks: Lucense's originals plus Minimal and Cyberpunk shaders adapted from Lucent Audio (MIT). */
 enum class ReactiveMode(val label: String, val note: String) {
     BALL("Ball", "A glowing ball in the middle, ringed by the spectrum, that swells and shakes on the beat."),
-    BARS("Bars", "The Effects panel's output meter, across the bottom of the window.");
+    BARS("Bars", "The Effects panel's output meter, across the bottom of the window."),
+    ENSO("Enso", "Minimal: a luminous zen brush circle that widens with the bass and ripples on each beat."),
+    ECLIPSE("Eclipse", "Minimal: a dark eclipse ringed by silky coronal streamers that stir with the music."),
+    HEX_GRID("Hex Grid", "Cyberpunk: a hexagonal neon lattice pulsing across the spectrum with beat waves."),
+    NEON_HORIZON("Neon Horizon", "Cyberpunk: a scrolling perspective neon grid beneath a pulsing synthwave horizon.");
+
+    /** True for centred single-pane visualizers that shouldn't repeat inside narrow side panels. */
+    val isCenterpiece: Boolean get() = this == BALL || this == ENSO || this == ECLIPSE
 
     companion object {
         fun fromName(name: String?): ReactiveMode = entries.firstOrNull { it.name == name } ?: BALL
@@ -404,7 +411,7 @@ fun Backdrop(
 ) {
     when {
         style == BackdropStyle.NONE -> Unit
-        style == BackdropStyle.REACTIVE && reactiveMode == ReactiveMode.BALL && !centerpiece -> Unit
+        style == BackdropStyle.REACTIVE && reactiveMode.isCenterpiece && !centerpiece -> Unit
         style == BackdropStyle.STARS -> Starfield(
             enabled = true,
             color = color,
@@ -546,6 +553,10 @@ private fun Animated(
                         BackdropStyle.REACTIVE -> when (reactiveMode) {
                             ReactiveMode.BALL -> reactiveBall(t, color, pulse, cover)
                             ReactiveMode.BARS -> reactiveBars(color, pulse, place, centerpiece)
+                            ReactiveMode.ENSO -> reactiveSksl(ReactiveSkslShader.enso, t, color, pulse, place)
+                            ReactiveMode.ECLIPSE -> reactiveSksl(ReactiveSkslShader.eclipse, t, color, pulse, place)
+                            ReactiveMode.HEX_GRID -> reactiveSksl(ReactiveSkslShader.hexGrid, t, color, pulse, place)
+                            ReactiveMode.NEON_HORIZON -> reactiveSksl(ReactiveSkslShader.neonHorizon, t, color, pulse, place)
                         }
                         else -> Unit
                     }

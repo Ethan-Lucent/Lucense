@@ -556,6 +556,76 @@ enum class AccentChoice(
         Color(0xFFEDEFF1), Color(0xFFDCDFE3),
         Color(0xFF4A4F54), Color(0xFF536175), Color(0xFF6A7585)
     ),
+    ULTRAVIOLET(
+        "Ultraviolet", "Ultraviolet", false, "Lucent Ultraviolet · github.com/joshuadav86/Lucid",
+        Color(0xFFB885F8),
+        Color(0xFF0C0914), Color(0xFF130F1D), Color(0xFF151120), Color(0xFF201A2F),
+        Color(0xFF2B2638), Color(0xFF3A3449),
+        Color(0xFFF3EAFF), Color(0xFFC2B4DA), Color(0xFF9889B3)
+    ),
+    ULTRAVIOLET_LIGHT(
+        "Ultraviolet Light", "Ultraviolet", true, "Lucent Ultraviolet (light) · github.com/joshuadav86/Lucid",
+        Color(0xFF7A42C8),
+        Color(0xFFEBE6F4), Color(0xFFF5F1FA), Color(0xFFFCF9FF), Color(0xFFEFEAF7),
+        Color(0xFFE2DBEE), Color(0xFFD1C7E2),
+        Color(0xFF20172E), Color(0xFF524566), Color(0xFF675A7B)
+    ),
+    EMERALD(
+        "Emerald", "Emerald", false, "Lucent Emerald · github.com/joshuadav86/Lucid",
+        Color(0xFF3BC998),
+        Color(0xFF07110E), Color(0xFF0E1A16), Color(0xFF101E19), Color(0xFF192B25),
+        Color(0xFF233831), Color(0xFF324B42),
+        Color(0xFFE8FFF6), Color(0xFFA8C8BC), Color(0xFF7F9F93)
+    ),
+    EMERALD_LIGHT(
+        "Emerald Light", "Emerald", true, "Lucent Emerald (light) · github.com/joshuadav86/Lucid",
+        Color(0xFF0A7855),
+        Color(0xFFE3EFEA), Color(0xFFEFF7F3), Color(0xFFF8FCFA), Color(0xFFEBF4F0),
+        Color(0xFFDCEAE4), Color(0xFFC8DCD4),
+        Color(0xFF12261F), Color(0xFF415E54), Color(0xFF547268)
+    ),
+    VELVET(
+        "Velvet", "Velvet", false, "Lucent Rosé · github.com/joshuadav86/Lucid",
+        Color(0xFFEE84BA),
+        Color(0xFF120B0E), Color(0xFF1B1216), Color(0xFF1E1418), Color(0xFF2A1E23),
+        Color(0xFF37282F), Color(0xFF49373F),
+        Color(0xFFFFEFF5), Color(0xFFD0B0BC), Color(0xFFA48591)
+    ),
+    VELVET_LIGHT(
+        "Velvet Light", "Velvet", true, "Lucent Rosé (light) · github.com/joshuadav86/Lucid",
+        Color(0xFFBD3E7F),
+        Color(0xFFF3E6EC), Color(0xFFFAF0F4), Color(0xFFFFF9FB), Color(0xFFF5E9EE),
+        Color(0xFFE9DAE1), Color(0xFFDAC6CF),
+        Color(0xFF2C1720), Color(0xFF624552), Color(0xFF775966)
+    ),
+    EMBER(
+        "Ember", "Ember", false, "Lucent Ember · github.com/joshuadav86/Lucid",
+        Color(0xFFF58B47),
+        Color(0xFF130B08), Color(0xFF1C120E), Color(0xFF1F1510), Color(0xFF2B1F1A),
+        Color(0xFF392A24), Color(0xFF4C3931),
+        Color(0xFFFFF1EA), Color(0xFFD3B4A6), Color(0xFFA7897B)
+    ),
+    EMBER_LIGHT(
+        "Ember Light", "Ember", true, "Lucent Ember (light) · github.com/joshuadav86/Lucid",
+        Color(0xFFB8450A),
+        Color(0xFFF4E9E3), Color(0xFFFBF2ED), Color(0xFFFFF9F6), Color(0xFFF6EAE4),
+        Color(0xFFEBDCD4), Color(0xFFDCC8BE),
+        Color(0xFF2C1B14), Color(0xFF624A3F), Color(0xFF775E53)
+    ),
+    IVORY(
+        "Ivory", "Ivory", false, "Lucent Ivory · github.com/joshuadav86/Lucid",
+        Color(0xFFEEEAE2),
+        Color(0xFF060605), Color(0xFF10100E), Color(0xFF131311), Color(0xFF1F1F1C),
+        Color(0xFF2B2B27), Color(0xFF3C3C37),
+        Color(0xFFF5F1E9), Color(0xFFC2BEB6), Color(0xFF96928A)
+    ),
+    IVORY_LIGHT(
+        "Ivory Light", "Ivory", true, "Lucent Ivory (light) · github.com/joshuadav86/Lucid",
+        Color(0xFF474239),
+        Color(0xFFEAE6DE), Color(0xFFF4F0E8), Color(0xFFFAF7F1), Color(0xFFEEEAE2),
+        Color(0xFFE2DDD3), Color(0xFFD1CBC0),
+        Color(0xFF1D1B17), Color(0xFF545047), Color(0xFF68635A)
+    ),
     CUSTOM(
         "Custom", "Custom", false, "Yours",
         Color(0xFFCBA6F7),

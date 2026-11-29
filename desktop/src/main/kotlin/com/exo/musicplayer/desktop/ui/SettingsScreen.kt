@@ -1,5 +1,8 @@
 package com.exo.musicplayer.desktop.ui
 
+import com.exo.musicplayer.compat.AudioDeviceConnectAction
+import com.exo.musicplayer.compat.AudioDeviceDisconnectAction
+import com.exo.musicplayer.compat.HealthStatus
 import com.exo.musicplayer.data.ProviderNotes
 import com.exo.musicplayer.desktop.system.Platform
 import androidx.compose.foundation.background
@@ -124,6 +127,11 @@ internal val settingsIndex: List<SettingEntry> = buildList {
     add(SettingEntry("Fade out on the sleep timer", "gentle ending", playback))
     add(SettingEntry("Crossfade", "overlap one song into the next", playback))
     add(SettingEntry("Media keys", "play pause next previous on the keyboard", playback))
+    if (Platform.isLinux) {
+        add(SettingEntry("Ignore pause from notifications and other apps", "don't pause notification mpris external stop", playback))
+    }
+    add(SettingEntry("When a new audio device connects", "audio output bluetooth headphones usb dac headset hdmi earbuds resume switch connect", playback))
+    add(SettingEntry("When an audio device disconnects", "audio output bluetooth headphones usb dac headset hdmi earbuds pause mute keep playing disconnect", playback))
     add(SettingEntry("Mouse side buttons", "back forward thumb buttons, previous next song, page history", playback))
     add(SettingEntry("Keep playing in the tray when the window is closed", "background system tray", playback))
     add(SettingEntry("Show the mini player while it's in the tray", "small window on top", playback))
@@ -138,6 +146,7 @@ internal val settingsIndex: List<SettingEntry> = buildList {
         it.glassSeeThrough != Glass.SEE_THROUGH_DEFAULT
     })
     add(SettingEntry("Colourful glow", "the glass background drifts through several hues, rainbow, calm, liquid glass", look))
+    add(SettingEntry("Refractive lens", "optical liquid glass lens refraction bevel dispersion transport bar pill", look))
     add(SettingEntry("Take the accent from the song's cover", "colours from the artwork", look))
     add(SettingEntry("Show notes when hovering", "tooltips, help text", look))
     add(SettingEntry("Show advanced options", "expert extra controls", look))
@@ -153,10 +162,12 @@ internal val settingsIndex: List<SettingEntry> = buildList {
     add(SettingEntry("Proxy", "connect through a proxy, socks, http, vpn", downloads, true) { it.proxyChanged() })
     if (Platform.isLinux) add(SettingEntry("Show each song as it starts", "desktop notification", links))
     add(SettingEntry("Show what you're playing on Discord", "rich presence, sharing", links))
+    add(SettingEntry("Scrobbling (Last.fm & ListenBrainz)", "scrobble last.fm listenbrainz history now playing", links))
     add(SettingEntry("Keyboard shortcuts", "keys, hotkeys", SettingsTab.KEYS))
     add(SettingEntry("Updates", "check for a new version", SettingsTab.ABOUT))
     add(SettingEntry("Tell me when an update is available", "update notice, new version at start, launch, notification, off", SettingsTab.ABOUT))
     add(SettingEntry("Backups", "back up favourites and playlists, restore", SettingsTab.ABOUT))
+    add(SettingEntry("LAN Sync (Phone ↔ PC)", "sync android phone wifi favourites playlists ratings pin", SettingsTab.ABOUT))
     add(SettingEntry("Data folder", "where Lucense keeps its files", SettingsTab.ABOUT))
     add(SettingEntry("Logs", "log files for bug reports", SettingsTab.ABOUT, true))
 }
@@ -273,6 +284,7 @@ fun SettingsScreen(controller: DesktopController, onChooseFolder: () -> File?) {
                     SettingsTab.INTEGRATIONS -> {
                         if (Platform.isLinux) DesktopNotificationSettings(controller)
                         SharingSettings(controller)
+                        ScrobblingSettings(controller)
                     }
                     SettingsTab.KEYS -> KeysSettings()
                     SettingsTab.ABOUT -> AboutSettings(controller)
@@ -504,6 +516,12 @@ private fun AppearanceSettings(controller: DesktopController) {
                     note = "The glass background drifts through several hues instead of staying close to your theme's colour."
                 ) { controller.glassRainbow = it }
                 Hint("The glass background drifts through several hues instead of staying close to your theme's colour.")
+                Spacer(Modifier.height(6.dp))
+                CheckRow(
+                    "Refractive lens",
+                    controller.glassRefractive,
+                    note = "Adds optical edge refraction and subtle dispersion to floating controls (transport bar and active pills) while keeping large panes fast."
+                ) { controller.glassRefractive = it }
             }
         }
         Spacer(Modifier.height(6.dp))
@@ -772,6 +790,37 @@ private fun PlaybackOptionsSettings(controller: DesktopController) {
                     "media controls with the song playing and its cover."
             }
         ) { controller.mediaKeysEnabled = it }
+        if (Platform.isLinux) {
+            Spacer(Modifier.height(14.dp))
+            CheckRow(
+                label = "Ignore pause from notifications and other apps",
+                checked = controller.ignoreExternalPause,
+                note = "Stops desktop notifications, calls or other apps from pausing playback over MPRIS. Your Play/Pause key still works."
+            ) { controller.ignoreExternalPause = it }
+        }
+        Spacer(Modifier.height(18.dp))
+        Text("When a new audio device connects", style = MaterialTheme.typography.titleMedium, color = Palette.Text)
+        Spacer(Modifier.height(6.dp))
+        SegmentedRow(
+            options = AudioDeviceConnectAction.entries,
+            selected = controller.deviceConnectAction,
+            label = { it.label },
+            onSelect = { controller.deviceConnectAction = it }
+        )
+        Spacer(Modifier.height(4.dp))
+        Hint(controller.deviceConnectAction.description)
+
+        Spacer(Modifier.height(14.dp))
+        Text("When an audio device disconnects", style = MaterialTheme.typography.titleMedium, color = Palette.Text)
+        Spacer(Modifier.height(6.dp))
+        SegmentedRow(
+            options = AudioDeviceDisconnectAction.entries,
+            selected = controller.deviceDisconnectAction,
+            label = { it.label },
+            onSelect = { controller.deviceDisconnectAction = it }
+        )
+        Spacer(Modifier.height(4.dp))
+        Hint(controller.deviceDisconnectAction.description)
         Spacer(Modifier.height(18.dp))
         Text("Mouse side buttons", style = MaterialTheme.typography.titleMedium, color = Palette.Text)
         Spacer(Modifier.height(8.dp))
@@ -979,6 +1028,97 @@ private fun SharingSettings(controller: DesktopController) {
 }
 
 @Composable
+private fun ScrobblingSettings(controller: DesktopController) {
+    Panel(Modifier.fillMaxWidth()) {
+        SectionTitle("Scrobbling")
+        Spacer(Modifier.height(10.dp))
+
+        CheckRow(
+            label = "Scrobble to Last.fm",
+            checked = controller.lastFmEnabled,
+            note = if (controller.lastFmSessionKey.isNotBlank()) {
+                "Connected to Last.fm. Songs played past half (or 4 minutes) are scrobbled."
+            } else {
+                "Enter your Last.fm Shared Secret and sign in once to start scrobbling."
+            }
+        ) { controller.lastFmEnabled = it }
+
+        if (controller.lastFmEnabled) {
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("API Key", style = MaterialTheme.typography.bodySmall, color = Palette.TextDim, modifier = Modifier.width(110.dp))
+                TextInput(
+                    value = controller.lastFmApiKey,
+                    onValueChange = { controller.lastFmApiKey = it.trim() },
+                    placeholder = "Last.fm API key",
+                    modifier = Modifier.width(280.dp)
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Shared Secret", style = MaterialTheme.typography.bodySmall, color = Palette.TextDim, modifier = Modifier.width(110.dp))
+                TextInput(
+                    value = controller.lastFmSecret,
+                    onValueChange = { controller.lastFmSecret = it.trim() },
+                    placeholder = "Required by Last.fm to sign scrobbles",
+                    modifier = Modifier.width(280.dp)
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            if (controller.lastFmSessionKey.isBlank()) {
+                var username by remember { mutableStateOf("") }
+                var password by remember { mutableStateOf("") }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextInput(
+                        value = username,
+                        onValueChange = { username = it },
+                        placeholder = "Last.fm username",
+                        modifier = Modifier.width(180.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    TextInput(
+                        value = password,
+                        onValueChange = { password = it },
+                        placeholder = "Password (not stored)",
+                        modifier = Modifier.width(180.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    AccentButton("Sign in") {
+                        controller.signInLastFm(username, password)
+                        password = ""
+                    }
+                }
+            } else {
+                GhostButton("Sign out of Last.fm") { controller.signOutLastFm() }
+            }
+            controller.lastFmNote?.let { note ->
+                Spacer(Modifier.height(6.dp))
+                Hint(note)
+            }
+        }
+
+        Spacer(Modifier.height(16.dp))
+        CheckRow(
+            label = "Scrobble to ListenBrainz",
+            checked = controller.listenBrainzEnabled,
+            note = "Open-source listening history. Only needs your User Token from listenbrainz.org/settings."
+        ) { controller.listenBrainzEnabled = it }
+        if (controller.listenBrainzEnabled) {
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("User Token", style = MaterialTheme.typography.bodySmall, color = Palette.TextDim, modifier = Modifier.width(110.dp))
+                TextInput(
+                    value = controller.listenBrainzToken,
+                    onValueChange = { controller.listenBrainzToken = it.trim() },
+                    placeholder = "From listenbrainz.org/settings",
+                    modifier = Modifier.width(280.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun AboutSettings(controller: DesktopController) {
     Panel(Modifier.fillMaxWidth()) {
         SectionTitle("About")
@@ -1006,6 +1146,18 @@ private fun AboutSettings(controller: DesktopController) {
                 )
             }
             GhostButton("Riff on GitHub") { openLink("https://github.com/rootscripts/riff") }
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Thanks to Lucent Audio", style = MaterialTheme.typography.bodyMedium, color = Palette.Text)
+                Hint(
+                    "The Ultraviolet, Emerald, Velvet, Ember and Ivory colour themes and the " +
+                        "Enso, Eclipse, Hex Grid and Neon Horizon reactive backgrounds are adapted " +
+                        "from Lucent by Joshua Davidson (MIT licensed)."
+                )
+            }
+            GhostButton("Lucent on GitHub") { openLink("https://github.com/joshuadav86/Lucid") }
         }
         Spacer(Modifier.height(12.dp))
         UpdateRow(controller, ::openLink)
@@ -1038,6 +1190,58 @@ private fun AboutSettings(controller: DesktopController) {
             }
         }
 
+        Spacer(Modifier.height(16.dp))
+        Text("LAN Sync (Phone ↔ PC & PC ↔ PC)", style = MaterialTheme.typography.bodyMedium, color = Palette.Text)
+        Spacer(Modifier.height(4.dp))
+        Hint(
+            controller.lanSyncNote
+                ?: "Sync favourites, ratings and playlists across your PCs and phones over local Wi-Fi — no cloud account needed."
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (controller.lanSyncRunning) {
+                GhostButton("Stop LAN Sync") { controller.toggleLanSync() }
+            } else {
+                AccentButton("Start LAN Sync") { controller.toggleLanSync() }
+            }
+            if (controller.lanSyncRunning) {
+                Column {
+                    Text(
+                        "Address: ${controller.lanSyncAddress}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Palette.Text
+                    )
+                    Text(
+                        "PIN: ${controller.lanSyncPin}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Palette.Accent
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        var peerAddr by remember { mutableStateOf("") }
+        var peerPin by remember { mutableStateOf("") }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextInput(
+                value = peerAddr,
+                onValueChange = { peerAddr = it.trim() },
+                placeholder = "Another PC (IP:port)",
+                modifier = Modifier.width(200.dp)
+            )
+            TextInput(
+                value = peerPin,
+                onValueChange = { peerPin = it.filter { ch -> ch.isDigit() }.take(6) },
+                placeholder = "6-digit PIN",
+                modifier = Modifier.width(110.dp)
+            )
+            GhostButton(if (controller.lanSyncBusy) "Syncing…" else "Sync with PC") {
+                controller.syncWithPeerPc(peerAddr, peerPin)
+            }
+        }
+
+        Spacer(Modifier.height(16.dp))
+        SystemHealthSection(controller)
         Spacer(Modifier.height(16.dp))
         GhostButton("Keyboard shortcuts", icon = Icons.Default.Keyboard) {
             controller.showShortcuts = true
@@ -1076,6 +1280,58 @@ private fun AboutSettings(controller: DesktopController) {
                 )
             }
             GhostButton("Open") { openFolder(LogFile.folder ?: File(AppDirs.root, "logs")) }
+        }
+    }
+}
+
+@Composable
+private fun SystemHealthSection(controller: DesktopController) {
+    val report = controller.diagnosticsReport
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("System health", style = MaterialTheme.typography.bodyMedium, color = Palette.Text)
+            Hint(
+                report?.environmentDetail?.takeIf { it.isNotBlank() }
+                    ?: "Audio backend, signal chain, media controls, and tool availability."
+            )
+        }
+        GhostButton("Refresh") { controller.refreshDiagnostics() }
+        Spacer(Modifier.width(8.dp))
+        GhostButton(if (controller.diagnosticsCopied) "Copied" else "Copy report") {
+            controller.copyDiagnosticsToClipboard()
+        }
+    }
+    if (report != null) {
+        Spacer(Modifier.height(8.dp))
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .background(Palette.Well)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            report.checks.forEach { item ->
+                val dotColor = when (item.status) {
+                    HealthStatus.OK -> Palette.Accent
+                    HealthStatus.WARNING -> Color(0xFFE5A93B)
+                    HealthStatus.UNAVAILABLE -> Color(0xFFE05A5A)
+                }
+                Row(verticalAlignment = Alignment.Top) {
+                    Box(
+                        Modifier
+                            .padding(top = 5.dp)
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(dotColor)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(item.name, style = MaterialTheme.typography.labelMedium, color = Palette.Text)
+                        Text(item.detail, style = MaterialTheme.typography.labelSmall, color = Palette.TextDim)
+                    }
+                }
+            }
         }
     }
 }

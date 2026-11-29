@@ -29,17 +29,17 @@ flowchart LR
     end
 
     subgraph PLAY["3. Listen & Shape Sound"]
-        C1["Gapless + Crossfade\n& Volume Levelling"]
-        C2["Live DSP Chain\n(Speed · Pitch · EQ · Reverb · 8D · Lo-Fi)"]
-        C3["Multi-Device Output\n& Game Ducking Hotkey"]
+        C1["Gapless + Crossfade\n& ReplayGain / R128 Levelling"]
+        C2["Live DSP Chain + AutoEQ\n(Speed · Pitch · 10-Band EQ · Bypass)"]
+        C3["Multi-Device Output,\nHotplug Policy & Game Ducking"]
         C4["Lossless Trimmer\n& A-B Loop"]
     end
 
     subgraph EXP["4. Experience & Explore"]
-        D1["Discover\n(2,200+ Genres · Charts · Your YouTube)"]
-        D2["Synced Lyrics\n(Translation · Offset · Fullscreen)"]
-        D3["Liquid Glass & 14 Themes\n(Cover Accent · Moving Backdrops)"]
-        D4["Desktop Shell\n(Mini Player · Tray · MPRIS · Discord)"]
+        D1["Discover & Scrobbling\n(2,200+ Genres · Last.fm · ListenBrainz)"]
+        D2["Synced Lyrics & LAN Sync\n(Translation · Wi-Fi PC ↔ Phone Sync)"]
+        D3["Hybrid Liquid Glass & 19 Themes\n(Refractive Lens · Reactive Shaders)"]
+        D4["OS Compatibility Layer\n(Tray · MPRIS · Android Auto · Widget)"]
     end
 
     IN --> ORG --> PLAY --> EXP
@@ -55,11 +55,12 @@ flowchart LR
 | Feature / Use Case | Windows | Linux | Android *(WIP)* |
 |---|:---:|:---:|:---:|
 | Gapless playback & configurable crossfade (2–12 s) | ✅ | ✅ | 🚧 |
-| Loudness levelling (measured once, files untouched) | ✅ | ✅ | 🚧 |
-| Real-time DSP: speed, pitch, 10-band EQ, reverb, distortion, lo-fi, tremolo, 8D, echo | ✅ | ✅ | 🚧 |
+| Loudness levelling (measured + standard ReplayGain & Opus R128 tags) | ✅ | ✅ | 🚧 |
+| Real-time DSP: speed, pitch, 10-band EQ, AutoEQ headphone profiles, DSP bypass, reverb, distortion, lo-fi, 8D | ✅ | ✅ | 🚧 |
 | Per-song remembered effect presets | ✅ | ✅ | 🚧 |
 | Simultaneous multi-device audio output (sample-locked) | ✅ | ✅ | 🚧 *(experimental)* |
-| Automatic output sample-rate matching (e.g. 48 kHz PipeWire) | ✅ | ✅ | — |
+| Audio device connect/disconnect policy (Bluetooth, USB DAC, headphones, HDMI) & stall recovery | ✅ | ✅ | 🚧 |
+| Automatic output sample-rate matching (e.g. 48 kHz PipeWire) & signal-chain clipping counter | ✅ | ✅ | 🚧 |
 | A-B loop repeat & lossless waveform trimmer (with optional baked FX) | ✅ | ✅ | — |
 | Sleep timer (15–90 min or end of song, smooth fade-out) | ✅ | ✅ | 🚧 |
 | Editable "Up next" queue, shuffle, repeat, resume on restart | ✅ | ✅ | 🚧 |
@@ -67,14 +68,14 @@ flowchart LR
 ### Library, Search & Tidying
 | Feature / Use Case | Windows | Linux | Android *(WIP)* |
 |---|:---:|:---:|:---:|
-| Folder library with automatic live file watching (files stay in place) | ✅ | ✅ | — *(copies shared files)* |
-| Telegram share-to-library workflow | — | — | 🚧 |
+| Folder library with live file watching (Desktop) / SAF watched folders auto-scan (Android) | ✅ | ✅ | 🚧 |
+| Telegram & URL share-to-library / share-to-downloader workflow | — | — | 🚧 |
 | Accent-insensitive search & filter grammar (`artist:`, `rating:4+`, `year:`, `added:30d`, `fav:`) | ✅ | ✅ | 🚧 |
 | Smart playlists, genre lists, Made for you, & plain-text export/import | ✅ | ✅ | 🚧 |
 | Album & artist pages with custom drag-to-reorder track order | ✅ | ✅ | 🚧 |
 | Acoustic duplicate finder (audio fingerprinting, catches mismatched names/bitrates) | ✅ | ✅ | 🚧 |
 | Bulk tools & selective Fix (tags, covers, lyrics, folder-tree names, Telegram header repair) | ✅ | ✅ | 🚧 |
-| One-click Revert to original file tags & plain-text library backups | ✅ | ✅ | 🚧 |
+| One-click Revert to original file tags, plain-text backups & local Wi-Fi LAN Sync (PC ↔ Phone & PC ↔ PC) | ✅ | ✅ | 🚧 |
 
 ### Identify, Discover, Stream & Download
 | Feature / Use Case | Windows | Linux | Android *(WIP)* |
@@ -94,15 +95,16 @@ flowchart LR
 | Synced LRC & plain lyrics (LRCLIB, NetEase, lyrics.ovh, Genius) + per-song timing offset | ✅ | ✅ | 🚧 |
 | Inline line-by-line lyrics translation (cached locally) & fullscreen karaoke view | ✅ | ✅ | 🚧 |
 | Detached always-accessible lyrics window | ✅ | ✅ | — |
-| 14 dark/light theme families (Radix, Catppuccin, Dracula, Tokyo Night, Nord, Gruvbox, etc.) + Custom editor | ✅ | ✅ | 🚧 |
+| 19 dark/light theme families (Radix, Catppuccin, Dracula, Tokyo Night, Nord, Lucent Audio, etc.) + Custom editor | ✅ | ✅ | 🚧 |
 | Dynamic accent colours extracted from playing cover art | ✅ | ✅ | 🚧 |
-| Liquid Glass theme (cached backdrop frosting, See-through & Colourful glow controls) | ✅ | ✅ | — |
-| Custom wallpaper & animated backdrops (Stars, Aurora, Fireflies, Snow, Waves, Reactive Ball/Bars) | ✅ | ✅ | 🚧 |
-| Custom frameless window with native OS drag/resize/snap & 1:1 DPI scaling | ✅ | ✅ | — |
-| Mini player, tray playback, single-instance handoff, drag songs out to apps/chats | ✅ | ✅ | — |
-| Global keyboard shortcuts, Command Palette (`Ctrl+K`), media keys / MPRIS, desktop notifications | ✅ | ✅ | — |
+| Scoped Hybrid Liquid Glass (cached backdrop frosting + SkSL/AGSL refractive optical lens & sheen) | ✅ | ✅ | 🚧 *(MiniPlayer)* |
+| Custom wallpaper & animated backdrops (Stars, Aurora, Fireflies, Snow, Waves, Reactive Ball/Bars/Enso/Eclipse/Hex Grid/Neon Horizon) | ✅ | ✅ | 🚧 |
+| Custom frameless window with native OS drag/resize/snap, generous hitboxes & 1:1 DPI scaling | ✅ | ✅ | — |
+| Mini player, tray playback, fast single-instance handoff, drag songs out to apps/chats | ✅ | ✅ | — |
+| Global keyboard shortcuts, Command Palette (`Ctrl+K`), media keys / MPRIS (+ Linux notification pause guard) | ✅ | ✅ | — |
+| System Compatibility Layer & System Health diagnostics (plus Android Auto, Home Screen widget & OEM battery guidance) | ✅ | ✅ | 🚧 |
 | Game-ducking global hotkey (`RegisterHotKey`) & Explorer *Open with* | ✅ | — | — |
-| Discord Rich Presence (local IPC pipe/socket, cover art & timer) | ✅ | ✅ | — |
+| Discord Rich Presence (local IPC) & optional Last.fm / ListenBrainz scrobbling | ✅ | ✅ | — |
 | Delta in-app updater (downloads only changed files from GitHub Releases) | ✅ | ✅ | — |
 
 ---
@@ -164,7 +166,8 @@ Lucense is **local-first**: there is no telemetry, analytics, crash reporting se
 - **Lyrics translation:** sends lyric text to Google Translate when you press *Translate*; translations are cached locally so repeat plays make no request.
 - **Weather / Moods:** fetches city-level weather from Open-Meteo over HTTPS using either a city you pick or an HTTPS IP geolocation lookup (`get.geojs.io` / `ipwho.is`).
 - **YouTube sign-in (optional):** sign-in cookies stay strictly on your device in Lucense's data folder (`0600` owner-only permissions on Linux) and are only passed to `yt-dlp` / `spotdl` for downloads and *Your YouTube*. YouTube may flag accounts that download heavily; a spare account is recommended.
-- **Discord Rich Presence:** communicates strictly over the local Discord IPC pipe/socket on your machine.
+- **Discord Rich Presence & optional scrobbling:** Discord communicates strictly over the local IPC pipe/socket; Last.fm and ListenBrainz scrobbling are off by default and only contact their APIs if you sign in or provide a token in Settings.
+- **Local Wi-Fi LAN Sync:** runs an opt-in, ephemeral 6-digit PIN HTTP endpoint strictly on your local network while enabled in Settings — no cloud account or external server.
 - **Updates:** queries `https://api.github.com/repos/Ethan-Lucent/Lucense/releases` and verifies downloaded files against SHA-256 hashes over HTTPS. Release binaries and manifests are not yet cryptographically code-signed.
 - **DRM notice:** Lucense does not bypass DRM. Encrypted services (Apple Music, Deezer, NetEase) are used for metadata/previews only; Spotify track, album, and playlist links read public track metadata and fetch matching recordings from YouTube via `yt-dlp` (with `spotdl` as fallback). Users are responsible for complying with the terms of third-party services and applicable copyright law.
 - **Reporting security issues:** please see [SECURITY.md](SECURITY.md) for private disclosure instructions.
@@ -215,7 +218,7 @@ Desktop builds (Windows and Linux) bundle unmodified upstream binaries so downlo
 - **Core UI & runtime:** Compose Multiplatform / Jetpack Compose & Skiko (Apache-2.0), Kotlin & Coroutines (Apache-2.0), AndroidX Media3 & Room (Apache-2.0), Coil (Apache-2.0).
 - **Audio & tags:** [JAudioTagger](https://bitbucket.org/ijabz/jaudiotagger) (LGPL-2.1), MP3SPI / VorbisSPI / JFLAC (LGPL-2.1), [sqlite-jdbc](https://github.com/xerial/sqlite-jdbc) (Apache-2.0).
 - **Desktop integration:** [JNA](https://github.com/java-native-access/jna) (Apache-2.0 / LGPL-2.1), [dbus-java](https://github.com/hypfvieh/dbus-java) (MIT).
-- **Design & feature inspiration:** **[Riff](https://github.com/rootscripts/riff)** by **rootscripts** (MIT, © 2026 rootscripts) inspired distortion, download formats, playlist link import, fullscreen/translated/timed lyrics, cover-derived accents, trimming, and streaming. Colour schemes credit Radix Colors, Catppuccin, Dracula, Tokyo Night, Rosé Pine, Nord, Gruvbox, Everforest, Solarized, One, and Ayu (full measurements in [docs/THEMES.md](docs/THEMES.md)).
+- **Design & feature inspiration:** **[Riff](https://github.com/rootscripts/riff)** by **rootscripts** (MIT, © 2026 rootscripts) inspired distortion, download formats, playlist link import, fullscreen/translated/timed lyrics, cover-derived accents, trimming, and streaming. **[Lucent Audio](https://github.com/joshuadav86/Lucid)** by **Joshua Davidson** (MIT) inspired the Ultraviolet, Emerald, Velvet, Ember, and Ivory theme families and the Enso, Eclipse, Hex Grid, and Neon Horizon reactive shaders. Colour schemes also credit Radix Colors, Catppuccin, Dracula, Tokyo Night, Rosé Pine, Nord, Gruvbox, Everforest, Solarized, One, and Ayu (full measurements in [docs/THEMES.md](docs/THEMES.md)).
 - **Artwork:** The Lucense cat logo and icon were drawn by **Stillinthedesert** ([@Stillinthedesert](https://t.me/Stillinthedesert) on Telegram, [@zeto0_2](https://www.tiktok.com/@zeto0_2) on TikTok).
 
 ---

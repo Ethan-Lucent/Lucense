@@ -112,6 +112,10 @@ fun main(args: Array<String>) {
     // Before anything has anything to say: from here on it is kept in a file too.
     LogFile.install(File(AppDirs.root, "logs"), AppVersion.name)
     lucense(args)
+    SingleInstance.stop()
+    // Ensure lingering non-daemon library threads (e.g. dbus-java / AWT tray on Linux)
+    // never keep a zombie JVM alive after the window closes and state is saved.
+    kotlin.system.exitProcess(0)
 }
 
 /**
@@ -142,11 +146,17 @@ private fun lucense(args: Array<String>) = application {
     // or the window is already in the tray) there is nothing to fade and it happens at once.
     var mainFade by remember { mutableStateOf<WindowFade?>(null) }
     val closeMain: () -> Unit = {
-        val leave = { if (!controller.closeToTray()) exitApplication() }
+        val leave = {
+            if (!controller.closeToTray()) {
+                SingleInstance.stop()
+                exitApplication()
+            }
+        }
         val fade = mainFade
         if (fade != null && controller.windowShown) fade.fadeOut(onDone = leave) else leave()
     }
     val quitMain: () -> Unit = {
+        SingleInstance.stop()
         val fade = mainFade
         if (fade != null && controller.windowShown) fade.fadeOut(onDone = ::exitApplication) else exitApplication()
     }

@@ -41,6 +41,9 @@ class MusicApp : Application() {
 
     val library: LibraryRepository by lazy { LibraryRepository(this) }
     val importer: TrackImporter by lazy { TrackImporter(this) }
+    val watchedFolders: com.exo.musicplayer.data.ingest.WatchedFolders by lazy {
+        com.exo.musicplayer.data.ingest.WatchedFolders(this)
+    }
     val stats: StatsRepository by lazy { StatsRepository(this) }
     val weather: WeatherRepository by lazy { WeatherRepository(this) }
     val shazam: ShazamClient by lazy { ShazamClient() }
@@ -50,6 +53,9 @@ class MusicApp : Application() {
     val audioOutputs: AudioOutputRepository by lazy { AudioOutputRepository(this) }
     val interruption: InterruptionSettings by lazy { InterruptionSettings(this) }
     val prefs: AppPrefs by lazy { AppPrefs(this) }
+    val compat: com.exo.musicplayer.compat.AndroidCompatibilityFacade by lazy {
+        com.exo.musicplayer.compat.AndroidCompatibilityFacade(this)
+    }
 
     /** YouTube's sign-in for yt-dlp, when the user has given one. */
     val youtubeCookies: com.exo.musicplayer.data.download.YouTubeCookies by lazy {
@@ -101,9 +107,13 @@ class MusicApp : Application() {
         // was playing last time - before anything on screen asks for it.
         playback.connect()
         appScope.launch {
+            // Defer cold-start housekeeping so first frame & playback bind get full I/O priority.
+            kotlinx.coroutines.delay(4_000L)
             // Storage the user cleared behind our back shouldn't leave ghost rows.
             library.pruneMissingFiles()
             importer.cleanupOrphans()
+            // Incrementally import any new audio files from persisted SAF watched folders.
+            watchedFolders.scanAll(importer)
         }
     }
 }

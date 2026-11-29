@@ -12,4 +12,12 @@
     <string name="import_open_library">Open library</string>
     <string name="import_play_now">Play now</string>
     <string name="import_dismiss">Done</string>
+
+    <string name="share_link_label">Download in Lucense</string>
+    <string name="shortcut_shuffle_short">Shuffle</string>
+    <string name="shortcut_shuffle_long">Shuffle library</string>
+    <string name="shortcut_identify_short">Identify</string>
+    <string name="shortcut_identify_long">Identify a song</string>
+    <string name="shortcut_download_short">Download</string>
+    <string name="shortcut_download_long">Download from link</string>
 </resources>

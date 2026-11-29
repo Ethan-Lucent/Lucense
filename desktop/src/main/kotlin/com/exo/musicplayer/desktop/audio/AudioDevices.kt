@@ -65,10 +65,26 @@ object AudioDevices {
      * stays 44.1 kHz until measured there. Whatever is chosen is tried on the
      * default device first, and 44.1 kHz is what's left if that fails.
      */
+    /**
+     * Non-blocking rate selection for instant startup on the UI thread.
+     *
+     * Avoids spawning `pactl info` or opening a blocking ALSA/PipeWire probe line
+     * before the window appears (which stalled relaunches while PipeWire was still
+     * tearing down the previous instance's stream). Uses the explicit property,
+     * user preference, or last cached server rate, falling back to 48 kHz on Linux
+     * and 44.1 kHz elsewhere.
+     */
+    fun playbackRateFast(preferred: Int = 0, cachedServerRate: Int = 0): Int {
+        val asked = System.getProperty("lucense.audio.rate")?.trim()?.toIntOrNull()?.takeIf { it in RATES }
+            ?: preferred.takeIf { it in RATES }
+            ?: cachedServerRate.takeIf { it in RATES }
+        return asked ?: if (com.exo.musicplayer.desktop.system.Platform.isLinux) 48_000 else 44_100
+    }
+
     fun playbackRate(preferred: Int = 0): Int {
         val asked = System.getProperty("lucense.audio.rate")?.trim()?.toIntOrNull()?.takeIf { it in RATES }
             ?: preferred.takeIf { it in RATES }
-        val chosen = asked ?: if (com.exo.musicplayer.desktop.system.Platform.isLinux) serverRate() ?: 48_000 else 44_100
+        val chosen = asked ?: if (com.exo.musicplayer.desktop.system.Platform.isLinux) detectServerRate() ?: 48_000 else 44_100
         val usable = chosen == 44_100 || openLine(null, format(chosen))?.let { it.close(); true } == true
         val rate = if (usable) chosen else 44_100
         System.err.println("Lucense: audio at $rate Hz" + if (rate != chosen) " ($chosen Hz couldn't be opened)" else "")
@@ -76,7 +92,7 @@ object AudioDevices {
     }
 
     /** The sound server's own rate, from pactl's default sample specification; null when there is no saying. */
-    private fun serverRate(): Int? = runCatching {
+    fun detectServerRate(): Int? = runCatching {
         val process = ProcessBuilder("pactl", "info").redirectErrorStream(true).start()
         val finished = process.waitFor(2, java.util.concurrent.TimeUnit.SECONDS)
         if (!finished) {

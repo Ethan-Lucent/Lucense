@@ -73,10 +73,14 @@ enum class BackdropStyle(val label: String, val note: String) {
     }
 }
 
-/** Reactive's two looks. */
+/** Reactive's visual modes (Android 13+ AGSL shaders with Canvas fallbacks on older Android). */
 enum class ReactiveMode(val label: String, val note: String) {
     BALL("Ball", "A glowing ball in the middle, ringed by the spectrum, that swells and shakes on the beat."),
-    BARS("Bars", "The output meter, across the bottom of the screen.");
+    BARS("Bars", "The output meter, across the bottom of the screen."),
+    ENSO("Enso", "A zen ink circle swept across the screen with beat ripples (adapted from Lucent Audio)."),
+    ECLIPSE("Eclipse", "A solar corona whose streamers stir with the music and flare on beats (adapted from Lucent Audio)."),
+    HEX_GRID("Hex Grid", "A cyberpunk hexagonal lattice pulsing across the spectrum (adapted from Lucent Audio)."),
+    NEON_HORIZON("Neon Horizon", "A perspective synthwave neon grid scrolling beneath a glowing horizon (adapted from Lucent Audio).");
 
     companion object {
         fun fromName(name: String?): ReactiveMode = entries.firstOrNull { it.name == name } ?: BALL
@@ -120,6 +124,10 @@ private fun motes(count: Int, seed: Int = 11): List<Mote> {
 class Pulse(bands: Int = 14) {
     val levels = FloatArray(bands.coerceAtLeast(4))
     var bass = 0f
+        private set
+    var mid = 0f
+        private set
+    var treble = 0f
         private set
     var energy = 0f
         private set
@@ -173,7 +181,10 @@ class Pulse(bands: Int = 14) {
             moved = max(moved, abs(step))
         }
         val lowEnd = (levels.size * 0.22f).toInt().coerceAtLeast(1)
+        val midEnd = (levels.size * 0.62f).toInt().coerceAtLeast(lowEnd + 1).coerceAtMost(levels.size)
         bass = average(0, lowEnd)
+        mid = average(lowEnd, midEnd)
+        treble = average(midEnd, levels.size)
         energy = average(0, levels.size)
 
         var raw = 0f
@@ -403,6 +414,10 @@ fun AppBackdrop(
                         BackdropStyle.REACTIVE -> when (reactiveMode) {
                             ReactiveMode.BALL -> reactiveBall(t, color, pulse)
                             ReactiveMode.BARS -> reactiveBars(color, pulse)
+                            ReactiveMode.ENSO,
+                            ReactiveMode.ECLIPSE,
+                            ReactiveMode.HEX_GRID,
+                            ReactiveMode.NEON_HORIZON -> AndroidReactiveShaders.drawMode(this, reactiveMode, t, color, pulse)
                         }
                         else -> Unit
                     }

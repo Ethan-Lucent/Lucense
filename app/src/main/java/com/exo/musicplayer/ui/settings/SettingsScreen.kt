@@ -1,6 +1,7 @@
 package com.exo.musicplayer.ui.settings
 
 import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -28,6 +30,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Search
@@ -56,14 +59,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.exo.musicplayer.BuildConfig
+import com.exo.musicplayer.compat.AndroidOem
+import com.exo.musicplayer.compat.HealthStatus
+import com.exo.musicplayer.compat.SystemDiagnosticsReport
 import com.exo.musicplayer.data.NameSearch
 import com.exo.musicplayer.data.ProviderNotes
 import com.exo.musicplayer.data.download.DownloadProxy
+import com.exo.musicplayer.data.ingest.WatchedFolder
 import com.exo.musicplayer.data.lyrics.LyricsTerm
 import com.exo.musicplayer.ui.UpdateState
 
@@ -96,6 +104,10 @@ class SettingsValues(
     val youtubeSignedIn: Boolean = false,
     /** Whether Android lets Lucense run in the background, off battery saving. */
     val backgroundAllowed: Boolean = true,
+    val oem: AndroidOem = AndroidOem.GENERIC,
+    val diagnostics: SystemDiagnosticsReport? = null,
+    val watchedFolders: List<WatchedFolder> = emptyList(),
+    val watchedScanBusy: Boolean = false,
     /** Shows extra tuning options across Settings and Appearance. */
     val advancedMode: Boolean = false,
     /** Shows the slim update card on the main screen when a newer version is available. */
@@ -120,6 +132,8 @@ class SettingsActions(
     val onContact: () -> Unit,
     /** Opens Riff's page, credited for the features adapted from it. */
     val onRiff: () -> Unit,
+    /** Opens Lucent Audio's GitHub page, credited for its MIT-licensed colour themes. */
+    val onLucentAudio: () -> Unit = {},
     val onCrossfade: (Int) -> Unit,
     val onLevelling: (Boolean) -> Unit,
     val onSleepFade: (Boolean) -> Unit,
@@ -131,6 +145,10 @@ class SettingsActions(
     val onDownloadProxy: (String) -> Unit,
     val onBackUp: () -> Unit,
     val onRestore: () -> Unit,
+    val onSyncWithPc: () -> Unit = {},
+    val onAddWatchedFolder: () -> Unit = {},
+    val onRemoveWatchedFolder: (String) -> Unit = {},
+    val onScanWatchedFolders: () -> Unit = {},
     val onCheckUpdate: () -> Unit,
     val onOpenUpdate: (String) -> Unit,
     val onUpdateNotice: (Boolean) -> Unit = {},
@@ -139,7 +157,10 @@ class SettingsActions(
     val onYouTubeSignIn: () -> Unit = {},
     val onYouTubeCookieFile: () -> Unit = {},
     val onYouTubeSignOut: () -> Unit = {},
-    val onAllowBackground: () -> Unit = {}
+    val onAllowBackground: () -> Unit = {},
+    val onOpenOemBattery: () -> Unit = {},
+    val onRefreshDiagnostics: () -> Unit = {},
+    val onCopyDiagnostics: () -> Unit = {}
 )
 
 private data class SettingIndexEntry(
@@ -151,14 +172,15 @@ private data class SettingIndexEntry(
 )
 
 private val ANDROID_SETTINGS_INDEX: List<SettingIndexEntry> = listOf(
+    SettingIndexEntry("Watched folders", "auto import saf folder scan new music", SettingsTab.LIBRARY),
     SettingIndexEntry("Lyrics search", "which words are used to look up lyrics", SettingsTab.LIBRARY, true) { it.lyricsOrCoversChanged },
     SettingIndexEntry("Lyrics services", "which sites are asked for lyrics", SettingsTab.LIBRARY, true) { it.lyricsOrCoversChanged },
     SettingIndexEntry("Cover art services", "where covers come from", SettingsTab.LIBRARY, true) { it.lyricsOrCoversChanged },
-    SettingIndexEntry("Sound", "calls and interruptions", SettingsTab.PLAYBACK),
+    SettingIndexEntry("Sound", "calls, interruptions, bluetooth usb headphones connect disconnect", SettingsTab.PLAYBACK),
     SettingIndexEntry("Crossfade", "overlap one song into the next", SettingsTab.PLAYBACK),
-    SettingIndexEntry("Even out volumes", "same loudness for every song, normalise, levelling", SettingsTab.PLAYBACK),
+    SettingIndexEntry("Even out volumes", "same loudness for every song, normalise, levelling, replaygain", SettingsTab.PLAYBACK),
     SettingIndexEntry("Fade out the sleep timer", "gentle ending", SettingsTab.PLAYBACK),
-    SettingIndexEntry("Keep playing with the screen off", "background battery saving", SettingsTab.PLAYBACK),
+    SettingIndexEntry("Keep playing with the screen off", "background battery saving oem", SettingsTab.PLAYBACK),
     SettingIndexEntry("Appearance", "theme, colour scheme, backgrounds, wallpaper, lyric colours", SettingsTab.APPEARANCE),
     SettingIndexEntry("Show advanced options", "expert extra controls", SettingsTab.APPEARANCE),
     SettingIndexEntry("Download options", "format, quality, embed cover art, SponsorBlock, playlist", SettingsTab.DOWNLOADS),
@@ -166,10 +188,12 @@ private val ANDROID_SETTINGS_INDEX: List<SettingIndexEntry> = listOf(
     SettingIndexEntry("Proxy for downloads", "socks, http, vpn proxy", SettingsTab.DOWNLOADS, true) { it.proxyChanged },
     SettingIndexEntry("Updates", "check for a new version", SettingsTab.ABOUT),
     SettingIndexEntry("Tell me when an update is available", "update notice, banner, notification", SettingsTab.ABOUT),
-    SettingIndexEntry("Backups", "back up favourites, ratings, plays and playlists, restore", SettingsTab.ABOUT),
+    SettingIndexEntry("Backups & LAN Sync", "back up favourites, ratings, plays and playlists, restore, sync with pc wifi", SettingsTab.ABOUT),
+    SettingIndexEntry("System health", "diagnostics audio hardware compatibility permissions", SettingsTab.ABOUT),
     SettingIndexEntry("Logs", "log files for bug reports", SettingsTab.ABOUT, true),
     SettingIndexEntry("Contact me", "telegram, bugs, requests", SettingsTab.ABOUT),
-    SettingIndexEntry("Thanks to Riff", "credits, open source", SettingsTab.ABOUT)
+    SettingIndexEntry("Thanks to Riff", "credits, open source", SettingsTab.ABOUT),
+    SettingIndexEntry("Thanks to Lucent Audio", "credits, themes, open source", SettingsTab.ABOUT)
 )
 
 @Composable
@@ -244,7 +268,6 @@ fun SettingsScreen(values: SettingsValues, actions: SettingsActions, modifier: M
                 }
             }
         }
-
         if (query.isNotBlank()) {
             val found = remember(query) {
                 ANDROID_SETTINGS_INDEX
@@ -349,6 +372,49 @@ fun SettingsScreen(values: SettingsValues, actions: SettingsActions, modifier: M
 
 @Composable
 private fun LibrarySettingsTab(values: SettingsValues, actions: SettingsActions) {
+    Section("Watched folders")
+    Setting(
+        "Auto-import new music from folders",
+        "Pick any folder via Android's folder picker. Lucense checks it on startup and whenever you tap Scan now — no extra storage permission needed."
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = actions.onAddWatchedFolder) {
+                Icon(Icons.Default.FolderOpen, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Add folder…")
+            }
+            if (values.watchedFolders.isNotEmpty()) {
+                OutlinedButton(
+                    onClick = actions.onScanWatchedFolders,
+                    enabled = !values.watchedScanBusy
+                ) {
+                    Text(if (values.watchedScanBusy) "Scanning…" else "Scan now")
+                }
+            }
+        }
+        if (values.watchedFolders.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                values.watchedFolders.forEach { folder ->
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            folder.label,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(onClick = { actions.onRemoveWatchedFolder(folder.uri) }) {
+                            Icon(Icons.Default.Close, contentDescription = "Remove folder", modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     val showLyricsAndCovers = advancedRowShown(values.advancedMode, values.lyricsOrCoversChanged)
     if (showLyricsAndCovers) {
         Section("Lyrics and artwork")
@@ -450,14 +516,24 @@ private fun PlaybackSettingsTab(values: SettingsValues, actions: SettingsActions
     Setting(
         "Keep playing with the screen off",
         if (values.backgroundAllowed) {
-            "Lucense may run in the background, so Android won't stop the music to save battery."
+            if (values.oem.aggressiveBackgroundKiller) {
+                "Android battery saving is off for Lucense. On ${values.oem.skinName}: ${values.oem.guidance}"
+            } else {
+                "Lucense may run in the background, so Android won't stop the music to save battery."
+            }
         } else {
-            "To save battery, Android can stop Lucense once the screen is off, and on many phones that " +
-                "cuts the music off. Allow it to run in the background and it won't."
+            "To save battery, Android can stop Lucense once the screen is off. ${values.oem.guidance}"
         }
     ) {
-        if (!values.backgroundAllowed) {
-            OutlinedButton(onClick = actions.onAllowBackground) { Text("Allow") }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (!values.backgroundAllowed) {
+                OutlinedButton(onClick = actions.onAllowBackground) { Text("Allow") }
+            }
+            if (values.oem.aggressiveBackgroundKiller) {
+                OutlinedButton(onClick = actions.onOpenOemBattery) {
+                    Text("${values.oem.label} settings")
+                }
+            }
         }
     }
 }
@@ -595,6 +671,59 @@ private fun AboutSettingsTab(values: SettingsValues, actions: SettingsActions) {
                 Text("Restore…")
             }
         }
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(onClick = actions.onSyncWithPc) {
+            Text("Sync with PC over Wi-Fi…")
+        }
+    }
+
+    Section("System health")
+    Setting(
+        title = values.diagnostics?.environmentDetail?.takeIf { it.isNotBlank() } ?: "Device compatibility",
+        note = values.diagnostics?.osDetail ?: "Audio hardware, permissions, and background playback health."
+    ) {
+        val report = values.diagnostics
+        if (report != null) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                report.checks.forEach { item ->
+                    val dotColor = when (item.status) {
+                        HealthStatus.OK -> MaterialTheme.colorScheme.primary
+                        HealthStatus.WARNING -> Color(0xFFE5A93B)
+                        HealthStatus.UNAVAILABLE -> MaterialTheme.colorScheme.error
+                    }
+                    Row(verticalAlignment = Alignment.Top) {
+                        Box(
+                            Modifier
+                                .padding(top = 6.dp)
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(dotColor)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(item.name, style = MaterialTheme.typography.labelLarge)
+                            Text(
+                                item.detail,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = actions.onRefreshDiagnostics) { Text("Refresh") }
+            OutlinedButton(onClick = actions.onCopyDiagnostics) { Text("Copy report") }
+        }
     }
 
     if (values.advancedMode) {
@@ -614,6 +743,12 @@ private fun AboutSettingsTab(values: SettingsValues, actions: SettingsActions) {
         "Thanks to Riff",
         "Several features are adapted from Riff by rootscripts, a free desktop music player (MIT)",
         actions.onRiff
+    )
+    LinkRow(
+        Icons.Default.Favorite,
+        "Thanks to Lucent Audio",
+        "Ultraviolet, Emerald, Velvet and Ivory themes and Enso, Eclipse, Hex Grid & Neon Horizon shaders are adapted from Lucent by Joshua Davidson (MIT)",
+        actions.onLucentAudio
     )
 
     Spacer(Modifier.height(24.dp))

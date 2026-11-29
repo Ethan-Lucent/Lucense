@@ -1,7 +1,20 @@
 package com.exo.musicplayer.desktop.data
 
+import com.exo.musicplayer.compat.AudioDeviceConnectAction
+import com.exo.musicplayer.compat.AudioDeviceDisconnectAction
+import com.exo.musicplayer.compat.AudioDeviceTracker
+import com.exo.musicplayer.compat.SystemDiagnosticsReport
+import com.exo.musicplayer.data.sync.LanSyncProtocol
+import com.exo.musicplayer.data.sync.LanSyncSnapshot
+import com.exo.musicplayer.data.sync.SyncPlaylist
+import com.exo.musicplayer.data.sync.SyncTrackKey
+import com.exo.musicplayer.data.sync.SyncTrackMeta
+import com.exo.musicplayer.desktop.system.DesktopAudioHotplugMonitor
+import com.exo.musicplayer.desktop.system.DesktopCompatibilityFacade
+import com.exo.musicplayer.desktop.system.LanSyncServer
 import com.exo.musicplayer.desktop.system.Platform
 import com.exo.musicplayer.desktop.system.Mpris
+import com.exo.musicplayer.desktop.system.SystemWakeMonitor
 import com.exo.musicplayer.desktop.ui.Glass
 import com.exo.musicplayer.desktop.ui.Advanced
 import com.exo.musicplayer.desktop.ui.Notes
@@ -196,7 +209,7 @@ class DesktopController(parent: CoroutineScope) {
 
     val settings = DesktopSettings()
     val store = DesktopStore(AppDirs.database)
-    val engine = PlaybackEngine(AudioDevices.playbackRate(settings.outputRate))
+    val engine = PlaybackEngine(AudioDevices.playbackRateFast(settings.outputRate, settings.cachedServerRate))
 
     /** The playing song read ahead, for the Waves background. */
     val songGraph = SongGraph(engine)
@@ -611,11 +624,30 @@ class DesktopController(parent: CoroutineScope) {
             engine.trackGain = gainFor(engine.status.value.track)
         }
 
-    /** What a track is multiplied by, or 1 when it has not been measured. */
+    /** Cached standard ReplayGain tags read lazily off-thread for tracks without a measured level. */
+    private val replayGainCache = java.util.concurrent.ConcurrentHashMap<String, com.exo.musicplayer.data.audio.ReplayGainInfo>()
+    private val replayGainChecked = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /** What a track is multiplied by, using measured loudness first and standard ReplayGain tags as fallback. */
     fun gainFor(track: DesktopTrack?): Float {
         if (!levelling || track == null) return 1f
-        val measured = levels[track.file.absolutePath] ?: return 1f
-        return Loudness.gainFor(measured.first, measured.second)
+        val path = track.file.absolutePath
+        levels[path]?.let { measured ->
+            return Loudness.gainFor(measured.first, measured.second)
+        }
+        replayGainCache[path]?.let { return it.linearGain() }
+        if (replayGainChecked.add(path)) {
+            scope.launch {
+                val found = io { com.exo.musicplayer.data.audio.ReplayGainInfo.readFromFile(track.file) }
+                if (found != null) {
+                    replayGainCache[path] = found
+                    if (levelling && engine.status.value.track?.file?.absolutePath == path) {
+                        engine.trackGain = found.linearGain()
+                    }
+                }
+            }
+        }
+        return 1f
     }
 
     fun listenedMsOf(track: DesktopTrack): Long = listenTimes[track.file.absolutePath] ?: 0L
@@ -804,6 +836,33 @@ class DesktopController(parent: CoroutineScope) {
         set(value) {
             fxState.value = value
             engine.effects.use(value)
+        }
+
+    private val dspBypassState = mutableStateOf(settings.dspBypass)
+
+    /** Bypasses speed, pitch, EQ, character FX, and reverb so PCM passes through cleanly. */
+    var dspBypass: Boolean
+        get() = dspBypassState.value
+        set(value) {
+            dspBypassState.value = value
+            settings.dspBypass = value
+            engine.effects.dspBypass = value
+        }
+
+    private val deviceConnectState = mutableStateOf(AudioDeviceConnectAction.fromName(settings.deviceConnectAction))
+    var deviceConnectAction: AudioDeviceConnectAction
+        get() = deviceConnectState.value
+        set(value) {
+            deviceConnectState.value = value
+            settings.deviceConnectAction = value.name
+        }
+
+    private val deviceDisconnectState = mutableStateOf(AudioDeviceDisconnectAction.fromName(settings.deviceDisconnectAction))
+    var deviceDisconnectAction: AudioDeviceDisconnectAction
+        get() = deviceDisconnectState.value
+        set(value) {
+            deviceDisconnectState.value = value
+            settings.deviceDisconnectAction = value.name
         }
 
     private val volumeState = mutableStateOf(settings.volume)
@@ -1153,6 +1212,14 @@ class DesktopController(parent: CoroutineScope) {
             settings.glassRainbow = value
         }
 
+    /** Optical refraction lens on floating glass controls (Settings > Appearance). */
+    var glassRefractive: Boolean
+        get() = Glass.refractiveLens
+        set(value) {
+            Glass.refractiveLens = value
+            settings.glassRefractive = value
+        }
+
     /**
      * Whether resting the mouse on a menu item shows its note. [Notes.on] is
      * already Compose state, so it is the mirror; this keeps it and the
@@ -1215,6 +1282,7 @@ class DesktopController(parent: CoroutineScope) {
         Glass.on = settings.glass
         Glass.seeThrough = settings.glassSeeThrough.coerceIn(0f, 1f)
         Glass.colourful = settings.glassRainbow
+        Glass.refractiveLens = settings.glassRefractive
         Notes.on = settings.hoverNotes
         Advanced.on = settings.advancedMode
         UiScale.factor = settings.uiScale.coerceIn(UI_SCALES.first().second, UI_SCALES.last().second)
@@ -1750,6 +1818,15 @@ class DesktopController(parent: CoroutineScope) {
 
     private val mediaKeys = MediaKeys()
     private val mediaKeysState = mutableStateOf(settings.mediaKeys)
+    private val ignoreExternalPauseState = mutableStateOf(settings.ignoreExternalPause)
+
+    /** Linux: when on, external MPRIS Pause/Stop requests (e.g. from notifications or other apps) are ignored. */
+    var ignoreExternalPause: Boolean
+        get() = ignoreExternalPauseState.value
+        set(value) {
+            ignoreExternalPauseState.value = value
+            settings.ignoreExternalPause = value
+        }
 
     /** Covers handed to the Linux desktop, by song path: a file:// address, or blank for none or not yet. */
     private val desktopCovers = java.util.concurrent.ConcurrentHashMap<String, String>()
@@ -1759,14 +1836,29 @@ class DesktopController(parent: CoroutineScope) {
      * calls arrive on a D-Bus thread and each hops to the UI thread.
      */
     private val mpris: Mpris? = if (!Platform.isLinux) null else Mpris(object : Mpris.Actions {
-        override fun playPause() { scope.launch { togglePlay() } }
+        override fun playPause() {
+            System.err.println("Lucense: MPRIS PlayPause")
+            scope.launch { togglePlay() }
+        }
         override fun play() {
             scope.launch { if (!engine.status.value.playing && engine.status.value.track != null) togglePlay() }
         }
-        override fun pause() { scope.launch { if (engine.status.value.playing) togglePlay() } }
+        override fun pause() {
+            if (ignoreExternalPause) {
+                System.err.println("Lucense: ignored external pause (MPRIS Pause)")
+                return
+            }
+            System.err.println("Lucense: paused by MPRIS Pause")
+            scope.launch { if (engine.status.value.playing) togglePlay() }
+        }
         override fun next() { scope.launch { this@DesktopController.next() } }
         override fun previous() { scope.launch { this@DesktopController.previous() } }
         override fun stop() {
+            if (ignoreExternalPause) {
+                System.err.println("Lucense: ignored external stop (MPRIS Stop)")
+                return
+            }
+            System.err.println("Lucense: stopped by MPRIS Stop")
             scope.launch {
                 engine.stop()
                 tellDiscord()
@@ -2067,11 +2159,111 @@ class DesktopController(parent: CoroutineScope) {
 
     // ---- Listening history --------------------------------------------------
 
+    // ---- Scrobbling (Last.fm & ListenBrainz) --------------------------------
+
+    private val lastFmEnabledState = mutableStateOf(settings.lastFmEnabled)
+    var lastFmEnabled: Boolean
+        get() = lastFmEnabledState.value
+        set(value) {
+            lastFmEnabledState.value = value
+            settings.lastFmEnabled = value
+        }
+
+    private val lastFmApiKeyState = mutableStateOf(settings.lastFmApiKey)
+    var lastFmApiKey: String
+        get() = lastFmApiKeyState.value
+        set(value) {
+            lastFmApiKeyState.value = value
+            settings.lastFmApiKey = value
+        }
+
+    private val lastFmSecretState = mutableStateOf(settings.lastFmSecret)
+    var lastFmSecret: String
+        get() = lastFmSecretState.value
+        set(value) {
+            lastFmSecretState.value = value
+            settings.lastFmSecret = value
+        }
+
+    private val lastFmSessionKeyState = mutableStateOf(settings.lastFmSessionKey)
+    var lastFmSessionKey: String
+        get() = lastFmSessionKeyState.value
+        set(value) {
+            lastFmSessionKeyState.value = value
+            settings.lastFmSessionKey = value
+        }
+
+    var lastFmNote by mutableStateOf<String?>(null)
+        private set
+
+    fun signInLastFm(username: String, password: String) {
+        lastFmNote = "Signing in…"
+        scope.launch {
+            val res = io {
+                com.exo.musicplayer.data.scrobble.LastFmClient.authenticateMobile(
+                    apiKey = lastFmApiKey,
+                    sharedSecret = lastFmSecret,
+                    username = username,
+                    password = password
+                )
+            }
+            res.fold(
+                onSuccess = { sk ->
+                    lastFmSessionKey = sk
+                    lastFmEnabled = true
+                    lastFmNote = "Signed in to Last.fm."
+                },
+                onFailure = { err ->
+                    lastFmNote = err.message ?: "Last.fm sign-in failed."
+                }
+            )
+        }
+    }
+
+    fun signOutLastFm() {
+        lastFmSessionKey = ""
+        lastFmNote = "Signed out."
+    }
+
+    private val listenBrainzEnabledState = mutableStateOf(settings.listenBrainzEnabled)
+    var listenBrainzEnabled: Boolean
+        get() = listenBrainzEnabledState.value
+        set(value) {
+            listenBrainzEnabledState.value = value
+            settings.listenBrainzEnabled = value
+        }
+
+    private val listenBrainzTokenState = mutableStateOf(settings.listenBrainzToken)
+    var listenBrainzToken: String
+        get() = listenBrainzTokenState.value
+        set(value) {
+            listenBrainzTokenState.value = value
+            settings.listenBrainzToken = value
+        }
+
+    private var activeScrobble: com.exo.musicplayer.data.scrobble.ScrobbleTrack? = null
+
     private fun openListenEvent(track: DesktopTrack) {
         val open = OpenPlay(track.file.absolutePath)
         openPlay = open
         val group = weather?.condition?.name
         scope.launch { open.rowId.complete(io { store.startPlay(open.path, group) }) }
+
+        val scrobble = com.exo.musicplayer.data.scrobble.ScrobbleTrack(
+            title = track.title,
+            artist = track.displayArtist,
+            album = track.album,
+            durationMs = track.durationMs
+        )
+        activeScrobble = scrobble
+        if (lastFmEnabled && lastFmSessionKey.isNotBlank() && lastFmSecret.isNotBlank()) {
+            val key = lastFmApiKey; val sec = lastFmSecret; val sk = lastFmSessionKey
+            scope.launch { io { com.exo.musicplayer.data.scrobble.LastFmClient.updateNowPlaying(key, sec, sk, scrobble) } }
+        }
+        if (listenBrainzEnabled && listenBrainzToken.isNotBlank()) {
+            val tok = listenBrainzToken
+            scope.launch { io { com.exo.musicplayer.data.scrobble.ListenBrainzClient.updateNowPlaying(tok, scrobble) } }
+        }
     }
 
     /**
@@ -2083,7 +2275,19 @@ class DesktopController(parent: CoroutineScope) {
     fun closeListenEvent(listenedMs: Long? = null) {
         val open = openPlay ?: return
         openPlay = null
+        val finishedScrobble = activeScrobble
+        activeScrobble = null
         val listened = listenedMs ?: engine.status.value.positionMs
+        if (finishedScrobble != null && com.exo.musicplayer.data.scrobble.ScrobbleRules.qualifies(listened, finishedScrobble.durationMs)) {
+            if (lastFmEnabled && lastFmSessionKey.isNotBlank() && lastFmSecret.isNotBlank()) {
+                val key = lastFmApiKey; val sec = lastFmSecret; val sk = lastFmSessionKey
+                scope.launch { io { com.exo.musicplayer.data.scrobble.LastFmClient.scrobble(key, sec, sk, finishedScrobble) } }
+            }
+            if (listenBrainzEnabled && listenBrainzToken.isNotBlank()) {
+                val tok = listenBrainzToken
+                scope.launch { io { com.exo.musicplayer.data.scrobble.ListenBrainzClient.scrobble(tok, finishedScrobble) } }
+            }
+        }
         scope.launch {
             val id = open.rowId.await()
             if (id < 0) return@launch
@@ -5119,18 +5323,317 @@ class DesktopController(parent: CoroutineScope) {
 
     fun revealBackups() = Explorer.reveal(Backup.folder)
 
+    // ---- Cross-device LAN Sync (PC <-> Android & PC <-> PC) -----------------
+
+    var lanSyncRunning by mutableStateOf(false)
+        private set
+    var lanSyncAddress by mutableStateOf("")
+        private set
+    var lanSyncPin by mutableStateOf("")
+        private set
+    var lanSyncNote by mutableStateOf<String?>(null)
+        private set
+    var lanSyncBusy by mutableStateOf(false)
+        private set
+
+    private val lanSyncServer = LanSyncServer(::handleLanSync)
+
+    fun toggleLanSync() {
+        if (lanSyncServer.running) {
+            lanSyncServer.stop()
+            lanSyncRunning = false
+            lanSyncAddress = ""
+            lanSyncPin = ""
+            lanSyncNote = "LAN Sync stopped."
+            return
+        }
+        scope.launch {
+            val started = io { lanSyncServer.start() }
+            started.onSuccess { (addr, pin) ->
+                lanSyncRunning = true
+                lanSyncAddress = addr
+                lanSyncPin = pin
+                lanSyncNote = "Ready on local Wi-Fi. Connect from Lucense Android or another PC."
+            }.onFailure { err ->
+                lanSyncRunning = false
+                lanSyncNote = "Could not start LAN Sync: ${err.message ?: "unknown error"}"
+            }
+        }
+    }
+
+    /** Direct PC <-> PC sync client: exchanges snapshots with another running Lucense Desktop. */
+    fun syncWithPeerPc(address: String, pin: String) {
+        if (lanSyncBusy) return
+        val cleanAddr = address.trim().removePrefix("http://").removePrefix("https://").trimEnd('/')
+        val cleanPin = pin.trim()
+        if (!cleanAddr.contains(':') || cleanPin.length != 6) {
+            lanSyncNote = "Enter peer PC address (IP:port) and 6-digit PIN."
+            return
+        }
+        lanSyncBusy = true
+        lanSyncNote = "Syncing with $cleanAddr…"
+        scope.launch {
+            val result = io {
+                runCatching {
+                    val outgoing = buildLanSyncSnapshot()
+                    val url = java.net.URI("http://$cleanAddr${LanSyncProtocol.PATH_SYNC}").toURL()
+                    val conn = (url.openConnection() as java.net.HttpURLConnection).apply {
+                        requestMethod = "POST"
+                        doOutput = true
+                        connectTimeout = 8_000
+                        readTimeout = 15_000
+                        setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                        setRequestProperty(LanSyncProtocol.HEADER_PIN, cleanPin)
+                    }
+                    val body = try {
+                        conn.outputStream.use { it.write(outgoing.toJson().toByteArray(Charsets.UTF_8)) }
+                        val code = conn.responseCode
+                        val text = (if (code in 200..299) conn.inputStream else conn.errorStream)
+                            ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                        if (code !in 200..299) error(text.ifBlank { "Sync failed (HTTP $code)" })
+                        text
+                    } finally {
+                        conn.disconnect()
+                    }
+                    val incoming = LanSyncSnapshot.fromJson(body) ?: error("Peer PC returned unreadable data.")
+                    handleLanSync(incoming).second
+                }
+            }
+            lanSyncBusy = false
+            result.onSuccess { note -> lanSyncNote = note }
+                .onFailure { err -> lanSyncNote = err.message ?: "Could not reach peer PC." }
+        }
+    }
+
+    private fun buildLanSyncSnapshot(): LanSyncSnapshot {
+        val currentTracks = tracks
+        val byPath = currentTracks.associateBy { it.file.absolutePath }
+        val finalFavs = store.favourites()
+        val finalRatings = store.ratings()
+        val playCounts = store.playCountByPath()
+        val listened = store.listenTimeByPath()
+        val finalPlaylists = store.playlists()
+
+        val trackMetas = currentTracks.map { t ->
+            val path = t.file.absolutePath
+            SyncTrackMeta(
+                artist = t.displayArtist,
+                title = t.title,
+                favorite = path in finalFavs,
+                rating = finalRatings[path] ?: 0,
+                playCount = playCounts[path] ?: 0,
+                listenedMs = listened[path] ?: 0L
+            )
+        }
+        val playlistSnapshots = finalPlaylists.map { pl ->
+            val items = store.playlistPaths(pl.id).mapNotNull { path ->
+                byPath[path]?.let { SyncTrackKey(it.displayArtist, it.title) }
+            }
+            SyncPlaylist(pl.name, items)
+        }
+        return LanSyncSnapshot(
+            deviceName = "Lucense Desktop (${Platform.systemName})",
+            tracks = trackMetas,
+            playlists = playlistSnapshots
+        )
+    }
+
+    private fun handleLanSync(incoming: LanSyncSnapshot): Pair<LanSyncSnapshot, String> {
+        val currentTracks = tracks
+        val byKey = currentTracks.groupBy { LanSyncProtocol.normalizeKey(it.displayArtist, it.title) }
+        val currentFavs = store.favourites()
+        val currentRatings = store.ratings()
+        val existingByName = store.playlists().associateBy { it.name.trim().lowercase() }
+
+        var matched = 0
+        var favsAdded = 0
+        var ratingsAdded = 0
+        var playlistsUpdated = 0
+
+        for (meta in incoming.tracks) {
+            val local = byKey[meta.normalized]?.firstOrNull() ?: continue
+            val path = local.file.absolutePath
+            matched++
+            if (meta.favorite && path !in currentFavs) {
+                store.setFavourite(path, true)
+                favsAdded++
+            }
+            if (meta.rating > 0 && (currentRatings[path] ?: 0) == 0) {
+                store.setRating(path, meta.rating.coerceIn(1, 5))
+                ratingsAdded++
+            }
+        }
+        for (pl in incoming.playlists) {
+            val cleanName = pl.name.trim()
+            if (cleanName.isEmpty()) continue
+            val paths = pl.tracks.mapNotNull { byKey[it.normalized]?.firstOrNull()?.file?.absolutePath }.distinct()
+            if (paths.isEmpty()) continue
+            val existing = existingByName[cleanName.lowercase()]
+            if (existing == null) {
+                val id = store.createPlaylist(cleanName)
+                store.addToPlaylist(id, paths)
+                playlistsUpdated++
+            } else {
+                val currentPaths = store.playlistPaths(existing.id).toSet()
+                val missing = paths.filter { it !in currentPaths }
+                if (missing.isNotEmpty()) {
+                    store.addToPlaylist(existing.id, missing)
+                    playlistsUpdated++
+                }
+            }
+        }
+
+        val finalFavs = store.favourites()
+        val finalRatings = store.ratings()
+        val outgoing = buildLanSyncSnapshot()
+        val note = "Synced with ${incoming.deviceName}: $matched matched · +$favsAdded favs, +$ratingsAdded ratings, +$playlistsUpdated playlists updated."
+        scope.launch {
+            favourites = finalFavs
+            ratings = finalRatings
+            refreshPlaylists()
+            refreshAggregates()
+            lanSyncNote = note
+        }
+        return outgoing to note
+    }
+
+    // ---- System compatibility & diagnostics ---------------------------------
+
+    val compat: DesktopCompatibilityFacade by lazy {
+        DesktopCompatibilityFacade(
+            engine = engine,
+            outputsProvider = { outputs },
+            selectedOutputsProvider = { selectedOutputs },
+            mediaKeysActive = { mediaKeysEnabled },
+            ignoreExternalPause = { ignoreExternalPause }
+        )
+    }
+
+    var diagnosticsReport by mutableStateOf<SystemDiagnosticsReport?>(null)
+        private set
+
+    var diagnosticsCopied by mutableStateOf(false)
+        private set
+
+    fun refreshDiagnostics() {
+        scope.launch {
+            diagnosticsReport = io { compat.diagnostics() }
+            diagnosticsCopied = false
+        }
+    }
+
+    fun copyDiagnosticsToClipboard() {
+        val report = diagnosticsReport ?: compat.diagnostics().also { diagnosticsReport = it }
+        runCatching {
+            val clipboard = java.awt.Toolkit.getDefaultToolkit().systemClipboard
+            clipboard.setContents(java.awt.datatransfer.StringSelection(report.toPlainText()), null)
+            diagnosticsCopied = true
+        }
+    }
+
+    private var knownAudioDevices: Set<String>? = null
+    private var mutedByDeviceDisconnect: Boolean = false
+
+    fun refreshOutputs(reopenDefaultIfPlaying: Boolean = false) {
+        scope.launch {
+            val found = io { AudioDevices.outputs() }
+            val currentDevices = io { compat.detectAudioDeviceIds(found) }
+            val delta = AudioDeviceTracker.diff(knownAudioDevices, currentDevices)
+            knownAudioDevices = currentDevices
+
+            val previousSelected = selectedOutputs
+            outputs = found
+            val kept = previousSelected.filter { name -> found.any { it.name == name } }
+            var next = kept.ifEmpty { listOf(found.first().name) }
+
+            if (delta.connected.isNotEmpty()) {
+                when (deviceConnectAction) {
+                    AudioDeviceConnectAction.DO_NOTHING -> Unit
+                    AudioDeviceConnectAction.SWITCH_ONLY, AudioDeviceConnectAction.RESUME -> {
+                        if (mutedByDeviceDisconnect) {
+                            mutedByDeviceDisconnect = false
+                            if (volume <= 0.001f) toggleMute()
+                        }
+                        val newMixerName = delta.connected
+                            .firstOrNull { it.startsWith("mixer:") }
+                            ?.removePrefix("mixer:")
+                        if (newMixerName != null && found.any { it.name == newMixerName }) {
+                            next = listOf(newMixerName)
+                        }
+                    }
+                }
+            }
+
+            val selectionChanged = next != previousSelected
+            selectedOutputs = next
+            if (selectionChanged) {
+                applyOutputs()
+            } else if (reopenDefaultIfPlaying && "System default" in next &&
+                !(delta.connected.isNotEmpty() && deviceConnectAction == AudioDeviceConnectAction.DO_NOTHING)
+            ) {
+                engine.reopenIfPlaying()
+            }
+
+            if (delta.connected.isNotEmpty() && deviceConnectAction == AudioDeviceConnectAction.RESUME) {
+                val status = engine.status.value
+                if (status.track != null && !status.playing) {
+                    System.err.println("Lucense: resuming playback after new audio device connected")
+                    togglePlay()
+                }
+            } else if (delta.disconnected.isNotEmpty()) {
+                when (deviceDisconnectAction) {
+                    AudioDeviceDisconnectAction.PAUSE -> {
+                        if (engine.status.value.playing) {
+                            System.err.println("Lucense: pausing playback after audio device disconnected")
+                            togglePlay()
+                        }
+                    }
+                    AudioDeviceDisconnectAction.KEEP_PLAYING -> {
+                        if ("System default" in next) engine.reopenIfPlaying()
+                    }
+                    AudioDeviceDisconnectAction.MUTE -> {
+                        if (volume > 0.001f) {
+                            mutedByDeviceDisconnect = true
+                            toggleMute()
+                        }
+                        if ("System default" in next) engine.reopenIfPlaying()
+                    }
+                }
+            }
+        }
+    }
+
+    private val audioHotplug = DesktopAudioHotplugMonitor { defaultSinkChanged ->
+        refreshOutputs(reopenDefaultIfPlaying = defaultSinkChanged)
+    }
+
+    private val wakeMonitor = SystemWakeMonitor { gapMs ->
+        System.err.println("Lucense: system resume detected after ${gapMs}ms sleep; refreshing audio outputs")
+        refreshOutputs(reopenDefaultIfPlaying = true)
+    }
+
     // ---- Lifecycle ----------------------------------------------------------
 
     fun start() {
+        engine.effects.dspBypass = dspBypass
         applyOutputs()
         // Enumerate audio mixers off the UI thread so startup isn't blocked by DirectSound/ALSA probing.
         scope.launch {
             val found = io { AudioDevices.outputs() }
+            knownAudioDevices = io { compat.detectAudioDeviceIds(found) }
             outputs = found
             selectedOutputs = settings.outputs.filter { name -> found.any { it.name == name } }
                 .ifEmpty { listOf(found.first().name) }
             applyOutputs()
+            if (Platform.isLinux && settings.outputRate == 0) {
+                io { AudioDevices.detectServerRate() }?.let { detected ->
+                    if (detected != settings.cachedServerRate) settings.cachedServerRate = detected
+                }
+            }
+            diagnosticsReport = io { compat.diagnostics() }
         }
+        audioHotplug.start()
+        wakeMonitor.start()
         pushVolume()
         engine.crossfadeMs = settings.crossfadeMs
         applyDuckBinding()
@@ -5156,6 +5659,11 @@ class DesktopController(parent: CoroutineScope) {
     }
 
     fun release() {
+        // Release the single-instance socket first so an immediate relaunch never connects to this dying JVM.
+        com.exo.musicplayer.desktop.system.SingleInstance.stop()
+        lanSyncServer.stop()
+        audioHotplug.stop()
+        wakeMonitor.stop()
         presence.stop()
         watcher.stop()
         preview.release()
@@ -5165,6 +5673,8 @@ class DesktopController(parent: CoroutineScope) {
         rememberPlace()
         mediaKeys.unbind()
         hotkey.unbind()
+        // Close MPRIS D-Bus cleanly on Linux so dbus-java's non-daemon threads never leave a zombie JVM.
+        mpris?.stop()
         songNotifications?.close()
         // The song playing as the app closes counts as listened to as well.
         // closeListenEvent writes from a coroutine, which never got to run

@@ -62,6 +62,9 @@ import org.jetbrains.skia.ImageFilter
 import org.jetbrains.skia.MipmapMode
 import org.jetbrains.skia.Paint
 import org.jetbrains.skia.Rect
+import org.jetbrains.skia.RuntimeEffect
+import org.jetbrains.skia.RuntimeShaderBuilder
+import org.jetbrains.skia.SamplingMode
 import org.jetbrains.skia.Surface
 import kotlin.math.PI
 import kotlin.math.cos
@@ -108,6 +111,14 @@ object Glass {
 
     /** Whether the glow behind the glass drifts through several hues; off, it stays close to the theme's colour. Set from the setting. */
     var colourful by mutableStateOf(false)
+
+    /**
+     * Scoped Hybrid Liquid Glass: enables an optical SkSL refraction lens
+     * (curved bevel bending + subtle chromatic dispersion + Fresnel specular rim)
+     * strictly on small floating controls (Transport Bar, active segmented pill),
+     * sampling the already-cached low-res backdrop without extra blur passes.
+     */
+    var refractiveLens by mutableStateOf(true)
 
     const val SEE_THROUGH_DEFAULT = 0.5f
 
@@ -165,13 +176,32 @@ class GlassBackdrop {
 
     private val blurredWallpaper = BlurredWallpaperCache()
 
+    /** Latest low-res drifting glow bitmap from [GlowCache] (reused with zero extra VRAM). */
+    internal var glowBitmap: ImageBitmap? = null
+        private set
+    internal var glowTick by mutableStateOf(0)
+        private set
+
+    // Cached Skia Shader for the active low-res backdrop (either blurred wallpaper or glow),
+    // rebuilt only when the source ImageBitmap or glow tick changes.
+    private var cachedLensSource: ImageBitmap? = null
+    private var cachedLensTick: Int = -1
+    private var cachedLensImage: Image? = null
+    private var cachedLensShader: org.jetbrains.skia.Shader? = null
+
     internal fun update(wallpaper: ImageBitmap?, dim: Float) {
         if (this.wallpaper !== wallpaper) {
             this.wallpaper = wallpaper
             // Release all cached cropped/blurred/tinted bitmaps immediately when wallpaper is removed.
             if (wallpaper == null) blurredWallpaper.clear()
+            releaseLensShader()
         }
         if (this.wallpaperDim != dim) this.wallpaperDim = dim
+    }
+
+    internal fun updateGlow(bitmap: ImageBitmap) {
+        glowBitmap = bitmap
+        glowTick++
     }
 
     internal fun updateBounds(position: Offset, size: IntSize) {
@@ -188,6 +218,48 @@ class GlassBackdrop {
     ): ImageBitmap? {
         val wp = wallpaper ?: return null
         return blurredWallpaper.getTinted(wp, wallpaperDim * 0.6f, base, blurRadiusPx, width, height, tint)
+    }
+
+    /**
+     * Returns a cached Skia [org.jetbrains.skia.Shader] and pixel size for the active
+     * low-res backdrop (pre-blurred wallpaper or 320 px glow) so floating lens controls
+     * can refract it with zero extra offscreen render passes.
+     */
+    internal fun lensBackdropShader(
+        base: Color,
+        blurRadiusPx: Float,
+        width: Int,
+        height: Int
+    ): Pair<org.jetbrains.skia.Shader, IntSize>? {
+        val wp = wallpaper
+        val (source, tick) = if (wp != null) {
+            blurredWallpaper.get(wp, wallpaperDim * 0.6f, base, blurRadiusPx, width, height) to -1
+        } else {
+            val g = glowBitmap ?: return null
+            g to glowTick
+        }
+        if (cachedLensShader != null && cachedLensSource === source && cachedLensTick == tick) {
+            return cachedLensShader!! to IntSize(source.width, source.height)
+        }
+        releaseLensShader()
+        return runCatching {
+            val img = Image.makeFromBitmap(source.asSkiaBitmap())
+            val shader = img.makeShader(FilterTileMode.CLAMP, FilterTileMode.CLAMP, SamplingMode.LINEAR, null)
+            cachedLensSource = source
+            cachedLensTick = tick
+            cachedLensImage = img
+            cachedLensShader = shader
+            shader to IntSize(source.width, source.height)
+        }.getOrNull()
+    }
+
+    private fun releaseLensShader() {
+        runCatching { cachedLensShader?.close() }
+        runCatching { cachedLensImage?.close() }
+        cachedLensShader = null
+        cachedLensImage = null
+        cachedLensSource = null
+        cachedLensTick = -1
     }
 }
 
@@ -208,6 +280,262 @@ fun glassEdge(strength: Float = 1f): Brush {
         end = Offset.Infinite
     )
 }
+
+/**
+ * Scoped Hybrid Liquid Glass lens modifier for floating hero controls
+ * (Transport Bar capsule, active segmented pill).
+ *
+ * Uses [LiquidGlassLensShader] (SkSL optical bevel refraction + subtle rim
+ * chromatic dispersion + Fresnel specular) sampling the already-cached low-res
+ * backdrop from [GlassBackdrop]. Automatically falls back to [glassPane] when
+ * [Glass.refractiveLens] is off, when no backdrop is available, or if the host
+ * cannot compile SkSL runtime shaders.
+ */
+fun Modifier.liquidGlassLens(
+    state: GlassBackdrop?,
+    shape: Shape,
+    cornerRadius: Dp,
+    tint: Color,
+    tintAlpha: Float = 0.42f,
+    strength: Float = 1f,
+    shadow: Dp = 0.dp
+): Modifier = this
+    .then(if (shadow > 0.dp) Modifier.shadow(shadow, shape, clip = false, ambientColor = Color.Black.copy(alpha = 0.45f), spotColor = Color.Black.copy(alpha = 0.45f)) else Modifier)
+    .clip(shape)
+    .then(LiquidGlassLensElement(state, cornerRadius, tint, tintAlpha, strength))
+    .border(1.dp, glassEdge(1.1f), shape)
+
+private data class LiquidGlassLensElement(
+    val state: GlassBackdrop?,
+    val cornerRadius: Dp,
+    val tint: Color,
+    val tintAlpha: Float,
+    val strength: Float
+) : ModifierNodeElement<LiquidGlassLensNode>() {
+    override fun create(): LiquidGlassLensNode =
+        LiquidGlassLensNode(state, cornerRadius, tint, tintAlpha, strength)
+
+    override fun update(node: LiquidGlassLensNode) {
+        val changed = node.state !== state ||
+            node.cornerRadius != cornerRadius ||
+            node.tint != tint ||
+            node.tintAlpha != tintAlpha ||
+            node.strength != strength
+        node.state = state
+        node.cornerRadius = cornerRadius
+        node.tint = tint
+        node.tintAlpha = tintAlpha
+        node.strength = strength
+        if (changed) node.invalidateDraw()
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "liquidGlassLens"
+    }
+}
+
+private class LiquidGlassLensNode(
+    var state: GlassBackdrop?,
+    var cornerRadius: Dp,
+    var tint: Color,
+    var tintAlpha: Float,
+    var strength: Float
+) : Modifier.Node(), DrawModifierNode, GlobalPositionAwareModifierNode {
+
+    private var positionInRoot: Offset = Offset.Zero
+
+    override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
+        val pos = coordinates.positionInRoot()
+        if (pos != positionInRoot) {
+            positionInRoot = pos
+            invalidateDraw()
+        }
+    }
+
+    override fun ContentDrawScope.draw() {
+        val backdrop = state
+        val shaderImpl = if (Glass.refractiveLens) LiquidGlassLensShader.instance else null
+        val rootSize = backdrop?.rootSize ?: IntSize.Zero
+        // Reading glowTick subscribes this draw node to 12.5 fps glow updates without recomposition.
+        @Suppress("UNUSED_VARIABLE")
+        val tick = backdrop?.glowTick
+        val paneTint = tint.copy(alpha = Glass.tint(tintAlpha))
+        val lensSource = if (backdrop != null && shaderImpl != null && rootSize.width > 0 && rootSize.height > 0) {
+            backdrop.lensBackdropShader(Palette.Base, Glass.blur().toPx(), rootSize.width, rootSize.height)
+        } else {
+            null
+        }
+
+        if (backdrop != null && shaderImpl != null && lensSource != null) {
+            val (bgShader, texSize) = lensSource
+            val dx = positionInRoot.x - backdrop.rootPosition.x
+            val dy = positionInRoot.y - backdrop.rootPosition.y
+            val light = Palette.Content.luminance() > 0.5f
+            val brush = shaderImpl.brush(
+                backdropShader = bgShader,
+                width = size.width,
+                height = size.height,
+                originX = dx,
+                originY = dy,
+                rootWidth = rootSize.width.toFloat(),
+                rootHeight = rootSize.height.toFloat(),
+                texWidth = texSize.width.toFloat(),
+                texHeight = texSize.height.toFloat(),
+                cornerRadiusPx = cornerRadius.toPx(),
+                tint = paneTint,
+                lightTheme = light,
+                strength = strength
+            )
+            drawRect(brush)
+            drawRect(frostNoise, alpha = 0.025f)
+        } else if (backdrop != null) {
+            // Seamless fallback to the standard zero-blur glassPane appearance.
+            val hasWallpaper = backdrop.wallpaper != null && rootSize.width > 0 && rootSize.height > 0
+            if (hasWallpaper) {
+                val blurred = backdrop.blurredWallpaper(Palette.Base, Glass.blur().toPx(), rootSize.width, rootSize.height, paneTint)
+                if (blurred != null) {
+                    val dx = positionInRoot.x - backdrop.rootPosition.x
+                    val dy = positionInRoot.y - backdrop.rootPosition.y
+                    withTransform({ translate(left = -dx, top = -dy) }) {
+                        drawImage(blurred, dstSize = rootSize, filterQuality = FilterQuality.Low)
+                    }
+                } else {
+                    drawRect(paneTint)
+                }
+            } else {
+                drawRect(paneTint)
+            }
+            drawRect(frostNoise, alpha = 0.03f)
+            val sheenHeight = size.height * 0.28f
+            if (sheenHeight > 0f) {
+                drawRect(
+                    Brush.verticalGradient(
+                        0f to Color.White.copy(alpha = 0.07f),
+                        1f to Color.Transparent,
+                        endY = sheenHeight
+                    ),
+                    size = Size(size.width, sheenHeight)
+                )
+            }
+        } else {
+            drawRect(tint.copy(alpha = 0.92f))
+        }
+        drawContent()
+    }
+}
+
+/**
+ * Compiled SkSL optical glass lens shader.
+ *
+ * Bends the sampled backdrop inward along the curved bevel of a rounded
+ * capsule/rectangle with subtle chromatic dispersion strictly inside the rim
+ * (leaving the interior flat and razor-sharp for text/icons), plus directional
+ * Fresnel specular highlights and top sheen.
+ */
+internal class LiquidGlassLensShader private constructor(effect: RuntimeEffect) {
+
+    private val builder = RuntimeShaderBuilder(effect)
+
+    fun brush(
+        backdropShader: org.jetbrains.skia.Shader,
+        width: Float,
+        height: Float,
+        originX: Float,
+        originY: Float,
+        rootWidth: Float,
+        rootHeight: Float,
+        texWidth: Float,
+        texHeight: Float,
+        cornerRadiusPx: Float,
+        tint: Color,
+        lightTheme: Boolean,
+        strength: Float = 1f
+    ): ShaderBrush {
+        builder.child("backdrop", backdropShader)
+        builder.uniform("resolution", width.coerceAtLeast(1f), height.coerceAtLeast(1f))
+        builder.uniform("origin", originX, originY)
+        builder.uniform("rootSize", rootWidth.coerceAtLeast(1f), rootHeight.coerceAtLeast(1f))
+        builder.uniform("texSize", texWidth.coerceAtLeast(1f), texHeight.coerceAtLeast(1f))
+        builder.uniform("cornerRadius", cornerRadiusPx.coerceAtLeast(1f))
+        builder.uniform("tintColor", tint.red, tint.green, tint.blue, tint.alpha)
+        builder.uniform("lightTheme", if (lightTheme) 1f else 0f)
+        builder.uniform("strength", strength.coerceIn(0f, 1.5f))
+        return ShaderBrush(builder.makeShader())
+    }
+
+    companion object {
+        val instance: LiquidGlassLensShader? by lazy {
+            runCatching { LiquidGlassLensShader(RuntimeEffect.makeForShader(LIQUID_GLASS_SKSL)) }.getOrNull()
+        }
+    }
+}
+
+private const val LIQUID_GLASS_SKSL = """
+uniform shader backdrop;
+uniform float2 resolution;
+uniform float2 origin;
+uniform float2 rootSize;
+uniform float2 texSize;
+uniform float cornerRadius;
+uniform float4 tintColor;
+uniform float lightTheme;
+uniform float strength;
+
+float roundedBoxSdf(float2 p, float2 b, float r) {
+    float2 q = abs(p) - b + float2(r);
+    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
+}
+
+half4 main(float2 fragCoord) {
+    float2 halfSize = resolution * 0.5;
+    float r = clamp(cornerRadius, 1.0, min(halfSize.x, halfSize.y));
+    float2 p = fragCoord - halfSize;
+
+    float d = roundedBoxSdf(p, halfSize, r);
+
+    float eps = 1.0;
+    float2 grad = float2(
+        roundedBoxSdf(p + float2(eps, 0.0), halfSize, r) - roundedBoxSdf(p - float2(eps, 0.0), halfSize, r),
+        roundedBoxSdf(p + float2(0.0, eps), halfSize, r) - roundedBoxSdf(p - float2(0.0, eps), halfSize, r)
+    );
+    float2 n = grad / max(length(grad), 0.0001);
+
+    // Keep the centre flat for crisp text/icons; bend optics smoothly inside the outer bevel.
+    float bevel = clamp(min(resolution.x, resolution.y) * 0.34, 8.0, 22.0);
+    float rim = smoothstep(-bevel, 0.0, d);
+    float lensCurve = rim * rim;
+
+    float2 safeRoot = max(rootSize, float2(1.0));
+    float2 rootPos = origin + fragCoord;
+    float2 refractShift = -n * (14.0 * strength * lensCurve);
+
+    // Subtle chromatic dispersion strictly along the curved rim.
+    float disp = 2.2 * strength * lensCurve * rim;
+    float2 uvMin = float2(0.5);
+    float2 uvMax = max(texSize - float2(0.5), float2(0.5));
+    float2 uvR = clamp(((rootPos + refractShift + n * disp) / safeRoot) * texSize, uvMin, uvMax);
+    float2 uvG = clamp(((rootPos + refractShift) / safeRoot) * texSize, uvMin, uvMax);
+    float2 uvB = clamp(((rootPos + refractShift - n * disp) / safeRoot) * texSize, uvMin, uvMax);
+
+    half rCol = backdrop.eval(uvR).r;
+    half gCol = backdrop.eval(uvG).g;
+    half bCol = backdrop.eval(uvB).b;
+    half3 refracted = half3(rCol, gCol, bCol);
+
+    half3 tinted = mix(refracted, half3(tintColor.rgb), half(tintColor.a));
+
+    float2 lightDir = normalize(float2(-0.65, -0.76));
+    float topLeftSpec = pow(max(dot(n, lightDir), 0.0), 2.2);
+    float bottomRightSpec = pow(max(dot(n, -lightDir), 0.0), 3.0) * 0.45;
+    float edgeLine = smoothstep(-2.4, -0.2, d);
+    float specFactor = (topLeftSpec + bottomRightSpec) * (0.22 * lensCurve + 0.48 * edgeLine);
+
+    float sheen = smoothstep(0.32, 0.0, fragCoord.y / max(resolution.y, 1.0)) * 0.065;
+    float specScale = lightTheme > 0.5 ? 0.55 : 0.90;
+    half3 finalRgb = clamp(tinted + half3(1.0) * half((specFactor * specScale + sheen) * strength), half3(0.0), half3(1.0));
+    return half4(finalRgb, 1.0);
+}
+"""
 
 /**
  * A pane of glass: what is behind it frosted and tinted with [tint], an edge
@@ -603,7 +931,7 @@ fun GlassBackground(
             // Dimmed less than behind solid panes: the glass does its own dimming.
             Wallpaper(wallpaper, dim * 0.6f, Modifier.matchParentSize())
         } else {
-            ColourField(Modifier.matchParentSize())
+            ColourField(Modifier.matchParentSize(), backdrop = backdrop)
         }
     }
 }
@@ -615,7 +943,7 @@ fun GlassBackground(
  * re-recording the panes in front, and pauses while the window isn't focused.
  */
 @Composable
-private fun ColourField(modifier: Modifier) {
+private fun ColourField(modifier: Modifier, backdrop: GlassBackdrop? = null) {
     val focused = LocalWindowInfo.current.isWindowFocused
     val phase = remember { mutableFloatStateOf(0f) }
     LaunchedEffect(focused) {
@@ -634,7 +962,10 @@ private fun ColourField(modifier: Modifier) {
     Spacer(
         modifier
             .graphicsLayer()
-            .drawBehind { cache.draw(this, base, lights, phase.floatValue, light) }
+            .drawBehind {
+                val updated = cache.draw(this, base, lights, phase.floatValue, light)
+                if (updated != null) backdrop?.updateGlow(updated)
+            }
     )
 }
 
@@ -655,12 +986,14 @@ internal class GlowCache {
     private var lastPhase: Float = Float.NaN
     private var lastLight: Boolean = false
 
-    fun draw(scope: DrawScope, base: Color, lights: List<Color>, phase: Float, light: Boolean) = with(scope) {
+    /** Draws the glow and returns the newly rasterised low-res bitmap whenever it changed. */
+    fun draw(scope: DrawScope, base: Color, lights: List<Color>, phase: Float, light: Boolean): ImageBitmap? = with(scope) {
         val w = size.width.toInt().coerceAtLeast(1)
         val h = size.height.toInt().coerceAtLeast(1)
         val shrink = max(1f, max(w, h) / GLOW_LONG_SIDE)
         val sw = (w / shrink).toInt().coerceAtLeast(1)
         val sh = (h / shrink).toInt().coerceAtLeast(1)
+        var changed: ImageBitmap? = null
         if (
             small == null ||
             lastW != sw ||
@@ -675,6 +1008,7 @@ internal class GlowCache {
                 drawGlassGlow(base, lights, phase, light)
             }
             small = image
+            changed = image
             lastW = sw
             lastH = sh
             lastBase = base
@@ -683,6 +1017,7 @@ internal class GlowCache {
             lastLight = light
         }
         drawImage(small!!, dstSize = IntSize(w, h), filterQuality = FilterQuality.Low)
+        changed
     }
 }
 

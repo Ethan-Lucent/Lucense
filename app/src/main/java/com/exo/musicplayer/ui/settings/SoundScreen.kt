@@ -31,6 +31,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.exo.musicplayer.compat.AudioDeviceConnectAction
+import com.exo.musicplayer.compat.AudioDeviceDisconnectAction
 import com.exo.musicplayer.playback.InterruptionBehavior
 import com.exo.musicplayer.playback.InterruptionState
 
@@ -39,6 +41,8 @@ fun SoundScreen(
     interruption: InterruptionState,
     onInterruption: (InterruptionBehavior) -> Unit,
     onPlayDuringCalls: (Boolean) -> Unit,
+    onDeviceConnect: (AudioDeviceConnectAction) -> Unit = {},
+    onDeviceDisconnect: (AudioDeviceDisconnectAction) -> Unit = {},
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -125,6 +129,68 @@ fun SoundScreen(
                 onCheckedChange = onPlayDuringCalls
             )
         }
+
+        Text(
+            text = "When a new audio device connects",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 10.dp)
+        )
+
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            AudioDeviceConnectAction.entries.forEach { action ->
+                Chip(
+                    label = action.label,
+                    selected = interruption.deviceConnect == action,
+                    onClick = { onDeviceConnect(action) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        Text(
+            text = interruption.deviceConnect.description,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
+        )
+
+        Text(
+            text = "When an audio device disconnects",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 10.dp)
+        )
+
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            AudioDeviceDisconnectAction.entries.forEach { action ->
+                Chip(
+                    label = action.label,
+                    selected = interruption.deviceDisconnect == action,
+                    onClick = { onDeviceDisconnect(action) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        Text(
+            text = interruption.deviceDisconnect.description,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
+        )
 
         Text(
             text = "Speed, pitch, reverb and output device live in the player — open a " +

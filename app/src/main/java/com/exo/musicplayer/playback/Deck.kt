@@ -47,6 +47,8 @@ class Deck(context: Context, sinks: List<TeeAudioProcessor.AudioBufferSink>) {
         set(value) { field = value; applyVolume() }
     var fadeVolume = 1f
         set(value) { field = value; applyVolume() }
+    var deviceMuteVolume = 1f
+        set(value) { field = value; applyVolume() }
 
     init {
         val gated = sinks.map { sink -> GatedSink(sink) { live } }
@@ -86,7 +88,7 @@ class Deck(context: Context, sinks: List<TeeAudioProcessor.AudioBufferSink>) {
     }
 
     private fun applyVolume() {
-        player.volume = (levelVolume * focusVolume * sleepVolume * fadeVolume).coerceIn(0f, 1f)
+        player.volume = (levelVolume * focusVolume * sleepVolume * fadeVolume * deviceMuteVolume).coerceIn(0f, 1f)
     }
 
     fun release() {

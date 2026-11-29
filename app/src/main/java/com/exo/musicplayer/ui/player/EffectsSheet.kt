@@ -370,6 +370,29 @@ fun EffectsSheet(
         AnimatedVisibility(visible = state.eqEnabled) {
             Column {
                 Spacer(Modifier.height(8.dp))
+                Text(
+                    "AutoEQ headphone profiles",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(6.dp))
+                androidx.compose.foundation.layout.Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    com.exo.musicplayer.data.audio.AutoEqPresets.builtIn.forEach { profile ->
+                        androidx.compose.material3.FilterChip(
+                            selected = false,
+                            onClick = {
+                                profile.gains.forEachIndexed { idx, gain -> controls.onEqBand(idx, gain) }
+                            },
+                            label = { Text(profile.name, maxLines = 1) }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
                 ToneProcessor.LABELS.forEachIndexed { band, label ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(

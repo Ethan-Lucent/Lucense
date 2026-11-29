@@ -8,6 +8,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -237,6 +240,8 @@ fun SidePanel(
             SidePanelKind.EFFECTS -> {
                 EffectsControls(
                     fx = controller.fx,
+                    dspBypass = controller.dspBypass,
+                    onDspBypass = { controller.dspBypass = it },
                     spectrum = controller.engine.spectrum,
                     playing = nowPlaying.playing,
                     remembered = controller.fxRemembered,
@@ -246,9 +251,11 @@ fun SidePanel(
                 )
             }
             SidePanelKind.OUTPUT -> OutputControls(
-                controller.outputs,
-                controller.selectedOutputs,
-                controller::toggleOutput
+                outputs = controller.outputs,
+                selected = controller.selectedOutputs,
+                signalSummary = controller.compat.formatStatus().summary(),
+                onRefresh = { controller.refreshOutputs(reopenDefaultIfPlaying = false) },
+                onToggle = controller::toggleOutput
             )
             SidePanelKind.LYRICS -> LyricsAtPosition(controller, track)
         }
@@ -281,6 +288,8 @@ internal fun fxSummary(fx: DesktopFxState): String {
 @Composable
 private fun EffectsControls(
     fx: DesktopFxState,
+    dspBypass: Boolean,
+    onDspBypass: (Boolean) -> Unit,
     spectrum: SpectrumAnalyser,
     playing: Boolean,
     remembered: Boolean,
@@ -288,6 +297,14 @@ private fun EffectsControls(
     onForget: () -> Unit,
     onFx: (DesktopFxState) -> Unit
 ) {
+    if (Advanced.on || dspBypass) {
+        CheckRow(
+            label = "Bypass all DSP",
+            checked = dspBypass,
+            note = "Skips speed, pitch, EQ, character FX, and reverb so decoded audio passes through untouched."
+        ) { onDspBypass(it) }
+        Spacer(Modifier.height(12.dp))
+    }
     Text(
         "PRESETS",
         style = MaterialTheme.typography.labelSmall,
@@ -499,6 +516,20 @@ private fun FineTuneControls(fx: DesktopFxState, onFx: (DesktopFxState) -> Unit)
         EqualizerBands(fx.eqGains) { band, db ->
             onFx(fx.copy(eqGains = fx.eqGains.toMutableList().also { it[band] = db }))
         }
+        Spacer(Modifier.height(12.dp))
+        val matchedHeadphone = com.exo.musicplayer.data.audio.AutoEqPresets.matching(fx.eqGains)
+        Collapsible("Headphones (AutoEQ)", startOpen = matchedHeadphone != null) {
+            Spacer(Modifier.height(8.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                com.exo.musicplayer.data.audio.AutoEqPresets.builtIn.forEach { profile ->
+                    Noted(null, profile.note) {
+                        Preset(profile.name, matchedHeadphone?.name == profile.name) {
+                            onFx(fx.copy(eqEnabled = true, eqGains = profile.gains))
+                        }
+                    }
+                }
+            }
+        }
     } else {
         Spacer(Modifier.height(6.dp))
         Text(
@@ -658,14 +689,27 @@ private fun DecayCurve(decay: Float, mix: Float) {
 private fun OutputControls(
     outputs: List<DesktopAudioOutput>,
     selected: List<String>,
+    signalSummary: String,
+    onRefresh: () -> Unit,
     onToggle: (DesktopAudioOutput) -> Unit
 ) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            "Tick more than one to play through several devices at once.",
+            style = MaterialTheme.typography.bodySmall,
+            color = Palette.TextDim,
+            modifier = Modifier.weight(1f)
+        )
+        Spacer(Modifier.width(8.dp))
+        GhostButton("Refresh") { onRefresh() }
+    }
+    Spacer(Modifier.height(8.dp))
     Text(
-        "Tick more than one to play through several devices at once.",
-        style = MaterialTheme.typography.bodySmall,
-        color = Palette.TextDim
+        signalSummary,
+        style = MaterialTheme.typography.labelSmall,
+        color = Palette.Accent
     )
-    Spacer(Modifier.height(12.dp))
+    Spacer(Modifier.height(10.dp))
 
     outputs.forEach { output ->
         val index = selected.indexOf(output.name)
@@ -766,21 +810,39 @@ private fun PitchBar(semitones: Float) {
 
 @Composable
 private fun Preset(label: String, selected: Boolean, onClick: () -> Unit) {
-    Box(
-        Modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(if (selected) Palette.Accent else Palette.Hover)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 7.dp)
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    HitSlopBox(
+        interactionSource = interaction,
+        slopX = 2.dp,
+        slopY = 2.dp,
+        onClick = onClick
     ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.labelMedium,
-            maxLines = 1,
-            softWrap = false,
-            fontWeight = FontWeight.SemiBold,
-            color = if (selected) Palette.Base else Palette.TextDim
-        )
+        Box(
+            Modifier
+                .clip(RoundedCornerShape(14.dp))
+                .background(
+                    when {
+                        selected -> Palette.Accent
+                        hovered -> lerp(Palette.Hover, Palette.Accent, 0.22f)
+                        else -> Palette.Hover
+                    }
+                )
+                .padding(horizontal = 12.dp, vertical = 7.dp)
+        ) {
+            Text(
+                label,
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+                softWrap = false,
+                fontWeight = FontWeight.SemiBold,
+                color = when {
+                    selected -> Palette.Base
+                    hovered -> Palette.Text
+                    else -> Palette.TextDim
+                }
+            )
+        }
     }
 }
 

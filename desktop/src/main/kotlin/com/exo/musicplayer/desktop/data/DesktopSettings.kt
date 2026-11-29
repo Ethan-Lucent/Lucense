@@ -223,6 +223,11 @@ class DesktopSettings(
         get() = prefs.getBoolean(KEY_GLASS_RAINBOW, false)
         set(value) = prefs.putBoolean(KEY_GLASS_RAINBOW, value)
 
+    /** Scoped Hybrid Liquid Glass: optical SkSL refraction lens on floating controls. */
+    var glassRefractive: Boolean
+        get() = prefs.getBoolean(KEY_GLASS_REFRACTIVE, true)
+        set(value) = prefs.putBoolean(KEY_GLASS_REFRACTIVE, value)
+
     /** Whether the accent follows the cover of the song playing. */
     var coverColours: Boolean
         get() = prefs.getBoolean(KEY_COVER_COLOURS, false)
@@ -382,6 +387,11 @@ class DesktopSettings(
         get() = prefs.getBoolean(KEY_MEDIA_KEYS, true)
         set(value) = prefs.putBoolean(KEY_MEDIA_KEYS, value)
 
+    /** Linux: ignore external MPRIS Pause/Stop requests from notifications or other apps. */
+    var ignoreExternalPause: Boolean
+        get() = prefs.getBoolean(KEY_IGNORE_EXTERNAL_PAUSE, false)
+        set(value) = prefs.putBoolean(KEY_IGNORE_EXTERNAL_PAUSE, value)
+
     /** What was playing when Lucense was last closed, and how far into it. */
     var lastTrack: String
         get() = prefs.get(KEY_LAST_TRACK, "")
@@ -442,6 +452,50 @@ class DesktopSettings(
         get() = prefs.getInt(KEY_PROXY_PORT, 0)
         set(value) = prefs.putInt(KEY_PROXY_PORT, value)
 
+    /** When true, bypasses all DSP (speed, pitch, EQ, character FX, reverb) in the desktop engine. */
+    var dspBypass: Boolean
+        get() = prefs.getBoolean(KEY_DSP_BYPASS, false)
+        set(value) = prefs.putBoolean(KEY_DSP_BYPASS, value)
+
+    /** An AudioDeviceConnectAction name: what happens when a new audio output device connects. */
+    var deviceConnectAction: String
+        get() = prefs.get(KEY_DEVICE_CONNECT, null) ?: prefs.get(KEY_BT_CONNECT, "SWITCH_ONLY")
+        set(value) = prefs.put(KEY_DEVICE_CONNECT, value)
+
+    /** An AudioDeviceDisconnectAction name: what happens when an audio output device disconnects. */
+    var deviceDisconnectAction: String
+        get() = prefs.get(KEY_DEVICE_DISCONNECT, null) ?: prefs.get(KEY_BT_DISCONNECT, "PAUSE")
+        set(value) = prefs.put(KEY_DEVICE_DISCONNECT, value)
+
+    /** Last detected Linux PipeWire/PulseAudio server rate, cached so startup avoids blocking on pactl. */
+    var cachedServerRate: Int
+        get() = prefs.getInt(KEY_CACHED_SERVER_RATE, 0)
+        set(value) = prefs.putInt(KEY_CACHED_SERVER_RATE, value)
+
+    var lastFmEnabled: Boolean
+        get() = prefs.getBoolean(KEY_LASTFM_ENABLED, false)
+        set(value) = prefs.putBoolean(KEY_LASTFM_ENABLED, value)
+
+    var lastFmApiKey: String
+        get() = prefs.get(KEY_LASTFM_API_KEY, com.exo.musicplayer.data.scrobble.LastFmClient.DEFAULT_API_KEY)
+        set(value) = prefs.put(KEY_LASTFM_API_KEY, value)
+
+    var lastFmSecret: String
+        get() = prefs.get(KEY_LASTFM_SECRET, "")
+        set(value) = prefs.put(KEY_LASTFM_SECRET, value)
+
+    var lastFmSessionKey: String
+        get() = prefs.get(KEY_LASTFM_SESSION, "")
+        set(value) = prefs.put(KEY_LASTFM_SESSION, value)
+
+    var listenBrainzEnabled: Boolean
+        get() = prefs.getBoolean(KEY_LB_ENABLED, false)
+        set(value) = prefs.putBoolean(KEY_LB_ENABLED, value)
+
+    var listenBrainzToken: String
+        get() = prefs.get(KEY_LB_TOKEN, "")
+        set(value) = prefs.put(KEY_LB_TOKEN, value)
+
     /**
      * How things were last ordered and laid out, by name. Kept as plain names
      * so an option renamed or removed later just falls back to the default
@@ -495,6 +549,7 @@ class DesktopSettings(
         const val KEY_GLASS = "glass_ui"
         const val KEY_GLASS_SEE_THROUGH = "glass_see_through"
         const val KEY_GLASS_RAINBOW = "glass_rainbow"
+        const val KEY_GLASS_REFRACTIVE = "glass_refractive"
         const val KEY_LYRICS_OWN_BACKGROUND = "lyrics_own_background"
         const val KEY_KEEP_IN_TRAY = "keep_in_tray"
         const val KEY_TRAY_MINI_PLAYER = "tray_mini_player"
@@ -551,6 +606,19 @@ class DesktopSettings(
         const val KEY_PROXY_MODE = "proxy_mode"
         const val KEY_PROXY_HOST = "proxy_host"
         const val KEY_PROXY_PORT = "proxy_port"
+        const val KEY_IGNORE_EXTERNAL_PAUSE = "ignore_external_pause"
+        const val KEY_DSP_BYPASS = "dsp_bypass"
+        const val KEY_BT_CONNECT = "bluetooth_connect_action"
+        const val KEY_BT_DISCONNECT = "bluetooth_disconnect_action"
+        const val KEY_DEVICE_CONNECT = "audio_device_connect_action"
+        const val KEY_DEVICE_DISCONNECT = "audio_device_disconnect_action"
+        const val KEY_CACHED_SERVER_RATE = "cached_server_rate"
+        const val KEY_LASTFM_ENABLED = "lastfm_enabled"
+        const val KEY_LASTFM_API_KEY = "lastfm_api_key"
+        const val KEY_LASTFM_SECRET = "lastfm_secret"
+        const val KEY_LASTFM_SESSION = "lastfm_session_key"
+        const val KEY_LB_ENABLED = "listenbrainz_enabled"
+        const val KEY_LB_TOKEN = "listenbrainz_token"
     }
 }
 

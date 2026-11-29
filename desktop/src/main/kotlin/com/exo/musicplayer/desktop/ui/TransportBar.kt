@@ -76,6 +76,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.runtime.produceState
 import kotlinx.coroutines.delay
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.ui.graphics.lerp
 
 @Composable
 internal fun TransportBar(
@@ -102,9 +104,17 @@ internal fun TransportBar(
             Modifier
                 .height(76.dp)
                 .then(
-                    // A floating capsule of glass, as the controls are on Apple's.
+                    // A floating capsule of glass, as the controls are on Apple's:
+                    // uses the scoped optical refraction lens when enabled.
                     if (Glass.on) {
-                        Modifier.glassPane(LocalGlass.current, RoundedCornerShape(28.dp), Palette.Raised, 0.42f)
+                        Modifier.liquidGlassLens(
+                            state = LocalGlass.current,
+                            shape = RoundedCornerShape(28.dp),
+                            cornerRadius = 28.dp,
+                            tint = Palette.Raised,
+                            tintAlpha = 0.42f,
+                            strength = 1f
+                        )
                     } else {
                         Modifier.background(Palette.Raised)
                     }
@@ -330,21 +340,34 @@ internal fun RowScope.TransportButtons(
     IconButton(onClick = onPrevious) {
         Icon(Icons.Default.SkipPrevious, "Previous", Modifier.size(20.dp), tint = Palette.TextDim)
     }
-    Box(
-        Modifier
-            .size(34.dp)
-            .clip(CircleShape)
-            .background(Palette.Accent)
-            .clickable(onClick = onPlay),
-        contentAlignment = Alignment.Center
+    val playInteraction = remember { MutableInteractionSource() }
+    val playHovered by playInteraction.collectIsHoveredAsState()
+    val playBg by animateColorAsState(
+        if (playHovered) lerp(Palette.Accent, Color.White, 0.14f) else Palette.Accent,
+        Motion.quick(),
+        label = "playBg"
+    )
+    HitSlopBox(
+        interactionSource = playInteraction,
+        slopX = 4.dp,
+        slopY = 4.dp,
+        onClick = onPlay
     ) {
-        Crossfade(isPlaying, animationSpec = Motion.quick(), label = "play") { playing ->
-            Icon(
-                if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
-                if (playing) "Pause" else "Play",
-                Modifier.size(18.dp),
-                tint = Palette.OnAccent
-            )
+        Box(
+            Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(playBg),
+            contentAlignment = Alignment.Center
+        ) {
+            Crossfade(isPlaying, animationSpec = Motion.quick(), label = "play") { playing ->
+                Icon(
+                    if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
+                    if (playing) "Pause" else "Play",
+                    Modifier.size(18.dp),
+                    tint = Palette.OnAccent
+                )
+            }
         }
     }
     IconButton(onClick = onNext) {
@@ -434,24 +457,32 @@ internal fun RowScope.BarRight(
     // Clicking the speaker mutes, and clicking it again puts back the
     // level it was at - which is what a speaker next to a volume line
     // is expected to do.
-    Box(
-        Modifier
-            .size(26.dp)
-            .clip(CircleShape)
-            .clickable(onClick = onMute)
-            .pointerHoverIcon(PointerIcon.Hand),
-        contentAlignment = Alignment.Center
+    val muteInteraction = remember { MutableInteractionSource() }
+    val muteHovered by muteInteraction.collectIsHoveredAsState()
+    HitSlopBox(
+        interactionSource = muteInteraction,
+        slopX = 3.dp,
+        slopY = 4.dp,
+        onClick = onMute
     ) {
-        Icon(
-            volumeIcon(volume),
-            when {
-                ducked -> "Ducked for gaming"
-                volume <= 0.001f -> "Unmute"
-                else -> "Mute"
-            },
-            Modifier.size(16.dp),
-            tint = if (ducked) Palette.Accent else Palette.TextDim
-        )
+        Box(
+            Modifier
+                .size(26.dp)
+                .clip(CircleShape)
+                .background(hoverFill(muteHovered)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                volumeIcon(volume),
+                when {
+                    ducked -> "Ducked for gaming"
+                    volume <= 0.001f -> "Unmute"
+                    else -> "Mute"
+                },
+                Modifier.size(16.dp),
+                tint = if (ducked || muteHovered) Palette.Accent else Palette.TextDim
+            )
+        }
     }
     // The same line as the seek bar, so the two read as one family
     // rather than one of them being a different kind of control. It
@@ -571,27 +602,32 @@ private fun BarToggle(
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     Noted(label, note, iconOnly = true) {
-        Box(
-            Modifier
-                .size(32.dp)
-                .clip(RoundedCornerShape(7.dp))
-                .background(
-                    when {
-                        active -> Palette.Selected
-                        hovered -> Palette.Hover
-                        else -> Color.Transparent
-                    }
-                )
-                .hoverable(interaction)
-                .clickable(onClick = onClick),
-            contentAlignment = Alignment.Center
+        HitSlopBox(
+            interactionSource = interaction,
+            slopX = 2.dp,
+            slopY = 4.dp,
+            onClick = onClick
         ) {
-            Icon(
-                icon,
-                contentDescription = label,
-                modifier = Modifier.size(17.dp),
-                tint = if (active || highlight) Palette.Accent else Palette.TextDim
-            )
+            Box(
+                Modifier
+                    .size(32.dp)
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(
+                        when {
+                            active -> Palette.Selected
+                            hovered -> Palette.Hover
+                            else -> Color.Transparent
+                        }
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    icon,
+                    contentDescription = label,
+                    modifier = Modifier.size(17.dp),
+                    tint = if (active || highlight) Palette.Accent else Palette.TextDim
+                )
+            }
         }
     }
 }

@@ -24,12 +24,15 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.exo.musicplayer.data.db.Track
 import com.exo.musicplayer.playback.PlaybackState
 import com.exo.musicplayer.ui.common.Artwork
+import com.exo.musicplayer.ui.theme.AndroidReactiveShaders
 
 @Composable
 fun MiniPlayer(
@@ -46,9 +49,16 @@ fun MiniPlayer(
         exit = slideOutVertically { it },
         modifier = modifier
     ) {
+        val accent = MaterialTheme.colorScheme.primary
+        val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
         Surface(
             tonalElevation = 3.dp,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .drawWithContent {
+                    drawContent()
+                    drawRect(AndroidReactiveShaders.miniPlayerRefractiveBrush(size.width, size.height, accent, isDark))
+                }
         ) {
             Column {
                 // A plain line for how far through the song is: no gap after

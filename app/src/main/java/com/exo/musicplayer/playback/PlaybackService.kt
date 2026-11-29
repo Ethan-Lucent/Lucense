@@ -2,18 +2,26 @@ package com.exo.musicplayer.playback
 
 import android.app.PendingIntent
 import android.content.Intent
-import androidx.media3.common.C
+import android.net.Uri
 import android.util.Log
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.LibraryResult
+import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionError
 import com.exo.musicplayer.MainActivity
 import com.exo.musicplayer.MusicApp
+import com.exo.musicplayer.compat.AudioDeviceConnectAction
+import com.exo.musicplayer.compat.AudioDeviceDisconnectAction
 import com.exo.musicplayer.data.db.Track
+import com.google.common.collect.ImmutableList
+import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
 import kotlinx.coroutines.CoroutineScope
@@ -23,8 +31,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.io.File
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.max
@@ -56,7 +66,7 @@ interface PlayerHost {
  *  - volume levelling, the sleep timer, and effects kept for one song.
  */
 @UnstableApi
-class PlaybackService : MediaSessionService(), PlayerHost {
+class PlaybackService : MediaLibraryService(), PlayerHost {
 
     private lateinit var app: MusicApp
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -68,7 +78,7 @@ class PlaybackService : MediaSessionService(), PlayerHost {
     private lateinit var active: Deck
     private val standby: Deck get() = if (active === decks.first) decks.second else decks.first
 
-    private var mediaSession: MediaSession? = null
+    private var mediaSession: MediaLibrarySession? = null
     private var focus: AudioFocusController? = null
     private var outputs: MultiOutputController? = null
     private lateinit var memory: PlaybackMemory
@@ -89,9 +99,8 @@ class PlaybackService : MediaSessionService(), PlayerHost {
         decks.first.player.addListener(deckListener(decks.first))
         decks.second.player.addListener(deckListener(decks.second))
 
-        mediaSession = MediaSession.Builder(this, active.player)
+        mediaSession = MediaLibrarySession.Builder(this, active.player, LibrarySessionCallback())
             .setSessionActivity(openAppIntent())
-            .setCallback(SessionCallback())
             .build()
 
         // Focus is handled here rather than by ExoPlayer: a call starting must
@@ -128,12 +137,24 @@ class PlaybackService : MediaSessionService(), PlayerHost {
             }
         }
         serviceScope.launch { app.sleep.state.collect { runSleep(it) } }
+        serviceScope.launch {
+            app.interruption.state.collect { settings ->
+                val pauseOnNoisy = settings.deviceDisconnect == AudioDeviceDisconnectAction.PAUSE
+                decks.first.player.setHandleAudioBecomingNoisy(pauseOnNoisy)
+                decks.second.player.setHandleAudioBecomingNoisy(pauseOnNoisy)
+            }
+        }
+        serviceScope.launch {
+            app.audioOutputs.deviceEvents.collect { event ->
+                handleAudioDeviceEvent(event)
+            }
+        }
 
         app.attachHost(this)
         restoreIfEmpty()
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = mediaSession
 
     /**
      * Stays in the foreground while a call or another app's sound has the
@@ -190,6 +211,7 @@ class PlaybackService : MediaSessionService(), PlayerHost {
             p.shuffleModeEnabled = saved.shuffle
             if (saved.shuffle) QueueOps.setOrder(p, order)
             p.prepare()
+            updateWidget(p.currentMediaItem, p.isPlaying)
         }
     }
 
@@ -233,6 +255,17 @@ class PlaybackService : MediaSessionService(), PlayerHost {
         )
     }
 
+    private fun updateWidget(item: MediaItem? = active.player.currentMediaItem, playing: Boolean = active.player.isPlaying) {
+        val meta = item?.mediaMetadata
+        com.exo.musicplayer.widget.PlaybackWidgetProvider.update(
+            context = this,
+            title = meta?.title?.toString(),
+            artist = meta?.artist?.toString(),
+            artPath = meta?.artworkUri?.path,
+            isPlaying = playing
+        )
+    }
+
     // ---- Each deck --------------------------------------------------------------
 
     private fun deckListener(deck: Deck) = object : Player.Listener {
@@ -241,6 +274,7 @@ class PlaybackService : MediaSessionService(), PlayerHost {
             if (deck === active) {
                 app.audioFx.onTrackChanged(mediaItem?.trackId())
                 rememberSoon()
+                updateWidget(mediaItem, deck.player.isPlaying)
             }
         }
 
@@ -255,8 +289,11 @@ class PlaybackService : MediaSessionService(), PlayerHost {
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             if (deck !== active) return
-            if (isPlaying) failedInARow = 0
-            if (isPlaying) startWatching() else {
+            updateWidget(deck.player.currentMediaItem, isPlaying)
+            if (isPlaying) {
+                failedInARow = 0
+                startWatching()
+            } else {
                 rememberSoon()
                 // Pausing in the middle of a crossfade silences both songs.
                 if (!deck.player.playWhenReady) finishFadeNow()
@@ -481,9 +518,180 @@ class PlaybackService : MediaSessionService(), PlayerHost {
         }
     }
 
-    // ---- The session ------------------------------------------------------------
+    // ---- The library session (Android Auto, MediaBrowser, Assistant) ------------
 
-    private inner class SessionCallback : MediaSession.Callback {
+    private inner class LibrarySessionCallback : MediaLibrarySession.Callback {
+
+        override fun onGetLibraryRoot(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            params: LibraryParams?
+        ): ListenableFuture<LibraryResult<MediaItem>> {
+            val root = browsableFolder(NODE_ROOT, "Lucense", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
+            return Futures.immediateFuture(LibraryResult.ofItem(root, params))
+        }
+
+        override fun onGetItem(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            mediaId: String
+        ): ListenableFuture<LibraryResult<MediaItem>> {
+            val folder = folderFor(mediaId)
+            if (folder != null) return Futures.immediateFuture(LibraryResult.ofItem(folder, null))
+            val trackId = mediaId.toLongOrNull()
+                ?: return Futures.immediateFuture(LibraryResult.ofError(SessionError.ERROR_BAD_VALUE))
+            library[trackId]?.let {
+                return Futures.immediateFuture(LibraryResult.ofItem(it.toMediaItem(), null))
+            }
+            val future = SettableFuture.create<LibraryResult<MediaItem>>()
+            serviceScope.launch {
+                val track = app.library.trackById(trackId)
+                if (track != null) {
+                    future.set(LibraryResult.ofItem(track.toMediaItem(), null))
+                } else {
+                    future.set(LibraryResult.ofError(SessionError.ERROR_BAD_VALUE))
+                }
+            }
+            return future
+        }
+
+        override fun onGetChildren(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            parentId: String,
+            page: Int,
+            pageSize: Int,
+            params: LibraryParams?
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+            val future = SettableFuture.create<LibraryResult<ImmutableList<MediaItem>>>()
+            serviceScope.launch {
+                val all = if (library.isNotEmpty()) library.values.toList() else app.library.allTracks()
+                val items: List<MediaItem> = when {
+                    parentId == NODE_ROOT -> listOf(
+                        browsableFolder(NODE_ALL_SONGS, "All songs", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED),
+                        browsableFolder(NODE_FAVOURITES, "Favourites", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED),
+                        browsableFolder(NODE_ALBUMS, "Albums", MediaMetadata.MEDIA_TYPE_FOLDER_ALBUMS),
+                        browsableFolder(NODE_ARTISTS, "Artists", MediaMetadata.MEDIA_TYPE_FOLDER_ARTISTS),
+                        browsableFolder(NODE_PLAYLISTS, "Playlists", MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS)
+                    )
+                    parentId == NODE_ALL_SONGS -> all
+                        .sortedBy { it.title.lowercase() }
+                        .map { it.toMediaItem() }
+                    parentId == NODE_FAVOURITES -> all
+                        .filter { it.isFavorite }
+                        .sortedBy { it.title.lowercase() }
+                        .map { it.toMediaItem() }
+                    parentId == NODE_ALBUMS -> all
+                        .mapNotNull { t -> t.album?.trim()?.takeIf { it.isNotEmpty() }?.let { it to t } }
+                        .groupBy({ it.first }, { it.second })
+                        .entries
+                        .sortedBy { it.key.lowercase() }
+                        .map { (albumName, tracks) ->
+                            browsableFolder(
+                                id = "$PREFIX_ALBUM$albumName",
+                                title = albumName,
+                                mediaType = MediaMetadata.MEDIA_TYPE_ALBUM,
+                                subtitle = tracks.firstOrNull()?.artist,
+                                artPath = tracks.firstNotNullOfOrNull { it.artPath }
+                            )
+                        }
+                    parentId == NODE_ARTISTS -> all
+                        .mapNotNull { t -> t.artist?.trim()?.takeIf { it.isNotEmpty() }?.let { it to t } }
+                        .groupBy({ it.first }, { it.second })
+                        .entries
+                        .sortedBy { it.key.lowercase() }
+                        .map { (artistName, tracks) ->
+                            browsableFolder(
+                                id = "$PREFIX_ARTIST$artistName",
+                                title = artistName,
+                                mediaType = MediaMetadata.MEDIA_TYPE_ARTIST,
+                                artPath = tracks.firstNotNullOfOrNull { it.artPath }
+                            )
+                        }
+                    parentId == NODE_PLAYLISTS -> app.library.observePlaylists().first()
+                        .map { p ->
+                            browsableFolder(
+                                id = "$PREFIX_PLAYLIST${p.id}",
+                                title = p.name,
+                                mediaType = MediaMetadata.MEDIA_TYPE_PLAYLIST
+                            )
+                        }
+                    parentId.startsWith(PREFIX_ALBUM) -> {
+                        val name = parentId.removePrefix(PREFIX_ALBUM)
+                        all.filter { it.album?.trim().equals(name, ignoreCase = true) }
+                            .sortedWith(compareBy({ it.trackNumber ?: Int.MAX_VALUE }, { it.title.lowercase() }))
+                            .map { it.toMediaItem() }
+                    }
+                    parentId.startsWith(PREFIX_ARTIST) -> {
+                        val name = parentId.removePrefix(PREFIX_ARTIST)
+                        all.filter { it.artist?.trim().equals(name, ignoreCase = true) }
+                            .sortedWith(compareBy({ it.album.orEmpty().lowercase() }, { it.title.lowercase() }))
+                            .map { it.toMediaItem() }
+                    }
+                    parentId.startsWith(PREFIX_PLAYLIST) -> {
+                        val id = parentId.removePrefix(PREFIX_PLAYLIST).toLongOrNull()
+                        if (id != null) app.library.playlistTracksOnce(id).map { it.toMediaItem() } else emptyList()
+                    }
+                    else -> emptyList()
+                }
+                val paged = paginate(items, page, pageSize)
+                future.set(LibraryResult.ofItemList(ImmutableList.copyOf(paged), params))
+            }
+            return future
+        }
+
+        override fun onSearch(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            query: String,
+            params: LibraryParams?
+        ): ListenableFuture<LibraryResult<Void>> {
+            val future = SettableFuture.create<LibraryResult<Void>>()
+            serviceScope.launch {
+                val matches = searchTracks(query)
+                session.notifySearchResultChanged(browser, query, matches.size, params)
+                future.set(LibraryResult.ofVoid(params))
+            }
+            return future
+        }
+
+        override fun onGetSearchResult(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            query: String,
+            page: Int,
+            pageSize: Int,
+            params: LibraryParams?
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+            val future = SettableFuture.create<LibraryResult<ImmutableList<MediaItem>>>()
+            serviceScope.launch {
+                val items = searchTracks(query).map { it.toMediaItem() }
+                future.set(LibraryResult.ofItemList(ImmutableList.copyOf(paginate(items, page, pageSize)), params))
+            }
+            return future
+        }
+
+        override fun onAddMediaItems(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            mediaItems: MutableList<MediaItem>
+        ): ListenableFuture<MutableList<MediaItem>> {
+            val future = SettableFuture.create<MutableList<MediaItem>>()
+            serviceScope.launch {
+                val resolved = mediaItems.map { item ->
+                    if (item.localConfiguration != null) {
+                        item
+                    } else {
+                        val id = item.mediaId.toLongOrNull()
+                        val track = id?.let { library[it] ?: app.library.trackById(it) }
+                        track?.toMediaItem() ?: item
+                    }
+                }.toMutableList()
+                future.set(resolved)
+            }
+            return future
+        }
+
         /**
          * The media controls asking to carry on after Android has stopped the
          * app - the play button in the notification shade, a headset button.
@@ -511,6 +719,115 @@ class PlaybackService : MediaSessionService(), PlayerHost {
         }
     }
 
+    private suspend fun searchTracks(query: String): List<Track> {
+        val q = query.trim().lowercase()
+        val all = if (library.isNotEmpty()) library.values.toList() else app.library.allTracks()
+        if (q.isEmpty()) return all.sortedBy { it.title.lowercase() }
+        return all.filter { t ->
+            t.title.lowercase().contains(q) ||
+                t.artist?.lowercase()?.contains(q) == true ||
+                t.album?.lowercase()?.contains(q) == true
+        }.sortedBy { it.title.lowercase() }
+    }
+
+    private fun paginate(items: List<MediaItem>, page: Int, pageSize: Int): List<MediaItem> {
+        if (pageSize <= 0 || page < 0) return items
+        val from = (page * pageSize).coerceAtMost(items.size)
+        val to = (from + pageSize).coerceAtMost(items.size)
+        return items.subList(from, to)
+    }
+
+    private fun folderFor(id: String): MediaItem? = when (id) {
+        NODE_ROOT -> browsableFolder(NODE_ROOT, "Lucense", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
+        NODE_ALL_SONGS -> browsableFolder(NODE_ALL_SONGS, "All songs", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
+        NODE_FAVOURITES -> browsableFolder(NODE_FAVOURITES, "Favourites", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
+        NODE_ALBUMS -> browsableFolder(NODE_ALBUMS, "Albums", MediaMetadata.MEDIA_TYPE_FOLDER_ALBUMS)
+        NODE_ARTISTS -> browsableFolder(NODE_ARTISTS, "Artists", MediaMetadata.MEDIA_TYPE_FOLDER_ARTISTS)
+        NODE_PLAYLISTS -> browsableFolder(NODE_PLAYLISTS, "Playlists", MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS)
+        else -> null
+    }
+
+    private fun browsableFolder(
+        id: String,
+        title: String,
+        mediaType: Int,
+        subtitle: String? = null,
+        artPath: String? = null
+    ): MediaItem = MediaItem.Builder()
+        .setMediaId(id)
+        .setMediaMetadata(
+            MediaMetadata.Builder()
+                .setTitle(title)
+                .setSubtitle(subtitle)
+                .setArtworkUri(artPath?.let { Uri.fromFile(File(it)) })
+                .setMediaType(mediaType)
+                .setIsBrowsable(true)
+                .setIsPlayable(false)
+                .build()
+        )
+        .build()
+
+    private fun handleAudioDeviceEvent(event: AudioDeviceEvent) {
+        val settings = app.interruption.state.value
+        when (event.kind) {
+            AudioDeviceEventKind.CONNECTED -> {
+                decks.first.deviceMuteVolume = 1f
+                decks.second.deviceMuteVolume = 1f
+                when (settings.deviceConnect) {
+                    AudioDeviceConnectAction.DO_NOTHING -> Unit
+                    AudioDeviceConnectAction.SWITCH_ONLY -> {
+                        if (app.audioOutputs.selectedKeys.value.isNotEmpty() &&
+                            event.key !in app.audioOutputs.selectedKeys.value
+                        ) {
+                            app.audioOutputs.clearSelection()
+                        }
+                    }
+                    AudioDeviceConnectAction.RESUME -> {
+                        if (app.audioOutputs.selectedKeys.value.isNotEmpty() &&
+                            event.key !in app.audioOutputs.selectedKeys.value
+                        ) {
+                            app.audioOutputs.clearSelection()
+                        }
+                        if (active.player.mediaItemCount > 0 && !active.player.playWhenReady) {
+                            active.player.play()
+                        } else if (active.player.mediaItemCount == 0) {
+                            restoreAndPlay()
+                        }
+                    }
+                }
+            }
+            AudioDeviceEventKind.DISCONNECTED -> {
+                when (settings.deviceDisconnect) {
+                    AudioDeviceDisconnectAction.PAUSE -> {
+                        if (active.player.playWhenReady) active.player.pause()
+                    }
+                    AudioDeviceDisconnectAction.KEEP_PLAYING -> Unit
+                    AudioDeviceDisconnectAction.MUTE -> {
+                        decks.first.deviceMuteVolume = 0f
+                        decks.second.deviceMuteVolume = 0f
+                    }
+                }
+            }
+        }
+    }
+
+    private fun restoreAndPlay() {
+        val saved = memory.load() ?: return
+        serviceScope.launch {
+            val items = itemsFor(saved) ?: return@launch
+            if (active.player.mediaItemCount == 0) {
+                val (mediaItems, index, order) = items
+                val p = active.player
+                p.setMediaItems(mediaItems, index, saved.positionMs)
+                p.repeatMode = saved.repeatMode
+                p.shuffleModeEnabled = saved.shuffle
+                if (saved.shuffle) QueueOps.setOrder(p, order)
+                p.prepare()
+            }
+            active.player.play()
+        }
+    }
+
     private fun openAppIntent(): PendingIntent {
         val intent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -532,5 +849,15 @@ class PlaybackService : MediaSessionService(), PlayerHost {
         const val FADE_STEP_MS = 50L
         const val TARGET_DBFS = -14f
         const val MOST_DB = 12f
+
+        const val NODE_ROOT = "root"
+        const val NODE_ALL_SONGS = "all_songs"
+        const val NODE_FAVOURITES = "favourites"
+        const val NODE_ALBUMS = "albums"
+        const val NODE_ARTISTS = "artists"
+        const val NODE_PLAYLISTS = "playlists"
+        const val PREFIX_ALBUM = "album:"
+        const val PREFIX_ARTIST = "artist:"
+        const val PREFIX_PLAYLIST = "playlist:"
     }
 }

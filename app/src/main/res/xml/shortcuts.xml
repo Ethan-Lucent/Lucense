@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="shuffle_library"
+        android:enabled="true"
+        android:icon="@drawable/ic_launcher_monochrome"
+        android:shortcutShortLabel="@string/shortcut_shuffle_short"
+        android:shortcutLongLabel="@string/shortcut_shuffle_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.exo.musicplayer"
+            android:targetClass="com.exo.musicplayer.MainActivity">
+            <extra android:name="shortcut_action" android:value="shuffle" />
+        </intent>
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="identify_song"
+        android:enabled="true"
+        android:icon="@drawable/ic_launcher_monochrome"
+        android:shortcutShortLabel="@string/shortcut_identify_short"
+        android:shortcutLongLabel="@string/shortcut_identify_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.exo.musicplayer"
+            android:targetClass="com.exo.musicplayer.MainActivity">
+            <extra android:name="shortcut_action" android:value="identify" />
+        </intent>
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="download_music"
+        android:enabled="true"
+        android:icon="@drawable/ic_launcher_monochrome"
+        android:shortcutShortLabel="@string/shortcut_download_short"
+        android:shortcutLongLabel="@string/shortcut_download_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.exo.musicplayer"
+            android:targetClass="com.exo.musicplayer.MainActivity">
+            <extra android:name="shortcut_action" android:value="download" />
+        </intent>
+    </shortcut>
+</shortcuts>

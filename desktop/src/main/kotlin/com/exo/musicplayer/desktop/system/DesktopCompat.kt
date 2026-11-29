@@ -1,0 +1,446 @@
+package com.exo.musicplayer.desktop.system
+
+import com.exo.musicplayer.compat.AudioBackendKind
+import com.exo.musicplayer.compat.AudioDeviceKind
+import com.exo.musicplayer.compat.AudioFormatStatus
+import com.exo.musicplayer.compat.CompatAudioDevice
+import com.exo.musicplayer.compat.DesktopEnvironment
+import com.exo.musicplayer.compat.DesktopEnvironmentDetector
+import com.exo.musicplayer.compat.DisplayServer
+import com.exo.musicplayer.compat.HealthCheckItem
+import com.exo.musicplayer.compat.HealthStatus
+import com.exo.musicplayer.compat.IAudioDeviceManager
+import com.exo.musicplayer.compat.ISystemThemeProvider
+import com.exo.musicplayer.compat.LinuxPackageFormat
+import com.exo.musicplayer.compat.PlatformCapabilities
+import com.exo.musicplayer.compat.PlatformKind
+import com.exo.musicplayer.compat.SystemCompatibilityFacade
+import com.exo.musicplayer.compat.SystemDiagnosticsReport
+import com.exo.musicplayer.desktop.audio.AudioDevices
+import com.exo.musicplayer.desktop.audio.DesktopAudioOutput
+import com.exo.musicplayer.desktop.audio.PlaybackEngine
+import com.exo.musicplayer.desktop.data.AppDirs
+import com.exo.musicplayer.desktop.data.ToolPaths
+import com.sun.jna.platform.win32.Advapi32Util
+import com.sun.jna.platform.win32.WinReg
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.concurrent.thread
+import kotlin.math.abs
+
+/**
+ * Watches for audio output additions, removals, and default-sink changes so
+ * plugging in headphones, Bluetooth earbuds, or a USB DAC updates the output
+ * list and recovers active playback without restarting Lucense.
+ */
+class DesktopAudioHotplugMonitor(
+    private val onDevicesChanged: (defaultSinkChanged: Boolean) -> Unit
+) {
+    private val running = AtomicBoolean(false)
+    @Volatile private var worker: Thread? = null
+    @Volatile private var process: Process? = null
+
+    fun start() {
+        if (!running.compareAndSet(false, true)) return
+        worker = thread(name = "lucense-audio-hotplug", isDaemon = true, priority = Thread.MIN_PRIORITY) {
+            if (Platform.isLinux && tryLinuxPactlSubscribe()) {
+                return@thread
+            }
+            pollLoop()
+        }
+    }
+
+    fun stop() {
+        if (!running.compareAndSet(true, false)) return
+        runCatching { process?.destroyForcibly() }
+        process = null
+        worker?.interrupt()
+        worker = null
+    }
+
+    /**
+     * Subscribes to PipeWire / PulseAudio sink and server events via `pactl subscribe`.
+     * Returns true if the stream ran until stopped, false to fall back to polling.
+     */
+    private fun tryLinuxPactlSubscribe(): Boolean {
+        val started = runCatching {
+            ProcessBuilder("pactl", "subscribe")
+                .redirectErrorStream(true)
+                .start()
+        }.getOrNull() ?: return false
+        process = started
+        val lastFired = AtomicLong(0L)
+        return try {
+            BufferedReader(InputStreamReader(started.inputStream)).use { reader ->
+                while (running.get()) {
+                    val line = reader.readLine() ?: break
+                    val lower = line.lowercase()
+                    val isSinkEvent = " on sink " in lower || " on card " in lower
+                    val isServerEvent = " on server " in lower
+                    if (!isSinkEvent && !isServerEvent) continue
+                    val now = System.currentTimeMillis()
+                    if (now - lastFired.get() >= DEBOUNCE_MS) {
+                        lastFired.set(now)
+                        runCatching { onDevicesChanged(isServerEvent || "remove" in lower || "new" in lower) }
+                    }
+                }
+            }
+            !running.get()
+        } catch (_: Throwable) {
+            !running.get()
+        } finally {
+            runCatching { started.destroyForcibly() }
+            if (process === started) process = null
+        }
+    }
+
+    private fun pollLoop() {
+        var lastNames: List<String> = runCatching { AudioDevices.outputs().map { it.name } }.getOrDefault(emptyList())
+        while (running.get()) {
+            try {
+                Thread.sleep(POLL_INTERVAL_MS)
+            } catch (_: InterruptedException) {
+                break
+            }
+            if (!running.get()) break
+            val current = runCatching { AudioDevices.outputs().map { it.name } }.getOrNull() ?: continue
+            if (current != lastNames) {
+                lastNames = current
+                runCatching { onDevicesChanged(true) }
+            }
+        }
+    }
+
+    private companion object {
+        const val DEBOUNCE_MS = 500L
+        const val POLL_INTERVAL_MS = 5_000L
+    }
+}
+
+/**
+ * Detects system suspend/hibernate resume across both Linux and Windows by
+ * comparing wall-clock progression against a short daemon sleep.
+ *
+ * When a laptop wakes from sleep, PipeWire/ALSA/DirectSound handles can remain
+ * silently wedged until reopened; firing [onWake] lets the controller refresh
+ * devices and cleanly reopen the active output line.
+ */
+class SystemWakeMonitor(
+    private val onWake: (gapMs: Long) -> Unit
+) {
+    private val running = AtomicBoolean(false)
+    @Volatile private var worker: Thread? = null
+
+    fun start() {
+        if (!running.compareAndSet(false, true)) return
+        worker = thread(name = "lucense-wake-monitor", isDaemon = true, priority = Thread.MIN_PRIORITY) {
+            var lastWall = System.currentTimeMillis()
+            var lastMono = System.nanoTime()
+            while (running.get()) {
+                try {
+                    Thread.sleep(TICK_MS)
+                } catch (_: InterruptedException) {
+                    break
+                }
+                if (!running.get()) break
+                val wall = System.currentTimeMillis()
+                val mono = System.nanoTime()
+                val wallDelta = wall - lastWall
+                val monoDeltaMs = (mono - lastMono) / 1_000_000L
+                lastWall = wall
+                lastMono = mono
+                // Wall-clock leap (suspend-to-RAM where monotonic clock pauses) or
+                // long thread freeze (hibernate / deep sleep).
+                val drift = abs(wallDelta - monoDeltaMs)
+                if (wallDelta >= WAKE_THRESHOLD_MS || drift >= WAKE_THRESHOLD_MS) {
+                    runCatching { onWake(maxOf(wallDelta, drift)) }
+                }
+            }
+        }
+    }
+
+    fun stop() {
+        if (!running.compareAndSet(true, false)) return
+        worker?.interrupt()
+        worker = null
+    }
+
+    private companion object {
+        const val TICK_MS = 2_000L
+        const val WAKE_THRESHOLD_MS = 10_000L
+    }
+}
+
+/** Reads the host OS dark/light preference on Windows 10/11 and Linux desktops. */
+class DesktopSystemThemeProvider : ISystemThemeProvider {
+
+    override fun systemPrefersDark(): Boolean? = when {
+        Platform.isWindows -> windowsPrefersDark()
+        Platform.isLinux -> linuxPrefersDark()
+        else -> null
+    }
+
+    private fun windowsPrefersDark(): Boolean? = runCatching {
+        val value = Advapi32Util.registryGetIntValue(
+            WinReg.HKEY_CURRENT_USER,
+            "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+            "AppsUseLightTheme"
+        )
+        value == 0
+    }.getOrNull()
+
+    private fun linuxPrefersDark(): Boolean? {
+        // Freedesktop XDG Desktop Portal standard (works across GNOME, KDE, COSMIC, Hyprland, Flatpak).
+        val portal = runProcess(
+            "dbus-send", "--session", "--print-reply=literal",
+            "--dest=org.freedesktop.portal.Desktop",
+            "/org/freedesktop/portal/desktop",
+            "org.freedesktop.portal.Settings.Read",
+            "string:org.freedesktop.appearance",
+            "string:color-scheme"
+        )
+        if (portal != null) {
+            val match = Regex("uint32\\s+(\\d+)").find(portal)?.groupValues?.get(1)?.toIntOrNull()
+            if (match == 1) return true
+            if (match == 2) return false
+        }
+        // Fallback for GNOME / GTK desktops without portal running.
+        val gnome = runProcess("gsettings", "get", "org.gnome.desktop.interface", "color-scheme")?.lowercase()
+        if (gnome != null) {
+            if ("dark" in gnome) return true
+            if ("light" in gnome || "default" in gnome) return false
+        }
+        return null
+    }
+}
+
+/**
+ * Desktop implementation of [SystemCompatibilityFacade] for Linux and Windows.
+ */
+class DesktopCompatibilityFacade(
+    private val engine: PlaybackEngine,
+    private val outputsProvider: () -> List<DesktopAudioOutput>,
+    private val selectedOutputsProvider: () -> List<String>,
+    private val mediaKeysActive: () -> Boolean,
+    private val ignoreExternalPause: () -> Boolean
+) : SystemCompatibilityFacade {
+
+    val desktopEnvironment: DesktopEnvironment = DesktopEnvironmentDetector.detectDesktop(
+        osName = System.getProperty("os.name").orEmpty(),
+        xdgCurrentDesktop = System.getenv("XDG_CURRENT_DESKTOP"),
+        desktopSession = System.getenv("DESKTOP_SESSION")
+    )
+
+    val displayServer: DisplayServer = DesktopEnvironmentDetector.detectDisplayServer(
+        osName = System.getProperty("os.name").orEmpty(),
+        xdgSessionType = System.getenv("XDG_SESSION_TYPE"),
+        waylandDisplay = System.getenv("WAYLAND_DISPLAY"),
+        x11Display = System.getenv("DISPLAY")
+    )
+
+    val linuxPackage: LinuxPackageFormat = DesktopEnvironmentDetector.detectLinuxPackage(
+        flatpakId = System.getenv("FLATPAK_ID"),
+        appImagePath = System.getenv("APPIMAGE"),
+        snapName = System.getenv("SNAP_NAME")
+    )
+
+    private val cachedBackend: AudioBackendKind by lazy { detectAudioBackend() }
+
+    val audioBackend: AudioBackendKind get() = cachedBackend
+
+    override val systemTheme: ISystemThemeProvider = DesktopSystemThemeProvider()
+
+    override val capabilities: PlatformCapabilities = PlatformCapabilities(
+        platform = when {
+            Platform.isWindows -> PlatformKind.WINDOWS
+            Platform.isLinux -> PlatformKind.LINUX
+            else -> PlatformKind.OTHER
+        },
+        mediaSession = Platform.isLinux || Platform.isWindows,
+        mediaLibraryBrowsing = false,
+        backgroundPlayback = true,
+        deviceHotplug = true,
+        exclusiveAudio = false,
+        hardwareSampleRateSwitch = Platform.isLinux,
+        desktopNotifications = Platform.isLinux || Platform.isWindows,
+        systemThemeDetection = Platform.isWindows || Platform.isLinux,
+        traySupport = runCatching { java.awt.SystemTray.isSupported() }.getOrDefault(false),
+        suspendRecovery = true,
+        usbDacDetection = true,
+        bluetoothControls = Platform.isLinux || Platform.isWindows
+    )
+
+    override val audioDevices: IAudioDeviceManager = object : IAudioDeviceManager {
+        override fun listDevices(): List<CompatAudioDevice> =
+            outputsProvider().map { it.toCompatDevice() }
+
+        override fun activeDevice(): CompatAudioDevice? {
+            val selected = selectedOutputsProvider().firstOrNull()
+            val all = outputsProvider()
+            val chosen = all.firstOrNull { it.name == selected } ?: all.firstOrNull()
+            return chosen?.toCompatDevice()
+        }
+    }
+
+    fun formatStatus(): AudioFormatStatus = engine.formatStatus(audioBackend)
+
+    /**
+     * Returns identifiers for currently connected audio output devices
+     * (Bluetooth, USB DACs, wired headphones/headsets, HDMI/DisplayPort sinks, etc.).
+     *
+     * On Windows, output endpoints appear directly as Java Sound mixers.
+     * On Linux (PipeWire/PulseAudio), Java Sound often exposes only a generic
+     * "default" sink, so we also inspect `pactl list short sinks` for real sinks.
+     */
+    fun detectAudioDeviceIds(outputs: List<DesktopAudioOutput>): Set<String> = buildSet {
+        outputs.forEach { out ->
+            if (!out.isDefault) {
+                add("mixer:${out.name}")
+            }
+        }
+        if (Platform.isLinux) {
+            val sinks = runProcess("pactl", "list", "short", "sinks")
+            sinks?.lineSequence()?.forEach { line ->
+                val cols = line.trim().split(Regex("\\s+"))
+                val sinkName = cols.getOrNull(1).orEmpty()
+                if (sinkName.isNotBlank() &&
+                    !sinkName.equals("auto_null", ignoreCase = true) &&
+                    !sinkName.endsWith(".monitor", ignoreCase = true)
+                ) {
+                    add("pactl:$sinkName")
+                }
+            }
+        }
+    }
+
+    override fun diagnostics(): SystemDiagnosticsReport {
+        val status = formatStatus()
+        val active = audioDevices.activeDevice()
+        val allDevices = audioDevices.listDevices()
+        val darkPref = systemTheme.systemPrefersDark()
+        val ffmpegOk = ToolPaths.ffmpeg.isFile || isOnPath("ffmpeg")
+        val ytdlpOk = ToolPaths.ytDlp.isFile || isOnPath("yt-dlp")
+        val dataWritable = AppDirs.root.isDirectory && AppDirs.root.canWrite()
+
+        val envParts = buildList {
+            add(desktopEnvironment.label)
+            add(displayServer.label)
+            if (Platform.isLinux) add(linuxPackage.label)
+            darkPref?.let { add(if (it) "System dark mode" else "System light mode") }
+        }.joinToString(" · ")
+
+        val checks = buildList {
+            add(
+                HealthCheckItem(
+                    name = "Audio backend",
+                    status = if (audioBackend == AudioBackendKind.UNKNOWN) HealthStatus.WARNING else HealthStatus.OK,
+                    detail = "${audioBackend.label} @ ${AudioFormatStatus.formatRate(engine.rate)} (${allDevices.size} output${if (allDevices.size == 1) "" else "s"})"
+                )
+            )
+            add(
+                HealthCheckItem(
+                    name = "Signal chain",
+                    status = when {
+                        status.clippedSamples > 0L -> HealthStatus.WARNING
+                        status.underruns > 0 || status.lineRecoveries > 0 -> HealthStatus.WARNING
+                        else -> HealthStatus.OK
+                    },
+                    detail = buildString {
+                        append(status.summary())
+                        if (status.underruns > 0) append(" · ${status.underruns} underrun${if (status.underruns == 1) "" else "s"}")
+                        if (status.lineRecoveries > 0) append(" · ${status.lineRecoveries} auto-recover${if (status.lineRecoveries == 1) "y" else "ies"}")
+                    }
+                )
+            )
+            add(
+                HealthCheckItem(
+                    name = if (Platform.isLinux) "MPRIS & media keys" else "Media keys",
+                    status = if (mediaKeysActive()) HealthStatus.OK else HealthStatus.WARNING,
+                    detail = buildString {
+                        append(if (mediaKeysActive()) "Enabled" else "Disabled in settings")
+                        if (Platform.isLinux && ignoreExternalPause()) {
+                            append(" · External pause guard active")
+                        }
+                    }
+                )
+            )
+            add(
+                HealthCheckItem(
+                    name = "Audio decoders (ffmpeg)",
+                    status = if (ffmpegOk) HealthStatus.OK else HealthStatus.WARNING,
+                    detail = if (ffmpegOk) "Available (FLAC/Opus/M4A/AAC ready)" else "Missing — only WAV/MP3 available"
+                )
+            )
+            add(
+                HealthCheckItem(
+                    name = "Downloader (yt-dlp)",
+                    status = if (ytdlpOk) HealthStatus.OK else HealthStatus.WARNING,
+                    detail = if (ytdlpOk) "Available" else "Not downloaded yet"
+                )
+            )
+            add(
+                HealthCheckItem(
+                    name = "Storage & tray",
+                    status = if (dataWritable) HealthStatus.OK else HealthStatus.UNAVAILABLE,
+                    detail = buildString {
+                        append(if (dataWritable) "Data folder writable" else "Data folder not writable")
+                        append(" · ")
+                        append(if (capabilities.traySupport) "System tray ready" else "No system tray")
+                    }
+                )
+            )
+        }
+
+        val osDetail = "${System.getProperty("os.name").orEmpty()} ${System.getProperty("os.version").orEmpty()} (${System.getProperty("os.arch").orEmpty()})"
+        return SystemDiagnosticsReport(
+            platform = capabilities.platform,
+            osDetail = osDetail.trim(),
+            environmentDetail = envParts,
+            audioBackend = audioBackend,
+            capabilities = capabilities,
+            activeDevice = active,
+            formatStatus = status,
+            checks = checks
+        )
+    }
+
+    private fun detectAudioBackend(): AudioBackendKind = when {
+        Platform.isWindows -> AudioBackendKind.DIRECTSOUND
+        Platform.isLinux -> {
+            val pactl = runProcess("pactl", "info")
+            DesktopEnvironmentDetector.parseLinuxAudioBackend(pactl)
+        }
+        else -> AudioBackendKind.JAVA_SOUND
+    }
+
+    private fun DesktopAudioOutput.toCompatDevice(): CompatAudioDevice = CompatAudioDevice(
+        id = name,
+        name = name,
+        kind = DesktopEnvironmentDetector.classifyDesktopDevice(name),
+        sampleRatesHz = listOf(engine.rate),
+        channelCounts = listOf(2),
+        isDefault = isDefault
+    )
+
+    private fun isOnPath(executable: String): Boolean {
+        val path = System.getenv("PATH") ?: return false
+        val exts = if (Platform.isWindows) listOf("", ".exe", ".cmd") else listOf("")
+        return path.split(java.io.File.pathSeparatorChar).any { dir ->
+            exts.any { ext -> java.io.File(dir, executable + ext).isFile }
+        }
+    }
+}
+
+private fun runProcess(vararg command: String, timeoutMs: Long = 1_500L): String? = runCatching {
+    val process = ProcessBuilder(*command).redirectErrorStream(true).start()
+    val finished = process.waitFor(timeoutMs, TimeUnit.MILLISECONDS)
+    if (!finished) {
+        process.destroyForcibly()
+        return null
+    }
+    if (process.exitValue() != 0) return null
+    process.inputStream.bufferedReader().readText().trim()
+}.getOrNull()
