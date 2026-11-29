@@ -54,10 +54,12 @@ object SingleInstance {
      * Starts listening for later starts. [onArrive] is given the files each
      * one was opened with - none for a plain start - on the UI thread.
      */
-    fun listen(onArrive: (List<String>) -> Unit) {
+    fun listen(onArrive: (List<String>) -> Unit) = listenTracked(file, onArrive)
+
+    internal fun listenTracked(target: File, onArrive: (List<String>) -> Unit) {
         stop()
-        activeFile = file
-        activeServer = listen(file, onArrive)
+        activeFile = target
+        activeServer = listen(target, onArrive)
     }
 
     /**

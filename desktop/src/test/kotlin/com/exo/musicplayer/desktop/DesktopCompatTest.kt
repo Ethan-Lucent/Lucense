@@ -215,4 +215,93 @@ class DesktopCompatTest {
             }
         }
     }
+
+    @Test
+    fun `SingleInstance stop closes its socket and removes the instance file immediately`() {
+        val tmp = java.io.File.createTempFile("lucense-instance-test", ".tmp")
+        try {
+            com.exo.musicplayer.desktop.system.SingleInstance.listenTracked(tmp) {}
+            assertTrue(tmp.exists() && tmp.readText().isNotBlank())
+            assertTrue(com.exo.musicplayer.desktop.system.SingleInstance.handOver(emptyArray(), tmp))
+
+            com.exo.musicplayer.desktop.system.SingleInstance.stop()
+            assertFalse(tmp.exists(), "instance file should be deleted on stop()")
+            assertFalse(com.exo.musicplayer.desktop.system.SingleInstance.handOver(emptyArray(), tmp))
+        } finally {
+            com.exo.musicplayer.desktop.system.SingleInstance.stop()
+            tmp.delete()
+        }
+    }
+
+    @Test
+    fun `LanSyncServer rejects invalid PIN with 403 and completes a valid loopback sync with 200`() {
+        val server = com.exo.musicplayer.desktop.system.LanSyncServer { incoming ->
+            val reply = com.exo.musicplayer.data.sync.LanSyncSnapshot(
+                deviceName = "Test Desktop",
+                tracks = listOf(
+                    com.exo.musicplayer.data.sync.SyncTrackMeta(
+                        artist = "Daft Punk",
+                        title = "Veridis Quo",
+                        favorite = true,
+                        rating = 5,
+                        playCount = 12,
+                        listenedMs = 1_200_000L
+                    )
+                ),
+                playlists = incoming.playlists
+            )
+            reply to "ok"
+        }
+        try {
+            val (addr, pin) = server.start().getOrThrow()
+            val port = addr.substringAfterLast(':').toInt()
+            val payload = com.exo.musicplayer.data.sync.LanSyncSnapshot(
+                deviceName = "Test Phone",
+                tracks = emptyList(),
+                playlists = listOf(
+                    com.exo.musicplayer.data.sync.SyncPlaylist(
+                        "Late Night",
+                        listOf(com.exo.musicplayer.data.sync.SyncTrackKey("Daft Punk", "Veridis Quo"))
+                    )
+                )
+            ).toJson().toByteArray(Charsets.UTF_8)
+
+            // 1. Wrong PIN must be rejected with HTTP 403
+            val wrongPin = if (pin == "000000") "999999" else "000000"
+            val badConn = (java.net.URL("http://127.0.0.1:$port${com.exo.musicplayer.data.sync.LanSyncProtocol.PATH_SYNC}")
+                .openConnection() as java.net.HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                setRequestProperty(com.exo.musicplayer.data.sync.LanSyncProtocol.HEADER_PIN, wrongPin)
+            }
+            badConn.outputStream.use { it.write(payload) }
+            val wrongCode = badConn.responseCode
+            badConn.disconnect()
+            assertEquals(403, wrongCode)
+
+            // 2. Correct PIN succeeds with HTTP 200 and returns the Desktop snapshot
+            val okConn = (java.net.URL("http://127.0.0.1:$port${com.exo.musicplayer.data.sync.LanSyncProtocol.PATH_SYNC}")
+                .openConnection() as java.net.HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                setRequestProperty(com.exo.musicplayer.data.sync.LanSyncProtocol.HEADER_PIN, pin)
+            }
+            okConn.outputStream.use { it.write(payload) }
+            assertEquals(200, okConn.responseCode)
+            val responseBody = okConn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            okConn.disconnect()
+
+            val parsed = com.exo.musicplayer.data.sync.LanSyncSnapshot.fromJson(responseBody)
+            assertTrue(parsed != null)
+            assertEquals("Test Desktop", parsed.deviceName)
+            assertEquals(1, parsed.tracks.size)
+            assertEquals("Veridis Quo", parsed.tracks.first().title)
+            assertEquals("Late Night", parsed.playlists.first().name)
+        } finally {
+            server.stop()
+            assertFalse(server.running)
+        }
+    }
 }
