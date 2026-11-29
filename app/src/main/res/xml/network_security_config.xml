@@ -6,7 +6,8 @@
     already trusts them, so for it nothing changes.
 -->
 <network-security-config>
-    <base-config>
+    <!-- cleartextTrafficPermitted enables local Wi-Fi LAN Sync with Lucense Desktop (HTTP on LAN IPs). -->
+    <base-config cleartextTrafficPermitted="true">
         <trust-anchors>
             <certificates src="system" />
             <certificates src="@raw/isrg_root_x1" />

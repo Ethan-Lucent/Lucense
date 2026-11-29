@@ -105,6 +105,7 @@ class SettingsActions(
     val onDownloadProxy: (String) -> Unit,
     val onBackUp: () -> Unit,
     val onRestore: () -> Unit,
+    val onSyncWithPc: () -> Unit = {},
     val onCheckUpdate: () -> Unit,
     val onOpenUpdate: (String) -> Unit,
     val onYouTubeSignIn: () -> Unit = {},
@@ -310,6 +311,10 @@ fun SettingsScreen(values: SettingsValues, actions: SettingsActions, modifier: M
                     Spacer(Modifier.width(6.dp))
                     Text("Restore…")
                 }
+            }
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(onClick = actions.onSyncWithPc) {
+                Text("Sync with PC over Wi-Fi…")
             }
         }
 

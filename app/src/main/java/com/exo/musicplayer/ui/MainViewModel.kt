@@ -26,6 +26,7 @@ import com.exo.musicplayer.data.library.DuplicateFinder
 import com.exo.musicplayer.data.library.DuplicateGroup
 import com.exo.musicplayer.data.library.LoudnessMeter
 import com.exo.musicplayer.data.library.PhoneBackup
+import com.exo.musicplayer.data.sync.LanSyncClient
 import com.exo.musicplayer.data.library.SearchQuery
 import com.exo.musicplayer.data.library.TelegramName
 import com.exo.musicplayer.data.lyrics.LrcParser
@@ -1744,6 +1745,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _notice.value = outcome?.let { "Restored ${it.summary}." }
             ?: "That isn't a Lucense phone backup."
     }
+
+    private val lanSync by lazy { LanSyncClient(MusicDatabase.get(getApplication())) }
+
+    fun syncWithPc(address: String, pin: String, onDone: (Result<LanSyncClient.SyncSummary>) -> Unit) =
+        viewModelScope.launch {
+            val res = lanSync.syncWithPc(address, pin)
+            res.onSuccess { _notice.value = it.describe() }
+            onDone(res)
+        }
 
     // ---- Updates ----------------------------------------------------------------------------
 

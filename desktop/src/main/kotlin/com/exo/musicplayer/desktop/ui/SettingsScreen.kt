@@ -167,6 +167,7 @@ internal val settingsIndex: List<SettingEntry> = buildList {
     add(SettingEntry("Updates", "check for a new version", SettingsTab.ABOUT))
     add(SettingEntry("Tell me when an update is available", "update notice, new version at start, launch, notification, off", SettingsTab.ABOUT))
     add(SettingEntry("Backups", "back up favourites and playlists, restore", SettingsTab.ABOUT))
+    add(SettingEntry("LAN Sync (Phone ↔ PC)", "sync android phone wifi favourites playlists ratings pin", SettingsTab.ABOUT))
     add(SettingEntry("Data folder", "where Lucense keeps its files", SettingsTab.ABOUT))
     add(SettingEntry("Logs", "log files for bug reports", SettingsTab.ABOUT, true))
 }
@@ -1186,6 +1187,36 @@ private fun AboutSettings(controller: DesktopController) {
                     modifier = Modifier.weight(1f)
                 )
                 GhostButton("Restore") { controller.restoreBackup(file) }
+            }
+        }
+
+        Spacer(Modifier.height(16.dp))
+        Text("LAN Sync (Phone ↔ PC)", style = MaterialTheme.typography.bodyMedium, color = Palette.Text)
+        Spacer(Modifier.height(4.dp))
+        Hint(
+            controller.lanSyncNote
+                ?: "Sync favourites, ratings and playlists with Lucense Android over your local Wi-Fi — no cloud account needed."
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (controller.lanSyncRunning) {
+                GhostButton("Stop LAN Sync") { controller.toggleLanSync() }
+            } else {
+                AccentButton("Start LAN Sync") { controller.toggleLanSync() }
+            }
+            if (controller.lanSyncRunning) {
+                Column {
+                    Text(
+                        "Address: ${controller.lanSyncAddress}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Palette.Text
+                    )
+                    Text(
+                        "PIN: ${controller.lanSyncPin}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Palette.Accent
+                    )
+                }
             }
         }
 

@@ -4,8 +4,14 @@ import com.exo.musicplayer.compat.AudioDeviceConnectAction
 import com.exo.musicplayer.compat.AudioDeviceDisconnectAction
 import com.exo.musicplayer.compat.AudioDeviceTracker
 import com.exo.musicplayer.compat.SystemDiagnosticsReport
+import com.exo.musicplayer.data.sync.LanSyncProtocol
+import com.exo.musicplayer.data.sync.LanSyncSnapshot
+import com.exo.musicplayer.data.sync.SyncPlaylist
+import com.exo.musicplayer.data.sync.SyncTrackKey
+import com.exo.musicplayer.data.sync.SyncTrackMeta
 import com.exo.musicplayer.desktop.system.DesktopAudioHotplugMonitor
 import com.exo.musicplayer.desktop.system.DesktopCompatibilityFacade
+import com.exo.musicplayer.desktop.system.LanSyncServer
 import com.exo.musicplayer.desktop.system.Platform
 import com.exo.musicplayer.desktop.system.Mpris
 import com.exo.musicplayer.desktop.system.SystemWakeMonitor
@@ -5317,6 +5323,116 @@ class DesktopController(parent: CoroutineScope) {
 
     fun revealBackups() = Explorer.reveal(Backup.folder)
 
+    // ---- Cross-device LAN Sync (PC <-> Android) -----------------------------
+
+    var lanSyncRunning by mutableStateOf(false)
+        private set
+    var lanSyncAddress by mutableStateOf("")
+        private set
+    var lanSyncPin by mutableStateOf("")
+        private set
+    var lanSyncNote by mutableStateOf<String?>(null)
+        private set
+
+    private val lanSyncServer = LanSyncServer(::handleLanSync)
+
+    fun toggleLanSync() {
+        if (lanSyncServer.running) {
+            lanSyncServer.stop()
+            lanSyncRunning = false
+            lanSyncAddress = ""
+            lanSyncPin = ""
+            lanSyncNote = "LAN Sync stopped."
+            return
+        }
+        scope.launch {
+            val started = io { lanSyncServer.start() }
+            started.onSuccess { (addr, pin) ->
+                lanSyncRunning = true
+                lanSyncAddress = addr
+                lanSyncPin = pin
+                lanSyncNote = "Ready on local Wi-Fi. Open Settings → Sync with PC on Lucense Android."
+            }.onFailure { err ->
+                lanSyncRunning = false
+                lanSyncNote = "Could not start LAN Sync: ${err.message ?: "unknown error"}"
+            }
+        }
+    }
+
+    private fun handleLanSync(incoming: LanSyncSnapshot): Pair<LanSyncSnapshot, String> {
+        val currentTracks = tracks
+        val byKey = currentTracks.groupBy { LanSyncProtocol.normalizeKey(it.displayArtist, it.title) }
+        val byPath = currentTracks.associateBy { it.file.absolutePath }
+        val currentFavs = store.favourites()
+        val currentRatings = store.ratings()
+        val existingPlaylistNames = store.playlists().map { it.name }.toSet()
+
+        var matched = 0
+        var favsAdded = 0
+        var ratingsAdded = 0
+        var playlistsAdded = 0
+
+        for (meta in incoming.tracks) {
+            val local = byKey[meta.normalized]?.firstOrNull() ?: continue
+            val path = local.file.absolutePath
+            matched++
+            if (meta.favorite && path !in currentFavs) {
+                store.setFavourite(path, true)
+                favsAdded++
+            }
+            if (meta.rating > 0 && (currentRatings[path] ?: 0) == 0) {
+                store.setRating(path, meta.rating.coerceIn(1, 5))
+                ratingsAdded++
+            }
+        }
+        for (pl in incoming.playlists) {
+            if (pl.name in existingPlaylistNames) continue
+            val paths = pl.tracks.mapNotNull { byKey[it.normalized]?.firstOrNull()?.file?.absolutePath }.distinct()
+            if (paths.isEmpty()) continue
+            val id = store.createPlaylist(pl.name)
+            store.addToPlaylist(id, paths)
+            playlistsAdded++
+        }
+
+        val finalFavs = store.favourites()
+        val finalRatings = store.ratings()
+        val playCounts = store.playCountByPath()
+        val listened = store.listenTimeByPath()
+        val finalPlaylists = store.playlists()
+
+        val trackMetas = currentTracks.map { t ->
+            val path = t.file.absolutePath
+            SyncTrackMeta(
+                artist = t.displayArtist,
+                title = t.title,
+                favorite = path in finalFavs,
+                rating = finalRatings[path] ?: 0,
+                playCount = playCounts[path] ?: 0,
+                listenedMs = listened[path] ?: 0L
+            )
+        }
+        val playlistSnapshots = finalPlaylists.map { pl ->
+            val items = store.playlistPaths(pl.id).mapNotNull { path ->
+                byPath[path]?.let { SyncTrackKey(it.displayArtist, it.title) }
+            }
+            SyncPlaylist(pl.name, items)
+        }
+        val outgoing = LanSyncSnapshot(
+            deviceName = "Lucense Desktop (${Platform.systemName})",
+            tracks = trackMetas,
+            playlists = playlistSnapshots
+        )
+        val note = "Synced with ${incoming.deviceName}: $matched matched · +$favsAdded favs, +$ratingsAdded ratings, +$playlistsAdded playlists."
+        scope.launch {
+            favourites = finalFavs
+            ratings = finalRatings
+            refreshPlaylists()
+            refreshAggregates()
+            lanSyncNote = note
+        }
+        return outgoing to note
+    }
+
     // ---- System compatibility & diagnostics ---------------------------------
 
     val compat: DesktopCompatibilityFacade by lazy {
@@ -5481,6 +5597,7 @@ class DesktopController(parent: CoroutineScope) {
     fun release() {
         // Release the single-instance socket first so an immediate relaunch never connects to this dying JVM.
         com.exo.musicplayer.desktop.system.SingleInstance.stop()
+        lanSyncServer.stop()
         audioHotplug.stop()
         wakeMonitor.stop()
         presence.stop()

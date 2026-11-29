@@ -26,6 +26,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -290,6 +291,11 @@ private fun AppScaffold(
     var addingToPlaylist by remember { mutableStateOf<List<Track>>(emptyList()) }
     var trimming by remember { mutableStateOf<Track?>(null) }
     var linkingPlaylist by remember { mutableStateOf(false) }
+    var showLanSyncDialog by remember { mutableStateOf(false) }
+    var lanSyncAddress by rememberSaveable { mutableStateOf("") }
+    var lanSyncPin by remember { mutableStateOf("") }
+    var lanSyncBusy by remember { mutableStateOf(false) }
+    var lanSyncStatus by remember { mutableStateOf<String?>(null) }
     var signingInToYouTube by remember { mutableStateOf(false) }
     val youtubeSignedIn by context.musicApp.youtubeCookies.signedIn.collectAsStateWithLifecycle()
     // A cookies.txt exported from a browser, for when Google won't sign in inside the app.
@@ -1133,6 +1139,10 @@ private fun AppScaffold(
                                         }
                                     },
                                     onRestore = { restoreLauncher.launchOrExplain(arrayOf("text/*"), context) },
+                                    onSyncWithPc = {
+                                        lanSyncStatus = null
+                                        showLanSyncDialog = true
+                                    },
                                     onCheckUpdate = viewModel::checkForUpdate,
                                     onOpenUpdate = { openUrl(context, it) }
                                 )
@@ -1424,6 +1434,64 @@ private fun AppScaffold(
 
         bulk?.let { progress ->
             BulkImportDialog(progress = progress, onCancel = { viewModel.cancelBulkImport() })
+        }
+
+        if (showLanSyncDialog) {
+            AlertDialog(
+                onDismissRequest = { if (!lanSyncBusy) showLanSyncDialog = false },
+                title = { Text("Sync with Lucense Desktop") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            "On your PC, open Settings → About → Start LAN Sync, then enter the address and 6-digit PIN shown there.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        OutlinedTextField(
+                            value = lanSyncAddress,
+                            onValueChange = { lanSyncAddress = it.trim() },
+                            label = { Text("PC Address (IP:port)") },
+                            placeholder = { Text("192.168.1.42:54321") },
+                            singleLine = true,
+                            enabled = !lanSyncBusy
+                        )
+                        OutlinedTextField(
+                            value = lanSyncPin,
+                            onValueChange = { lanSyncPin = it.filter { ch -> ch.isDigit() }.take(6) },
+                            label = { Text("6-digit PIN") },
+                            placeholder = { Text("123456") },
+                            singleLine = true,
+                            enabled = !lanSyncBusy
+                        )
+                        lanSyncStatus?.let { status ->
+                            Text(status, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        enabled = !lanSyncBusy && lanSyncAddress.contains(':') && lanSyncPin.length == 6,
+                        onClick = {
+                            lanSyncBusy = true
+                            lanSyncStatus = "Syncing…"
+                            viewModel.syncWithPc(lanSyncAddress, lanSyncPin) { res ->
+                                lanSyncBusy = false
+                                res.onSuccess { summary ->
+                                    lanSyncStatus = summary.describe()
+                                    Toast.makeText(context, summary.describe(), Toast.LENGTH_LONG).show()
+                                }.onFailure { err ->
+                                    lanSyncStatus = err.message ?: "Could not reach PC."
+                                }
+                            }
+                        }
+                    ) { Text(if (lanSyncBusy) "Syncing…" else "Sync") }
+                },
+                dismissButton = {
+                    TextButton(
+                        enabled = !lanSyncBusy,
+                        onClick = { showLanSyncDialog = false }
+                    ) { Text("Close") }
+                }
+            )
         }
 
         if (signingInToYouTube) {
