@@ -14,7 +14,7 @@ desugarJdkLibs = "2.1.5"
 # MPRIS on Linux: the desktop's media keys and media controls.
 dbusJava = "5.2.2"
 composeMultiplatform = "1.7.3"
-sqliteJdbc = "3.47.1.0"
+sqliteJdbc = "3.54.1.0"
 jaudiotagger = "3.0.1"
 kotlinxCoroutines = "1.11.0"
 orgJson = "20260814"
