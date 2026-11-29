@@ -452,6 +452,16 @@ class DesktopSettings(
         get() = prefs.getBoolean(KEY_DSP_BYPASS, false)
         set(value) = prefs.putBoolean(KEY_DSP_BYPASS, value)
 
+    /** A BluetoothConnectAction name: what happens when a Bluetooth audio device connects. */
+    var bluetoothConnectAction: String
+        get() = prefs.get(KEY_BT_CONNECT, "SWITCH_ONLY")
+        set(value) = prefs.put(KEY_BT_CONNECT, value)
+
+    /** A BluetoothDisconnectAction name: what happens when a Bluetooth audio device disconnects. */
+    var bluetoothDisconnectAction: String
+        get() = prefs.get(KEY_BT_DISCONNECT, "PAUSE")
+        set(value) = prefs.put(KEY_BT_DISCONNECT, value)
+
     /**
      * How things were last ordered and laid out, by name. Kept as plain names
      * so an option renamed or removed later just falls back to the default
@@ -563,6 +573,8 @@ class DesktopSettings(
         const val KEY_PROXY_PORT = "proxy_port"
         const val KEY_IGNORE_EXTERNAL_PAUSE = "ignore_external_pause"
         const val KEY_DSP_BYPASS = "dsp_bypass"
+        const val KEY_BT_CONNECT = "bluetooth_connect_action"
+        const val KEY_BT_DISCONNECT = "bluetooth_disconnect_action"
     }
 }
 

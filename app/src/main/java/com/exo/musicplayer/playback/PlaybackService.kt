@@ -17,6 +17,8 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionError
 import com.exo.musicplayer.MainActivity
 import com.exo.musicplayer.MusicApp
+import com.exo.musicplayer.compat.BluetoothConnectAction
+import com.exo.musicplayer.compat.BluetoothDisconnectAction
 import com.exo.musicplayer.data.db.Track
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
@@ -135,6 +137,18 @@ class PlaybackService : MediaLibraryService(), PlayerHost {
             }
         }
         serviceScope.launch { app.sleep.state.collect { runSleep(it) } }
+        serviceScope.launch {
+            app.interruption.state.collect { settings ->
+                val pauseOnNoisy = settings.bluetoothDisconnect == BluetoothDisconnectAction.PAUSE
+                decks.first.player.setHandleAudioBecomingNoisy(pauseOnNoisy)
+                decks.second.player.setHandleAudioBecomingNoisy(pauseOnNoisy)
+            }
+        }
+        serviceScope.launch {
+            app.audioOutputs.bluetoothEvents.collect { event ->
+                handleBluetoothEvent(event)
+            }
+        }
 
         app.attachHost(this)
         restoreIfEmpty()
@@ -262,8 +276,10 @@ class PlaybackService : MediaLibraryService(), PlayerHost {
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             if (deck !== active) return
-            if (isPlaying) failedInARow = 0
-            if (isPlaying) startWatching() else {
+            if (isPlaying) {
+                failedInARow = 0
+                startWatching()
+            } else {
                 rememberSoon()
                 // Pausing in the middle of a crossfade silences both songs.
                 if (!deck.player.playWhenReady) finishFadeNow()
@@ -736,6 +752,67 @@ class PlaybackService : MediaLibraryService(), PlayerHost {
                 .build()
         )
         .build()
+
+    private fun handleBluetoothEvent(event: BluetoothDeviceEvent) {
+        val settings = app.interruption.state.value
+        when (event.kind) {
+            BluetoothDeviceEventKind.CONNECTED -> {
+                decks.first.bluetoothMuteVolume = 1f
+                decks.second.bluetoothMuteVolume = 1f
+                when (settings.bluetoothConnect) {
+                    BluetoothConnectAction.DO_NOTHING -> Unit
+                    BluetoothConnectAction.SWITCH_ONLY -> {
+                        if (app.audioOutputs.selectedKeys.value.isNotEmpty() &&
+                            event.key !in app.audioOutputs.selectedKeys.value
+                        ) {
+                            app.audioOutputs.clearSelection()
+                        }
+                    }
+                    BluetoothConnectAction.RESUME -> {
+                        if (app.audioOutputs.selectedKeys.value.isNotEmpty() &&
+                            event.key !in app.audioOutputs.selectedKeys.value
+                        ) {
+                            app.audioOutputs.clearSelection()
+                        }
+                        if (active.player.mediaItemCount > 0 && !active.player.playWhenReady) {
+                            active.player.play()
+                        } else if (active.player.mediaItemCount == 0) {
+                            restoreAndPlay()
+                        }
+                    }
+                }
+            }
+            BluetoothDeviceEventKind.DISCONNECTED -> {
+                when (settings.bluetoothDisconnect) {
+                    BluetoothDisconnectAction.PAUSE -> {
+                        if (active.player.playWhenReady) active.player.pause()
+                    }
+                    BluetoothDisconnectAction.KEEP_PLAYING -> Unit
+                    BluetoothDisconnectAction.MUTE -> {
+                        decks.first.bluetoothMuteVolume = 0f
+                        decks.second.bluetoothMuteVolume = 0f
+                    }
+                }
+            }
+        }
+    }
+
+    private fun restoreAndPlay() {
+        val saved = memory.load() ?: return
+        serviceScope.launch {
+            val items = itemsFor(saved) ?: return@launch
+            if (active.player.mediaItemCount == 0) {
+                val (mediaItems, index, order) = items
+                val p = active.player
+                p.setMediaItems(mediaItems, index, saved.positionMs)
+                p.repeatMode = saved.repeatMode
+                p.shuffleModeEnabled = saved.shuffle
+                if (saved.shuffle) QueueOps.setOrder(p, order)
+                p.prepare()
+            }
+            active.player.play()
+        }
+    }
 
     private fun openAppIntent(): PendingIntent {
         val intent = Intent(this, MainActivity::class.java).apply {

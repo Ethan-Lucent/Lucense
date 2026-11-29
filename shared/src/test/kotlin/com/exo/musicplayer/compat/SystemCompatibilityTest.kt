@@ -79,4 +79,23 @@ class SystemCompatibilityTest {
         assertEquals(AudioDeviceKind.HDMI, DesktopEnvironmentDetector.classifyDesktopDevice("HDMI / DisplayPort 2"))
         assertEquals(AudioDeviceKind.SPEAKER, DesktopEnvironmentDetector.classifyDesktopDevice("Built-in Analog Stereo Speaker"))
     }
+
+    @Test
+    fun `BluetoothDeviceTracker ignores initial snapshot and detects connect and disconnect`() {
+        val initial = BluetoothDeviceTracker.diff(null, setOf("bluez:wh1000xm5"))
+        assertFalse(initial.hasChanges)
+
+        val connected = BluetoothDeviceTracker.diff(emptySet(), setOf("bluez:airpods"))
+        assertEquals(setOf("bluez:airpods"), connected.connected)
+        assertTrue(connected.disconnected.isEmpty())
+
+        val disconnected = BluetoothDeviceTracker.diff(setOf("bluez:airpods"), emptySet())
+        assertTrue(disconnected.connected.isEmpty())
+        assertEquals(setOf("bluez:airpods"), disconnected.disconnected)
+
+        assertEquals(BluetoothConnectAction.SWITCH_ONLY, BluetoothConnectAction.fromName("unknown"))
+        assertEquals(BluetoothConnectAction.RESUME, BluetoothConnectAction.fromName("RESUME"))
+        assertEquals(BluetoothDisconnectAction.PAUSE, BluetoothDisconnectAction.fromName(null))
+        assertEquals(BluetoothDisconnectAction.MUTE, BluetoothDisconnectAction.fromName("MUTE"))
+    }
 }

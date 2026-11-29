@@ -336,6 +336,74 @@ object OemCompatibility {
     }
 }
 
+// ---- Bluetooth device connect / disconnect policy ---------------------------
+
+/** What Lucense should do when a Bluetooth audio device connects. */
+enum class BluetoothConnectAction(val label: String, val description: String) {
+    DO_NOTHING(
+        "Keep as is",
+        "Leave playback and output selection unchanged when a Bluetooth device connects."
+    ),
+    SWITCH_ONLY(
+        "Switch output",
+        "Route audio to the new Bluetooth device without starting playback."
+    ),
+    RESUME(
+        "Resume playback",
+        "Switch to the Bluetooth device and automatically resume the current song."
+    );
+
+    companion object {
+        fun fromName(name: String?): BluetoothConnectAction =
+            entries.firstOrNull { it.name == name } ?: SWITCH_ONLY
+    }
+}
+
+/** What Lucense should do when an active Bluetooth audio device disconnects. */
+enum class BluetoothDisconnectAction(val label: String, val description: String) {
+    PAUSE(
+        "Pause",
+        "Pause playback immediately so audio does not jump to the speakers."
+    ),
+    KEEP_PLAYING(
+        "Keep playing",
+        "Continue playback through the fallback speaker or output device."
+    ),
+    MUTE(
+        "Mute",
+        "Keep the song advancing silently until you unmute or reconnect Bluetooth."
+    );
+
+    companion object {
+        fun fromName(name: String?): BluetoothDisconnectAction =
+            entries.firstOrNull { it.name == name } ?: PAUSE
+    }
+}
+
+/** Difference between two snapshots of connected Bluetooth audio device identifiers. */
+data class BluetoothDeviceDelta(
+    val connected: Set<String> = emptySet(),
+    val disconnected: Set<String> = emptySet()
+) {
+    val hasChanges: Boolean get() = connected.isNotEmpty() || disconnected.isNotEmpty()
+}
+
+object BluetoothDeviceTracker {
+    /**
+     * Computes newly connected and disconnected Bluetooth device IDs between
+     * [previous] and [current]. Returns an empty delta when [previous] is null
+     * (initial startup snapshot) so launching with Bluetooth already connected
+     * never triggers a spurious connect action.
+     */
+    fun diff(previous: Set<String>?, current: Set<String>): BluetoothDeviceDelta {
+        if (previous == null) return BluetoothDeviceDelta()
+        return BluetoothDeviceDelta(
+            connected = current - previous,
+            disconnected = previous - current
+        )
+    }
+}
+
 // ---- Unified compatibility interfaces ----------------------------------------
 
 interface IAudioDeviceManager {

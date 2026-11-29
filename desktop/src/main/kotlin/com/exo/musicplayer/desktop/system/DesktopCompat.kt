@@ -1,6 +1,7 @@
 package com.exo.musicplayer.desktop.system
 
 import com.exo.musicplayer.compat.AudioBackendKind
+import com.exo.musicplayer.compat.AudioDeviceKind
 import com.exo.musicplayer.compat.AudioFormatStatus
 import com.exo.musicplayer.compat.CompatAudioDevice
 import com.exo.musicplayer.compat.DesktopEnvironment
@@ -285,6 +286,32 @@ class DesktopCompatibilityFacade(
     }
 
     fun formatStatus(): AudioFormatStatus = engine.formatStatus(audioBackend)
+
+    /**
+     * Returns identifiers for currently connected Bluetooth audio devices.
+     *
+     * On Windows, Bluetooth endpoints appear directly as Java Sound mixers.
+     * On Linux (PipeWire/PulseAudio), Java Sound often exposes only a generic
+     * "default" sink, so we also inspect `pactl list short sinks` for BlueZ sinks.
+     */
+    fun detectBluetoothDeviceIds(outputs: List<DesktopAudioOutput>): Set<String> = buildSet {
+        outputs.forEach { out ->
+            val kind = DesktopEnvironmentDetector.classifyDesktopDevice(out.name)
+            if (kind == AudioDeviceKind.BLUETOOTH_A2DP || kind == AudioDeviceKind.BLUETOOTH_LE) {
+                add("mixer:${out.name}")
+            }
+        }
+        if (Platform.isLinux) {
+            val sinks = runProcess("pactl", "list", "short", "sinks")
+            sinks?.lineSequence()?.forEach { line ->
+                val cols = line.trim().split(Regex("\\s+"))
+                val sinkName = cols.getOrNull(1).orEmpty()
+                if (sinkName.contains("bluez", ignoreCase = true) || sinkName.contains("bluetooth", ignoreCase = true)) {
+                    add("pactl:$sinkName")
+                }
+            }
+        }
+    }
 
     override fun diagnostics(): SystemDiagnosticsReport {
         val status = formatStatus()

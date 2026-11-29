@@ -6,9 +6,20 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+
+enum class BluetoothDeviceEventKind { CONNECTED, DISCONNECTED }
+
+data class BluetoothDeviceEvent(
+    val kind: BluetoothDeviceEventKind,
+    val device: AudioDeviceInfo,
+    val key: String
+)
 
 /** One thing the phone can play sound out of. */
 data class AudioOutput(
@@ -47,20 +58,46 @@ class AudioOutputRepository(context: Context) {
     private val _mirrorEnabled = MutableStateFlow(prefs.getBoolean(KEY_MIRROR, false))
     val mirrorEnabled: StateFlow<Boolean> = _mirrorEnabled.asStateFlow()
 
+    private val _bluetoothEvents = MutableSharedFlow<BluetoothDeviceEvent>(extraBufferCapacity = 8)
+    val bluetoothEvents: SharedFlow<BluetoothDeviceEvent> = _bluetoothEvents.asSharedFlow()
+
+    private var callbackPrimed = false
+
     init {
         audioManager.registerAudioDeviceCallback(
             object : AudioDeviceCallback() {
                 override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>?) {
                     _outputs.value = currentOutputs()
+                    if (!callbackPrimed) {
+                        // Android delivers existing connected devices in the initial registration callback.
+                        callbackPrimed = true
+                        return
+                    }
+                    added?.firstOrNull { isBluetoothOutput(it) }?.let { dev ->
+                        _bluetoothEvents.tryEmit(
+                            BluetoothDeviceEvent(BluetoothDeviceEventKind.CONNECTED, dev, keyOf(dev))
+                        )
+                    }
                 }
 
                 override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>?) {
                     _outputs.value = currentOutputs()
+                    removed?.firstOrNull { isBluetoothOutput(it) }?.let { dev ->
+                        _bluetoothEvents.tryEmit(
+                            BluetoothDeviceEvent(BluetoothDeviceEventKind.DISCONNECTED, dev, keyOf(dev))
+                        )
+                    }
                 }
             },
             Handler(Looper.getMainLooper())
         )
     }
+
+    private fun isBluetoothOutput(device: AudioDeviceInfo): Boolean =
+        device.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+            (android.os.Build.VERSION.SDK_INT >= 31 &&
+                (device.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
+                    device.type == AudioDeviceInfo.TYPE_BLE_SPEAKER))
 
     fun refresh() { _outputs.value = currentOutputs() }
 

@@ -1,6 +1,8 @@
 package com.exo.musicplayer.playback
 
 import android.content.Context
+import com.exo.musicplayer.compat.BluetoothConnectAction
+import com.exo.musicplayer.compat.BluetoothDisconnectAction
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -27,7 +29,9 @@ data class InterruptionState(
     /** Allow starting playback while a call is already in progress, quietly. */
     val playDuringCalls: Boolean = true,
     /** Volume used while ducked, 0..1. */
-    val duckVolume: Float = 0.25f
+    val duckVolume: Float = 0.25f,
+    val bluetoothConnect: BluetoothConnectAction = BluetoothConnectAction.SWITCH_ONLY,
+    val bluetoothDisconnect: BluetoothDisconnectAction = BluetoothDisconnectAction.PAUSE
 )
 
 class InterruptionSettings(context: Context) {
@@ -39,7 +43,9 @@ class InterruptionSettings(context: Context) {
         InterruptionState(
             behavior = InterruptionBehavior.fromName(prefs.getString(KEY_BEHAVIOR, null)),
             playDuringCalls = prefs.getBoolean(KEY_IN_CALL, true),
-            duckVolume = prefs.getFloat(KEY_DUCK_VOLUME, 0.25f)
+            duckVolume = prefs.getFloat(KEY_DUCK_VOLUME, 0.25f),
+            bluetoothConnect = BluetoothConnectAction.fromName(prefs.getString(KEY_BT_CONNECT, null)),
+            bluetoothDisconnect = BluetoothDisconnectAction.fromName(prefs.getString(KEY_BT_DISCONNECT, null))
         )
     )
     val state: StateFlow<InterruptionState> = _state.asStateFlow()
@@ -52,6 +58,10 @@ class InterruptionSettings(context: Context) {
 
     fun setDuckVolume(value: Float) = update { it.copy(duckVolume = value.coerceIn(0.05f, 1f)) }
 
+    fun setBluetoothConnect(action: BluetoothConnectAction) = update { it.copy(bluetoothConnect = action) }
+
+    fun setBluetoothDisconnect(action: BluetoothDisconnectAction) = update { it.copy(bluetoothDisconnect = action) }
+
     private inline fun update(transform: (InterruptionState) -> InterruptionState) {
         val next = transform(_state.value)
         _state.value = next
@@ -59,6 +69,8 @@ class InterruptionSettings(context: Context) {
             .putString(KEY_BEHAVIOR, next.behavior.name)
             .putBoolean(KEY_IN_CALL, next.playDuringCalls)
             .putFloat(KEY_DUCK_VOLUME, next.duckVolume)
+            .putString(KEY_BT_CONNECT, next.bluetoothConnect.name)
+            .putString(KEY_BT_DISCONNECT, next.bluetoothDisconnect.name)
             .apply()
     }
 
@@ -66,5 +78,7 @@ class InterruptionSettings(context: Context) {
         const val KEY_BEHAVIOR = "behavior"
         const val KEY_IN_CALL = "play_during_calls"
         const val KEY_DUCK_VOLUME = "duck_volume"
+        const val KEY_BT_CONNECT = "bluetooth_connect"
+        const val KEY_BT_DISCONNECT = "bluetooth_disconnect"
     }
 }

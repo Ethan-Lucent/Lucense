@@ -102,4 +102,25 @@ class DesktopCompatTest {
         assertTrue(report.checks.any { it.name == "Signal chain" })
         assertTrue(report.toPlainText().contains("Signal chain:"))
     }
+
+    @Test
+    fun `Bluetooth connect and disconnect settings persist and appear in Settings search`() {
+        val node = java.util.prefs.Preferences.userRoot().node("com/exo/musicplayer/test_bt_${System.nanoTime()}")
+        try {
+            val settings = com.exo.musicplayer.desktop.data.DesktopSettings(node)
+            assertEquals("SWITCH_ONLY", settings.bluetoothConnectAction)
+            assertEquals("PAUSE", settings.bluetoothDisconnectAction)
+
+            settings.bluetoothConnectAction = "RESUME"
+            settings.bluetoothDisconnectAction = "MUTE"
+            assertEquals("RESUME", settings.bluetoothConnectAction)
+            assertEquals("MUTE", settings.bluetoothDisconnectAction)
+
+            val hits = com.exo.musicplayer.desktop.ui.findSettings("bluetooth")
+            assertTrue(hits.any { it.label.contains("connects") })
+            assertTrue(hits.any { it.label.contains("disconnects") })
+        } finally {
+            runCatching { node.removeNode() }
+        }
+    }
 }

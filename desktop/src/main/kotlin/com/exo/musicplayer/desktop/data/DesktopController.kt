@@ -1,5 +1,8 @@
 package com.exo.musicplayer.desktop.data
 
+import com.exo.musicplayer.compat.BluetoothConnectAction
+import com.exo.musicplayer.compat.BluetoothDeviceTracker
+import com.exo.musicplayer.compat.BluetoothDisconnectAction
 import com.exo.musicplayer.compat.SystemDiagnosticsReport
 import com.exo.musicplayer.desktop.system.DesktopAudioHotplugMonitor
 import com.exo.musicplayer.desktop.system.DesktopCompatibilityFacade
@@ -819,6 +822,22 @@ class DesktopController(parent: CoroutineScope) {
             dspBypassState.value = value
             settings.dspBypass = value
             engine.effects.dspBypass = value
+        }
+
+    private val bluetoothConnectState = mutableStateOf(BluetoothConnectAction.fromName(settings.bluetoothConnectAction))
+    var bluetoothConnectAction: BluetoothConnectAction
+        get() = bluetoothConnectState.value
+        set(value) {
+            bluetoothConnectState.value = value
+            settings.bluetoothConnectAction = value.name
+        }
+
+    private val bluetoothDisconnectState = mutableStateOf(BluetoothDisconnectAction.fromName(settings.bluetoothDisconnectAction))
+    var bluetoothDisconnectAction: BluetoothDisconnectAction
+        get() = bluetoothDisconnectState.value
+        set(value) {
+            bluetoothDisconnectState.value = value
+            settings.bluetoothDisconnectAction = value.name
         }
 
     private val volumeState = mutableStateOf(settings.volume)
@@ -5192,19 +5211,74 @@ class DesktopController(parent: CoroutineScope) {
         }
     }
 
+    private var knownBluetoothDevices: Set<String>? = null
+    private var mutedByBluetoothDisconnect: Boolean = false
+
     fun refreshOutputs(reopenDefaultIfPlaying: Boolean = false) {
         scope.launch {
             val found = io { AudioDevices.outputs() }
+            val currentBt = io { compat.detectBluetoothDeviceIds(found) }
+            val btDelta = BluetoothDeviceTracker.diff(knownBluetoothDevices, currentBt)
+            knownBluetoothDevices = currentBt
+
             val previousSelected = selectedOutputs
             outputs = found
             val kept = previousSelected.filter { name -> found.any { it.name == name } }
-            val next = kept.ifEmpty { listOf(found.first().name) }
+            var next = kept.ifEmpty { listOf(found.first().name) }
+
+            if (btDelta.connected.isNotEmpty()) {
+                when (bluetoothConnectAction) {
+                    BluetoothConnectAction.DO_NOTHING -> Unit
+                    BluetoothConnectAction.SWITCH_ONLY, BluetoothConnectAction.RESUME -> {
+                        if (mutedByBluetoothDisconnect) {
+                            mutedByBluetoothDisconnect = false
+                            if (volume <= 0.001f) toggleMute()
+                        }
+                        val btMixerName = btDelta.connected
+                            .firstOrNull { it.startsWith("mixer:") }
+                            ?.removePrefix("mixer:")
+                        if (btMixerName != null && found.any { it.name == btMixerName }) {
+                            next = listOf(btMixerName)
+                        }
+                    }
+                }
+            }
+
             val selectionChanged = next != previousSelected
             selectedOutputs = next
             if (selectionChanged) {
                 applyOutputs()
-            } else if (reopenDefaultIfPlaying && "System default" in next) {
+            } else if (reopenDefaultIfPlaying && "System default" in next &&
+                !(btDelta.connected.isNotEmpty() && bluetoothConnectAction == BluetoothConnectAction.DO_NOTHING)
+            ) {
                 engine.reopenIfPlaying()
+            }
+
+            if (btDelta.connected.isNotEmpty() && bluetoothConnectAction == BluetoothConnectAction.RESUME) {
+                val status = engine.status.value
+                if (status.track != null && !status.playing) {
+                    System.err.println("Lucense: resuming playback after Bluetooth audio device connected")
+                    togglePlay()
+                }
+            } else if (btDelta.disconnected.isNotEmpty()) {
+                when (bluetoothDisconnectAction) {
+                    BluetoothDisconnectAction.PAUSE -> {
+                        if (engine.status.value.playing) {
+                            System.err.println("Lucense: pausing playback after Bluetooth audio device disconnected")
+                            togglePlay()
+                        }
+                    }
+                    BluetoothDisconnectAction.KEEP_PLAYING -> {
+                        if ("System default" in next) engine.reopenIfPlaying()
+                    }
+                    BluetoothDisconnectAction.MUTE -> {
+                        if (volume > 0.001f) {
+                            mutedByBluetoothDisconnect = true
+                            toggleMute()
+                        }
+                        if ("System default" in next) engine.reopenIfPlaying()
+                    }
+                }
             }
         }
     }
@@ -5226,6 +5300,7 @@ class DesktopController(parent: CoroutineScope) {
         // Enumerate audio mixers off the UI thread so startup isn't blocked by DirectSound/ALSA probing.
         scope.launch {
             val found = io { AudioDevices.outputs() }
+            knownBluetoothDevices = io { compat.detectBluetoothDeviceIds(found) }
             outputs = found
             selectedOutputs = settings.outputs.filter { name -> found.any { it.name == name } }
                 .ifEmpty { listOf(found.first().name) }

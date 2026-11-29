@@ -1,5 +1,7 @@
 package com.exo.musicplayer.desktop.ui
 
+import com.exo.musicplayer.compat.BluetoothConnectAction
+import com.exo.musicplayer.compat.BluetoothDisconnectAction
 import com.exo.musicplayer.compat.HealthStatus
 import com.exo.musicplayer.data.ProviderNotes
 import com.exo.musicplayer.desktop.system.Platform
@@ -128,6 +130,8 @@ internal val settingsIndex: List<SettingEntry> = buildList {
     if (Platform.isLinux) {
         add(SettingEntry("Ignore pause from notifications and other apps", "don't pause notification mpris external stop", playback))
     }
+    add(SettingEntry("When a Bluetooth device connects", "bluetooth headphones earbuds resume switch output connect", playback))
+    add(SettingEntry("When a Bluetooth device disconnects", "bluetooth headphones earbuds pause mute keep playing disconnect", playback))
     add(SettingEntry("Mouse side buttons", "back forward thumb buttons, previous next song, page history", playback))
     add(SettingEntry("Keep playing in the tray when the window is closed", "background system tray", playback))
     add(SettingEntry("Show the mini player while it's in the tray", "small window on top", playback))
@@ -784,6 +788,29 @@ private fun PlaybackOptionsSettings(controller: DesktopController) {
                 note = "Stops desktop notifications, calls or other apps from pausing playback over MPRIS. Your Play/Pause key still works."
             ) { controller.ignoreExternalPause = it }
         }
+        Spacer(Modifier.height(18.dp))
+        Text("When a Bluetooth device connects", style = MaterialTheme.typography.titleMedium, color = Palette.Text)
+        Spacer(Modifier.height(6.dp))
+        SegmentedRow(
+            options = BluetoothConnectAction.entries,
+            selected = controller.bluetoothConnectAction,
+            label = { it.label },
+            onSelect = { controller.bluetoothConnectAction = it }
+        )
+        Spacer(Modifier.height(4.dp))
+        Hint(controller.bluetoothConnectAction.description)
+
+        Spacer(Modifier.height(14.dp))
+        Text("When a Bluetooth device disconnects", style = MaterialTheme.typography.titleMedium, color = Palette.Text)
+        Spacer(Modifier.height(6.dp))
+        SegmentedRow(
+            options = BluetoothDisconnectAction.entries,
+            selected = controller.bluetoothDisconnectAction,
+            label = { it.label },
+            onSelect = { controller.bluetoothDisconnectAction = it }
+        )
+        Spacer(Modifier.height(4.dp))
+        Hint(controller.bluetoothDisconnectAction.description)
         Spacer(Modifier.height(18.dp))
         Text("Mouse side buttons", style = MaterialTheme.typography.titleMedium, color = Palette.Text)
         Spacer(Modifier.height(8.dp))
