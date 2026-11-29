@@ -5323,7 +5323,7 @@ class DesktopController(parent: CoroutineScope) {
 
     fun revealBackups() = Explorer.reveal(Backup.folder)
 
-    // ---- Cross-device LAN Sync (PC <-> Android) -----------------------------
+    // ---- Cross-device LAN Sync (PC <-> Android & PC <-> PC) -----------------
 
     var lanSyncRunning by mutableStateOf(false)
         private set
@@ -5332,6 +5332,8 @@ class DesktopController(parent: CoroutineScope) {
     var lanSyncPin by mutableStateOf("")
         private set
     var lanSyncNote by mutableStateOf<String?>(null)
+        private set
+    var lanSyncBusy by mutableStateOf(false)
         private set
 
     private val lanSyncServer = LanSyncServer(::handleLanSync)
@@ -5351,7 +5353,7 @@ class DesktopController(parent: CoroutineScope) {
                 lanSyncRunning = true
                 lanSyncAddress = addr
                 lanSyncPin = pin
-                lanSyncNote = "Ready on local Wi-Fi. Open Settings → Sync with PC on Lucense Android."
+                lanSyncNote = "Ready on local Wi-Fi. Connect from Lucense Android or another PC."
             }.onFailure { err ->
                 lanSyncRunning = false
                 lanSyncNote = "Could not start LAN Sync: ${err.message ?: "unknown error"}"
@@ -5359,41 +5361,53 @@ class DesktopController(parent: CoroutineScope) {
         }
     }
 
-    private fun handleLanSync(incoming: LanSyncSnapshot): Pair<LanSyncSnapshot, String> {
+    /** Direct PC <-> PC sync client: exchanges snapshots with another running Lucense Desktop. */
+    fun syncWithPeerPc(address: String, pin: String) {
+        if (lanSyncBusy) return
+        val cleanAddr = address.trim().removePrefix("http://").removePrefix("https://").trimEnd('/')
+        val cleanPin = pin.trim()
+        if (!cleanAddr.contains(':') || cleanPin.length != 6) {
+            lanSyncNote = "Enter peer PC address (IP:port) and 6-digit PIN."
+            return
+        }
+        lanSyncBusy = true
+        lanSyncNote = "Syncing with $cleanAddr…"
+        scope.launch {
+            val result = io {
+                runCatching {
+                    val outgoing = buildLanSyncSnapshot()
+                    val url = java.net.URI("http://$cleanAddr${LanSyncProtocol.PATH_SYNC}").toURL()
+                    val conn = (url.openConnection() as java.net.HttpURLConnection).apply {
+                        requestMethod = "POST"
+                        doOutput = true
+                        connectTimeout = 8_000
+                        readTimeout = 15_000
+                        setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                        setRequestProperty(LanSyncProtocol.HEADER_PIN, cleanPin)
+                    }
+                    val body = try {
+                        conn.outputStream.use { it.write(outgoing.toJson().toByteArray(Charsets.UTF_8)) }
+                        val code = conn.responseCode
+                        val text = (if (code in 200..299) conn.inputStream else conn.errorStream)
+                            ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                        if (code !in 200..299) error(text.ifBlank { "Sync failed (HTTP $code)" })
+                        text
+                    } finally {
+                        conn.disconnect()
+                    }
+                    val incoming = LanSyncSnapshot.fromJson(body) ?: error("Peer PC returned unreadable data.")
+                    handleLanSync(incoming).second
+                }
+            }
+            lanSyncBusy = false
+            result.onSuccess { note -> lanSyncNote = note }
+                .onFailure { err -> lanSyncNote = err.message ?: "Could not reach peer PC." }
+        }
+    }
+
+    private fun buildLanSyncSnapshot(): LanSyncSnapshot {
         val currentTracks = tracks
-        val byKey = currentTracks.groupBy { LanSyncProtocol.normalizeKey(it.displayArtist, it.title) }
         val byPath = currentTracks.associateBy { it.file.absolutePath }
-        val currentFavs = store.favourites()
-        val currentRatings = store.ratings()
-        val existingPlaylistNames = store.playlists().map { it.name }.toSet()
-
-        var matched = 0
-        var favsAdded = 0
-        var ratingsAdded = 0
-        var playlistsAdded = 0
-
-        for (meta in incoming.tracks) {
-            val local = byKey[meta.normalized]?.firstOrNull() ?: continue
-            val path = local.file.absolutePath
-            matched++
-            if (meta.favorite && path !in currentFavs) {
-                store.setFavourite(path, true)
-                favsAdded++
-            }
-            if (meta.rating > 0 && (currentRatings[path] ?: 0) == 0) {
-                store.setRating(path, meta.rating.coerceIn(1, 5))
-                ratingsAdded++
-            }
-        }
-        for (pl in incoming.playlists) {
-            if (pl.name in existingPlaylistNames) continue
-            val paths = pl.tracks.mapNotNull { byKey[it.normalized]?.firstOrNull()?.file?.absolutePath }.distinct()
-            if (paths.isEmpty()) continue
-            val id = store.createPlaylist(pl.name)
-            store.addToPlaylist(id, paths)
-            playlistsAdded++
-        }
-
         val finalFavs = store.favourites()
         val finalRatings = store.ratings()
         val playCounts = store.playCountByPath()
@@ -5417,12 +5431,62 @@ class DesktopController(parent: CoroutineScope) {
             }
             SyncPlaylist(pl.name, items)
         }
-        val outgoing = LanSyncSnapshot(
+        return LanSyncSnapshot(
             deviceName = "Lucense Desktop (${Platform.systemName})",
             tracks = trackMetas,
             playlists = playlistSnapshots
         )
-        val note = "Synced with ${incoming.deviceName}: $matched matched · +$favsAdded favs, +$ratingsAdded ratings, +$playlistsAdded playlists."
+    }
+
+    private fun handleLanSync(incoming: LanSyncSnapshot): Pair<LanSyncSnapshot, String> {
+        val currentTracks = tracks
+        val byKey = currentTracks.groupBy { LanSyncProtocol.normalizeKey(it.displayArtist, it.title) }
+        val currentFavs = store.favourites()
+        val currentRatings = store.ratings()
+        val existingByName = store.playlists().associateBy { it.name.trim().lowercase() }
+
+        var matched = 0
+        var favsAdded = 0
+        var ratingsAdded = 0
+        var playlistsUpdated = 0
+
+        for (meta in incoming.tracks) {
+            val local = byKey[meta.normalized]?.firstOrNull() ?: continue
+            val path = local.file.absolutePath
+            matched++
+            if (meta.favorite && path !in currentFavs) {
+                store.setFavourite(path, true)
+                favsAdded++
+            }
+            if (meta.rating > 0 && (currentRatings[path] ?: 0) == 0) {
+                store.setRating(path, meta.rating.coerceIn(1, 5))
+                ratingsAdded++
+            }
+        }
+        for (pl in incoming.playlists) {
+            val cleanName = pl.name.trim()
+            if (cleanName.isEmpty()) continue
+            val paths = pl.tracks.mapNotNull { byKey[it.normalized]?.firstOrNull()?.file?.absolutePath }.distinct()
+            if (paths.isEmpty()) continue
+            val existing = existingByName[cleanName.lowercase()]
+            if (existing == null) {
+                val id = store.createPlaylist(cleanName)
+                store.addToPlaylist(id, paths)
+                playlistsUpdated++
+            } else {
+                val currentPaths = store.playlistPaths(existing.id).toSet()
+                val missing = paths.filter { it !in currentPaths }
+                if (missing.isNotEmpty()) {
+                    store.addToPlaylist(existing.id, missing)
+                    playlistsUpdated++
+                }
+            }
+        }
+
+        val finalFavs = store.favourites()
+        val finalRatings = store.ratings()
+        val outgoing = buildLanSyncSnapshot()
+        val note = "Synced with ${incoming.deviceName}: $matched matched · +$favsAdded favs, +$ratingsAdded ratings, +$playlistsUpdated playlists updated."
         scope.launch {
             favourites = finalFavs
             ratings = finalRatings

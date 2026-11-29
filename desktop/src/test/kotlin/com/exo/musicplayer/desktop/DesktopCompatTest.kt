@@ -268,7 +268,7 @@ class DesktopCompatTest {
 
             // 1. Wrong PIN must be rejected with HTTP 403
             val wrongPin = if (pin == "000000") "999999" else "000000"
-            val badConn = (java.net.URL("http://127.0.0.1:$port${com.exo.musicplayer.data.sync.LanSyncProtocol.PATH_SYNC}")
+            val badConn = (java.net.URI("http://127.0.0.1:$port${com.exo.musicplayer.data.sync.LanSyncProtocol.PATH_SYNC}").toURL()
                 .openConnection() as java.net.HttpURLConnection).apply {
                 requestMethod = "POST"
                 doOutput = true
@@ -281,7 +281,7 @@ class DesktopCompatTest {
             assertEquals(403, wrongCode)
 
             // 2. Correct PIN succeeds with HTTP 200 and returns the Desktop snapshot
-            val okConn = (java.net.URL("http://127.0.0.1:$port${com.exo.musicplayer.data.sync.LanSyncProtocol.PATH_SYNC}")
+            val okConn = (java.net.URI("http://127.0.0.1:$port${com.exo.musicplayer.data.sync.LanSyncProtocol.PATH_SYNC}").toURL()
                 .openConnection() as java.net.HttpURLConnection).apply {
                 requestMethod = "POST"
                 doOutput = true

@@ -1191,11 +1191,11 @@ private fun AboutSettings(controller: DesktopController) {
         }
 
         Spacer(Modifier.height(16.dp))
-        Text("LAN Sync (Phone ↔ PC)", style = MaterialTheme.typography.bodyMedium, color = Palette.Text)
+        Text("LAN Sync (Phone ↔ PC & PC ↔ PC)", style = MaterialTheme.typography.bodyMedium, color = Palette.Text)
         Spacer(Modifier.height(4.dp))
         Hint(
             controller.lanSyncNote
-                ?: "Sync favourites, ratings and playlists with Lucense Android over your local Wi-Fi — no cloud account needed."
+                ?: "Sync favourites, ratings and playlists across your PCs and phones over local Wi-Fi — no cloud account needed."
         )
         Spacer(Modifier.height(10.dp))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1217,6 +1217,26 @@ private fun AboutSettings(controller: DesktopController) {
                         color = Palette.Accent
                     )
                 }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        var peerAddr by remember { mutableStateOf("") }
+        var peerPin by remember { mutableStateOf("") }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextInput(
+                value = peerAddr,
+                onValueChange = { peerAddr = it.trim() },
+                placeholder = "Another PC (IP:port)",
+                modifier = Modifier.width(200.dp)
+            )
+            TextInput(
+                value = peerPin,
+                onValueChange = { peerPin = it.filter { ch -> ch.isDigit() }.take(6) },
+                placeholder = "6-digit PIN",
+                modifier = Modifier.width(110.dp)
+            )
+            GhostButton(if (controller.lanSyncBusy) "Syncing…" else "Sync with PC") {
+                controller.syncWithPeerPc(peerAddr, peerPin)
             }
         }
 

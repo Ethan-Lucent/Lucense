@@ -92,7 +92,8 @@ class LanSyncClient(private val db: MusicDatabase) {
     private suspend fun mergeIncoming(incoming: LanSyncSnapshot): SyncSummary {
         val tracks = db.trackDao().allOnce()
         val byKey = tracks.groupBy { LanSyncProtocol.normalizeKey(it.artist, it.title) }
-        val existingPlaylists = db.playlistDao().observeSummaries().first().map { it.name }.toSet()
+        val existingByName = db.playlistDao().observeSummaries().first()
+            .associateBy { it.name.trim().lowercase() }
 
         var favsAdded = 0
         var ratingsUpdated = 0
@@ -113,12 +114,23 @@ class LanSyncClient(private val db: MusicDatabase) {
                 }
             }
             for (pl in incoming.playlists) {
-                if (pl.name in existingPlaylists) continue
+                val cleanName = pl.name.trim()
+                if (cleanName.isEmpty()) continue
                 val ids = pl.tracks.mapNotNull { byKey[it.normalized]?.firstOrNull()?.id }.distinct()
                 if (ids.isEmpty()) continue
-                val id = db.playlistDao().insertPlaylist(Playlist(name = pl.name))
-                db.playlistDao().appendTracks(id, ids)
-                playlistsAdded++
+                val existing = existingByName[cleanName.lowercase()]
+                if (existing == null) {
+                    val id = db.playlistDao().insertPlaylist(Playlist(name = cleanName))
+                    db.playlistDao().appendTracks(id, ids)
+                    playlistsAdded++
+                } else {
+                    val currentIds = db.playlistDao().tracksOnce(existing.id).map { it.id }.toSet()
+                    val missing = ids.filter { it !in currentIds }
+                    if (missing.isNotEmpty()) {
+                        db.playlistDao().appendTracks(existing.id, missing)
+                        playlistsAdded++
+                    }
+                }
             }
         }
         return SyncSummary(favsAdded, ratingsUpdated, playlistsAdded, matched)

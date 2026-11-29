@@ -293,7 +293,8 @@ private fun AppScaffold(
     var trimming by remember { mutableStateOf<Track?>(null) }
     var linkingPlaylist by remember { mutableStateOf(false) }
     var showLanSyncDialog by remember { mutableStateOf(false) }
-    var lanSyncAddress by rememberSaveable { mutableStateOf("") }
+    val lanSyncPrefs = remember { context.getSharedPreferences("lan_sync_prefs", android.content.Context.MODE_PRIVATE) }
+    var lanSyncAddress by rememberSaveable { mutableStateOf(lanSyncPrefs.getString("last_address", "").orEmpty()) }
     var lanSyncPin by remember { mutableStateOf("") }
     var lanSyncBusy by remember { mutableStateOf(false) }
     var lanSyncStatus by remember { mutableStateOf<String?>(null) }
@@ -1503,6 +1504,7 @@ private fun AppScaffold(
                     TextButton(
                         enabled = !lanSyncBusy && lanSyncAddress.contains(':') && lanSyncPin.length == 6,
                         onClick = {
+                            lanSyncPrefs.edit().putString("last_address", lanSyncAddress).apply()
                             lanSyncBusy = true
                             lanSyncStatus = "Syncing…"
                             viewModel.syncWithPc(lanSyncAddress, lanSyncPin) { res ->
