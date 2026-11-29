@@ -99,9 +99,10 @@ void dispatchCallback(int action, int64_t value = 0) {
     }
 }
 
+template <typename TInterface>
 void setHStringProperty(
-    const ComPtr<Media::IMusicDisplayProperties>& props,
-    HRESULT(STDMETHODCALLTYPE Media::IMusicDisplayProperties::*setter)(HSTRING),
+    const ComPtr<TInterface>& props,
+    HRESULT(STDMETHODCALLTYPE TInterface::*setter)(HSTRING),
     const std::wstring& value
 ) {
     HString str;
@@ -326,7 +327,10 @@ void applyState(const DesiredState& state) {
             if (SUCCEEDED(updater->get_MusicProperties(&music)) && music) {
                 setHStringProperty(music, &Media::IMusicDisplayProperties::put_Title, state.title);
                 setHStringProperty(music, &Media::IMusicDisplayProperties::put_Artist, state.artist);
-                setHStringProperty(music, &Media::IMusicDisplayProperties::put_AlbumTitle, state.album);
+                ComPtr<Media::IMusicDisplayProperties2> music2;
+                if (SUCCEEDED(music.As(&music2)) && music2) {
+                    setHStringProperty(music2, &Media::IMusicDisplayProperties2::put_AlbumTitle, state.album);
+                }
             }
             updater->Update();
         }
