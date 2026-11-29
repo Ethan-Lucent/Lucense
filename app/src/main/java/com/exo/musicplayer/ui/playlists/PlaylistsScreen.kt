@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -75,6 +76,7 @@ import com.exo.musicplayer.data.db.SmartPlaylist
 import com.exo.musicplayer.data.db.Track
 import com.exo.musicplayer.data.library.AutoPlaylist
 import com.exo.musicplayer.ui.common.ArtworkLarge
+import com.exo.musicplayer.ui.common.FastScrollBox
 import com.exo.musicplayer.ui.common.TrackRow
 import com.exo.musicplayer.util.asDuration
 import com.exo.musicplayer.util.counted
@@ -456,22 +458,58 @@ private fun PlaylistRow(playlist: PlaylistSummary, actions: PlaylistActions) {
             }
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                 DropdownMenuItem(
-                    text = { Text("Rename…") },
+                    text = {
+                        Column {
+                            Text("Rename…")
+                            Text(
+                                "Gives this playlist a new name.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    },
                     leadingIcon = { Icon(Icons.Default.DriveFileRenameOutline, null) },
                     onClick = { menuOpen = false; renaming = true }
                 )
                 DropdownMenuItem(
-                    text = { Text("Export as a file…") },
+                    text = {
+                        Column {
+                            Text("Export as a file…")
+                            Text(
+                                "Saves this playlist as a file you can keep or use elsewhere.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    },
                     leadingIcon = { Icon(Icons.Default.FileUpload, null) },
                     onClick = { menuOpen = false; actions.export(playlist) }
                 )
                 DropdownMenuItem(
-                    text = { Text("Zip and ship") },
+                    text = {
+                        Column {
+                            Text("Zip and ship")
+                            Text(
+                                "Packs songs into a zip file to share or copy elsewhere.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    },
                     leadingIcon = { Icon(Icons.Default.Archive, null) },
                     onClick = { menuOpen = false; actions.zip(playlist) }
                 )
                 DropdownMenuItem(
-                    text = { Text("Delete playlist…") },
+                    text = {
+                        Column {
+                            Text("Delete playlist…")
+                            Text(
+                                "Removes the playlist. The songs stay in your library.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    },
                     leadingIcon = { Icon(Icons.Default.Delete, null) },
                     onClick = { menuOpen = false; confirmDelete = true }
                 )
@@ -540,7 +578,12 @@ fun PlaylistDetailScreen(
     onRemove: ((Track) -> Unit)?,
     modifier: Modifier = Modifier
 ) {
-    LazyColumn(modifier.fillMaxSize()) {
+    val listState = rememberLazyListState()
+    FastScrollBox(
+        listState = listState,
+        modifier = modifier
+    ) {
+    LazyColumn(Modifier.fillMaxSize(), state = listState) {
         item {
             Row(
                 Modifier
@@ -603,5 +646,6 @@ fun PlaylistDetailScreen(
             )
         }
         item { Spacer(Modifier.height(16.dp)) }
+    }
     }
 }

@@ -4,6 +4,8 @@ import androidx.media3.common.util.UnstableApi
 import androidx.annotation.OptIn
 import com.exo.musicplayer.data.audio.CharacterEffect
 import com.exo.musicplayer.data.audio.CharacterFx
+import com.exo.musicplayer.data.audio.EqPreset
+import com.exo.musicplayer.data.audio.matchingEqPreset
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -345,9 +347,29 @@ fun EffectsSheet(
             }
             Switch(checked = state.eqEnabled, onCheckedChange = controls.onEqEnabled)
         }
+        Spacer(Modifier.height(8.dp))
+        val matchedEq = matchingEqPreset(state.eqGains)
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            EqPreset.entries.forEach { preset ->
+                PresetChip(
+                    label = preset.label,
+                    selected = matchedEq == preset && (state.eqEnabled || preset == EqPreset.Flat),
+                    onClick = { controls.onEqPreset(preset) }
+                )
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = matchedEq?.note ?: "Custom curve.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
         AnimatedVisibility(visible = state.eqEnabled) {
             Column {
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(8.dp))
                 ToneProcessor.LABELS.forEachIndexed { band, label ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
@@ -371,9 +393,6 @@ fun EffectsSheet(
                             textAlign = androidx.compose.ui.text.style.TextAlign.End
                         )
                     }
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = controls.onEqFlat) { Text("Flat") }
                 }
             }
         }

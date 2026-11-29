@@ -82,6 +82,13 @@ class AudioFxSettings(context: Context) {
 
     fun flattenEq() = update { it.copy(eqGains = List(10) { 0f }) }
 
+    fun applyEqPreset(preset: com.exo.musicplayer.data.audio.EqPreset) = update {
+        it.copy(
+            eqEnabled = it.eqEnabled || preset != com.exo.musicplayer.data.audio.EqPreset.Flat,
+            eqGains = preset.gains
+        )
+    }
+
     /** Presets set speed, pitch and reverb; the equalizer is left as it is. */
     fun applyPreset(preset: FxPreset) = update {
         preset.state.copy(eqEnabled = it.eqEnabled, eqGains = it.eqGains)

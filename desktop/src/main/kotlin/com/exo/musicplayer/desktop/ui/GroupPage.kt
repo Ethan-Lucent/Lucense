@@ -92,6 +92,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.exo.musicplayer.data.art.CoverColour
+import com.exo.musicplayer.data.library.GroupKeys
 import com.exo.musicplayer.desktop.data.CollectionKind
 import com.exo.musicplayer.desktop.data.Covers
 import com.exo.musicplayer.desktop.data.Thumbnails
@@ -889,26 +890,10 @@ private fun yearOf(group: TrackGroup): Int? =
  * and otherwise "Album". Not guessed from how many songs there are: an album
  * only partly in the library would be called a single.
  */
-internal fun releaseKind(name: String): String {
-    val plain = name.trim().lowercase(Locale.ROOT)
-    return when {
-        plain.endsWith("- single") || plain.endsWith("(single)") || plain.endsWith("[single]") -> "Single"
-        plain.endsWith("- ep") || plain.endsWith("(ep)") || plain.endsWith("[ep]") || plain.endsWith(" ep") -> "EP"
-        else -> "Album"
-    }
-}
+internal fun releaseKind(name: String): String = GroupKeys.releaseKind(name)
 
 /** A length as Spotify writes it under a title: "24 min 10 sec", "1 hr 12 min". */
-internal fun lengthInWords(ms: Long): String {
-    val seconds = ms / 1000
-    val hours = seconds / 3600
-    val minutes = seconds % 3600 / 60
-    return when {
-        hours > 0 -> "$hours hr $minutes min"
-        minutes > 0 -> "$minutes min ${seconds % 60} sec"
-        else -> "${seconds % 60} sec"
-    }
-}
+internal fun lengthInWords(ms: Long): String = GroupKeys.lengthInWords(ms)
 
 /** Big for a short name, smaller as it gets longer, so most fit on a line or two. */
 private fun titleSize(name: String, wide: Boolean): TextUnit = when {

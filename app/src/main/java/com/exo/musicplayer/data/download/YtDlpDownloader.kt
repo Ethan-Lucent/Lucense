@@ -164,7 +164,7 @@ class YtDlpDownloader(private val context: Context) {
                 // Narrows what is fetched, not just what it is re-encoded to,
                 // which matters more on a phone than on a desktop.
                 addOption("-f", quality.formatSelector)
-                if (format.holdsCover) {
+                if (prefs.downloadEmbedArt.value && format.holdsCover) {
                     addOption("--embed-thumbnail")           // cover art, square
                     addCommands(YtDlpTidy.squareCover(windows = false))
                 }
@@ -252,6 +252,26 @@ class YtDlpDownloader(private val context: Context) {
             val request = newRequest(url)
             YtDlpFlatSearch.PLAYLIST_ARGUMENTS.forEach { request.addOption(it) }
             YtDlpFlatSearch.parsePlaylist(YoutubeDL.getInstance().execute(request).out) to null as String?
+        }.getOrElse { null to friendly(it.message) }
+    }
+
+    /** Reads YouTube's signed-in home feed (:ytrec) for Discover's "Your YouTube". */
+    suspend fun homeFeed(limit: Int = 60): Pair<YtDlpFlatSearch.Feed?, String?> = withContext(Dispatchers.IO) {
+        if (!ensureReady()) return@withContext null to lastInitError
+        runCatching {
+            val request = newRequest(YtDlpFlatSearch.HOME_FEED)
+            request.addCommands(YtDlpFlatSearch.feedArguments(limit))
+            YtDlpFlatSearch.parseFeed(YoutubeDL.getInstance().execute(request).out) to null as String?
+        }.getOrElse { null to friendly(it.message) }
+    }
+
+    /** Reads a YouTube mix's videos (capped at [YtDlpFlatSearch.MIX_LIMIT]). */
+    suspend fun mix(url: String): Pair<List<YouTubeVideo>?, String?> = withContext(Dispatchers.IO) {
+        if (!ensureReady()) return@withContext null to lastInitError
+        runCatching {
+            val request = newRequest(url)
+            request.addCommands(YtDlpFlatSearch.feedArguments(YtDlpFlatSearch.MIX_LIMIT))
+            YtDlpFlatSearch.parsePlaylist(YoutubeDL.getInstance().execute(request).out)?.songs to null as String?
         }.getOrElse { null to friendly(it.message) }
     }
 

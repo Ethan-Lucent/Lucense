@@ -1,6 +1,6 @@
 package com.exo.musicplayer.ui.settings
 
-import com.exo.musicplayer.data.ProviderNotes
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -15,17 +15,22 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -37,24 +42,42 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.exo.musicplayer.BuildConfig
+import com.exo.musicplayer.data.NameSearch
+import com.exo.musicplayer.data.ProviderNotes
 import com.exo.musicplayer.data.download.DownloadProxy
 import com.exo.musicplayer.data.lyrics.LyricsTerm
 import com.exo.musicplayer.ui.UpdateState
+
+/** The Settings page's tabs, matching desktop's grouping for mobile-applicable sections. */
+enum class SettingsTab(val label: String) {
+    LIBRARY("Library"),
+    PLAYBACK("Playback"),
+    APPEARANCE("Appearance"),
+    DOWNLOADS("Downloads"),
+    ABOUT("About")
+}
+
+/** Whether a tuning setting is shown: when advanced options are on, or when it is already changed. */
+internal fun advancedRowShown(advanced: Boolean, nonDefault: Boolean): Boolean = advanced || nonDefault
 
 /** The values the settings page shows. */
 class SettingsValues(
@@ -72,14 +95,28 @@ class SettingsValues(
     val update: UpdateState,
     val youtubeSignedIn: Boolean = false,
     /** Whether Android lets Lucense run in the background, off battery saving. */
-    val backgroundAllowed: Boolean = true
-)
+    val backgroundAllowed: Boolean = true,
+    /** Shows extra tuning options across Settings and Appearance. */
+    val advancedMode: Boolean = false,
+    /** Shows the slim update card on the main screen when a newer version is available. */
+    val updateNotice: Boolean = true
+) {
+    val lyricsOrCoversChanged: Boolean
+        get() = lyricsTerm != LyricsTerm.ARTIST_TITLE ||
+            lyricsProvidersOff.isNotEmpty() ||
+            coverProvidersOff.isNotEmpty() ||
+            coverProvider.isNotBlank()
+
+    val proxyChanged: Boolean
+        get() = downloadProxy.isNotBlank()
+}
 
 /** What the settings page can change. */
 class SettingsActions(
     val onBack: () -> Unit,
     val onAppearance: () -> Unit,
     val onSound: () -> Unit,
+    val onOpenDownloads: () -> Unit = {},
     val onContact: () -> Unit,
     /** Opens Riff's page, credited for the features adapted from it. */
     val onRiff: () -> Unit,
@@ -96,19 +133,53 @@ class SettingsActions(
     val onRestore: () -> Unit,
     val onCheckUpdate: () -> Unit,
     val onOpenUpdate: (String) -> Unit,
+    val onUpdateNotice: (Boolean) -> Unit = {},
+    val onAdvancedMode: (Boolean) -> Unit = {},
+    val onShareLogs: () -> Unit = {},
     val onYouTubeSignIn: () -> Unit = {},
     val onYouTubeCookieFile: () -> Unit = {},
     val onYouTubeSignOut: () -> Unit = {},
     val onAllowBackground: () -> Unit = {}
 )
 
+private data class SettingIndexEntry(
+    val label: String,
+    val hint: String,
+    val tab: SettingsTab,
+    val advanced: Boolean = false,
+    val inUse: ((SettingsValues) -> Boolean)? = null
+)
+
+private val ANDROID_SETTINGS_INDEX: List<SettingIndexEntry> = listOf(
+    SettingIndexEntry("Lyrics search", "which words are used to look up lyrics", SettingsTab.LIBRARY, true) { it.lyricsOrCoversChanged },
+    SettingIndexEntry("Lyrics services", "which sites are asked for lyrics", SettingsTab.LIBRARY, true) { it.lyricsOrCoversChanged },
+    SettingIndexEntry("Cover art services", "where covers come from", SettingsTab.LIBRARY, true) { it.lyricsOrCoversChanged },
+    SettingIndexEntry("Sound", "calls and interruptions", SettingsTab.PLAYBACK),
+    SettingIndexEntry("Crossfade", "overlap one song into the next", SettingsTab.PLAYBACK),
+    SettingIndexEntry("Even out volumes", "same loudness for every song, normalise, levelling", SettingsTab.PLAYBACK),
+    SettingIndexEntry("Fade out the sleep timer", "gentle ending", SettingsTab.PLAYBACK),
+    SettingIndexEntry("Keep playing with the screen off", "background battery saving", SettingsTab.PLAYBACK),
+    SettingIndexEntry("Appearance", "theme, colour scheme, backgrounds, wallpaper, lyric colours", SettingsTab.APPEARANCE),
+    SettingIndexEntry("Show advanced options", "expert extra controls", SettingsTab.APPEARANCE),
+    SettingIndexEntry("Download options", "format, quality, embed cover art, SponsorBlock, playlist", SettingsTab.DOWNLOADS),
+    SettingIndexEntry("YouTube account", "sign in, cookies, confirm you're not a bot", SettingsTab.DOWNLOADS),
+    SettingIndexEntry("Proxy for downloads", "socks, http, vpn proxy", SettingsTab.DOWNLOADS, true) { it.proxyChanged },
+    SettingIndexEntry("Updates", "check for a new version", SettingsTab.ABOUT),
+    SettingIndexEntry("Tell me when an update is available", "update notice, banner, notification", SettingsTab.ABOUT),
+    SettingIndexEntry("Backups", "back up favourites, ratings, plays and playlists, restore", SettingsTab.ABOUT),
+    SettingIndexEntry("Logs", "log files for bug reports", SettingsTab.ABOUT, true),
+    SettingIndexEntry("Contact me", "telegram, bugs, requests", SettingsTab.ABOUT),
+    SettingIndexEntry("Thanks to Riff", "credits, open source", SettingsTab.ABOUT)
+)
+
 @Composable
 fun SettingsScreen(values: SettingsValues, actions: SettingsActions, modifier: Modifier = Modifier) {
-    Column(
-        modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-    ) {
+    var tab by rememberSaveable { mutableStateOf(SettingsTab.LIBRARY) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var pendingAdvanced by remember { mutableStateOf<SettingIndexEntry?>(null) }
+    val tabStates = rememberSaveableStateHolder()
+
+    Column(modifier.fillMaxSize()) {
         Row(
             Modifier
                 .fillMaxWidth()
@@ -120,52 +191,166 @@ fun SettingsScreen(values: SettingsValues, actions: SettingsActions, modifier: M
             }
             Text(text = "Settings", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
         }
-        Spacer(Modifier.height(8.dp))
 
-        LinkRow(Icons.Default.Palette, "Appearance", "Colour scheme, backgrounds, wallpaper, lyric colours", actions.onAppearance)
-        LinkRow(Icons.AutoMirrored.Filled.VolumeUp, "Sound", "Calls and interruptions", actions.onSound)
+        OutlinedTextField(
+            value = query,
+            onValueChange = {
+                query = it
+                pendingAdvanced = null
+            },
+            placeholder = { Text("Search settings") },
+            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+            trailingIcon = {
+                if (query.isNotEmpty()) {
+                    IconButton(onClick = { query = ""; pendingAdvanced = null }) {
+                        Icon(Icons.Default.Close, contentDescription = "Clear search")
+                    }
+                }
+            },
+            singleLine = true,
+            shape = MaterialTheme.shapes.large,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 6.dp)
+        )
 
-        Section("Playback")
-        Setting("Crossfade", "One song runs into the next. Off still means gapless - no silence between songs.") {
-            Row(
-                Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+        pendingAdvanced?.let { entry ->
+            Surface(
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
             ) {
-                listOf(0, 2, 4, 6, 8, 12).forEach { seconds ->
-                    FilterChip(
-                        selected = values.crossfadeSeconds == seconds,
-                        onClick = { actions.onCrossfade(seconds) },
-                        label = { Text(if (seconds == 0) "Off" else "$seconds s") }
+                Row(
+                    Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "Turn on Show advanced options in Appearance to see this.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.weight(1f)
                     )
+                    Spacer(Modifier.width(8.dp))
+                    TextButton(
+                        onClick = {
+                            actions.onAdvancedMode(true)
+                            tab = entry.tab
+                            query = ""
+                            pendingAdvanced = null
+                        }
+                    ) { Text("Turn on") }
                 }
             }
         }
-        SwitchSetting(
-            "Volume levelling",
-            "Songs measured with Level volumes in Library tools all play at the same loudness. Nothing is written to the files.",
-            values.levelling,
-            actions.onLevelling
-        )
-        SwitchSetting(
-            "Fade out the sleep timer",
-            "The last half minute fades down instead of stopping mid-bar.",
-            values.sleepFade,
-            actions.onSleepFade
-        )
-        Setting(
-            "Keep playing with the screen off",
-            if (values.backgroundAllowed) {
-                "Lucense may run in the background, so Android won't stop the music to save battery."
-            } else {
-                "To save battery, Android can stop Lucense once the screen is off, and on many phones that " +
-                    "cuts the music off. Allow it to run in the background and it won't."
+
+        if (query.isNotBlank()) {
+            val found = remember(query) {
+                ANDROID_SETTINGS_INDEX
+                    .filter { NameSearch.matches(query, it.label, it.hint, it.tab.label) }
+                    .sortedBy { if (NameSearch.matches(query, it.label)) 0 else 1 }
             }
-        ) {
-            if (!values.backgroundAllowed) {
-                OutlinedButton(onClick = actions.onAllowBackground) { Text("Allow") }
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (found.isEmpty()) {
+                    Text(
+                        "No setting matches that. Try another word.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp)
+                    )
+                }
+                found.forEach { entry ->
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable {
+                                if (entry.advanced && !values.advancedMode && entry.inUse?.invoke(values) != true) {
+                                    pendingAdvanced = entry
+                                } else {
+                                    tab = entry.tab
+                                    query = ""
+                                    pendingAdvanced = null
+                                }
+                            }
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(entry.label, style = MaterialTheme.typography.bodyLarge)
+                                Text(
+                                    entry.hint,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                if (entry.advanced) "${entry.tab.label} · Advanced" else entry.tab.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(20.dp))
             }
+            return@Column
         }
 
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            SettingsTab.entries.forEach { entry ->
+                FilterChip(
+                    selected = tab == entry,
+                    onClick = { tab = entry },
+                    label = { Text(entry.label) }
+                )
+            }
+        }
+        HorizontalDivider()
+
+        Crossfade(targetState = tab, modifier = Modifier.weight(1f), label = "settings_tab") { shown ->
+            tabStates.SaveableStateProvider(shown.name) {
+                Column(
+                    Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    when (shown) {
+                        SettingsTab.LIBRARY -> LibrarySettingsTab(values, actions)
+                        SettingsTab.PLAYBACK -> PlaybackSettingsTab(values, actions)
+                        SettingsTab.APPEARANCE -> AppearanceSettingsTab(values, actions)
+                        SettingsTab.DOWNLOADS -> DownloadsSettingsTab(values, actions)
+                        SettingsTab.ABOUT -> AboutSettingsTab(values, actions)
+                    }
+                    Spacer(Modifier.height(28.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LibrarySettingsTab(values: SettingsValues, actions: SettingsActions) {
+    val showLyricsAndCovers = advancedRowShown(values.advancedMode, values.lyricsOrCoversChanged)
+    if (showLyricsAndCovers) {
         Section("Lyrics and artwork")
         Setting("Lyrics search", values.lyricsTerm.note) {
             Picker(
@@ -218,8 +403,116 @@ fun SettingsScreen(values: SettingsValues, actions: SettingsActions, modifier: M
                 )
             }
         }
+    } else {
+        Section("Lyrics and artwork")
+        Setting(
+            "Lyrics and cover services",
+            "All lyrics and cover art services are on in their default order. Turn on Show advanced options in Appearance to pick individual services or change the lyrics search pattern."
+        ) {
+            OutlinedButton(onClick = { actions.onAdvancedMode(true) }) {
+                Text("Show advanced options")
+            }
+        }
+    }
+}
 
-        Section("Downloads")
+@Composable
+private fun PlaybackSettingsTab(values: SettingsValues, actions: SettingsActions) {
+    LinkRow(Icons.AutoMirrored.Filled.VolumeUp, "Sound", "Calls and interruptions", actions.onSound)
+
+    Section("Playback")
+    Setting("Crossfade", "One song runs into the next. Off still means gapless - no silence between songs.") {
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            listOf(0, 2, 4, 6, 8, 12).forEach { seconds ->
+                FilterChip(
+                    selected = values.crossfadeSeconds == seconds,
+                    onClick = { actions.onCrossfade(seconds) },
+                    label = { Text(if (seconds == 0) "Off" else "$seconds s") }
+                )
+            }
+        }
+    }
+    SwitchSetting(
+        "Even out volumes",
+        "Songs measured with Level volumes in Library tools all play at the same loudness. Nothing is written to the files.",
+        values.levelling,
+        actions.onLevelling
+    )
+    SwitchSetting(
+        "Fade out the sleep timer",
+        "The last half minute fades down instead of stopping mid-bar.",
+        values.sleepFade,
+        actions.onSleepFade
+    )
+    Setting(
+        "Keep playing with the screen off",
+        if (values.backgroundAllowed) {
+            "Lucense may run in the background, so Android won't stop the music to save battery."
+        } else {
+            "To save battery, Android can stop Lucense once the screen is off, and on many phones that " +
+                "cuts the music off. Allow it to run in the background and it won't."
+        }
+    ) {
+        if (!values.backgroundAllowed) {
+            OutlinedButton(onClick = actions.onAllowBackground) { Text("Allow") }
+        }
+    }
+}
+
+@Composable
+private fun AppearanceSettingsTab(values: SettingsValues, actions: SettingsActions) {
+    LinkRow(
+        Icons.Default.Palette,
+        "Appearance",
+        "Colour scheme, backgrounds, wallpaper, lyric colours",
+        actions.onAppearance
+    )
+
+    Section("Options")
+    SwitchSetting(
+        "Show advanced options",
+        "Shows lyrics and cover service switches, download proxy, custom colour editor, wallpaper dim, and logs. Anything already changed stays visible.",
+        values.advancedMode,
+        actions.onAdvancedMode
+    )
+}
+
+@Composable
+private fun DownloadsSettingsTab(values: SettingsValues, actions: SettingsActions) {
+    LinkRow(
+        Icons.Default.Download,
+        "Download options",
+        "Format, quality, cover art, SponsorBlock, and playlist downloads",
+        actions.onOpenDownloads
+    )
+
+    Section("YouTube")
+    Setting(
+        "YouTube account",
+        if (values.youtubeSignedIn) {
+            "Signed in: downloads go as your YouTube account, which gets past \"confirm you're not a bot\" " +
+                "on VPN addresses YouTube refuses."
+        } else {
+            "Optional. If YouTube refuses downloads with \"confirm you're not a bot\", sign in and yt-dlp " +
+                "downloads as your account instead of as the VPN's address. The sign-in stays on this phone. " +
+                "YouTube can flag accounts that download a lot, so a spare account is safer."
+        }
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (values.youtubeSignedIn) {
+                OutlinedButton(onClick = actions.onYouTubeSignOut) { Text("Sign out") }
+            } else {
+                Button(onClick = actions.onYouTubeSignIn) { Text("Sign in to YouTube") }
+                OutlinedButton(onClick = actions.onYouTubeCookieFile) { Text("cookies.txt…") }
+            }
+        }
+    }
+
+    if (advancedRowShown(values.advancedMode, values.proxyChanged)) {
+        Section("Network")
         Setting(
             "Proxy for downloads",
             "YouTube refuses many cheap VPN servers. If your VPN app also offers a local proxy " +
@@ -248,92 +541,89 @@ fun SettingsScreen(values: SettingsValues, actions: SettingsActions, modifier: M
                 modifier = Modifier.fillMaxWidth()
             )
         }
-
-        Setting(
-            "YouTube account",
-            if (values.youtubeSignedIn) {
-                "Signed in: downloads go as your YouTube account, which gets past \"confirm you're not a bot\" " +
-                    "on VPN addresses YouTube refuses."
-            } else {
-                "Optional. If YouTube refuses downloads with \"confirm you're not a bot\", sign in and yt-dlp " +
-                    "downloads as your account instead of as the VPN's address. The sign-in stays on this phone. " +
-                    "YouTube can flag accounts that download a lot, so a spare account is safer."
-            }
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (values.youtubeSignedIn) {
-                    OutlinedButton(onClick = actions.onYouTubeSignOut) { Text("Sign out") }
-                } else {
-                    Button(onClick = actions.onYouTubeSignIn) { Text("Sign in to YouTube") }
-                    OutlinedButton(onClick = actions.onYouTubeCookieFile) { Text("cookies.txt…") }
-                }
-            }
-        }
-
-        Section("Backups")
-        Setting(
-            "Favourites, ratings, plays and playlists",
-            "Saved as a plain text file wherever you choose. Restoring adds back what's missing and never deletes anything."
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = actions.onBackUp) {
-                    Icon(Icons.Default.Backup, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Back up…")
-                }
-                OutlinedButton(onClick = actions.onRestore) {
-                    Icon(Icons.Default.Restore, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Restore…")
-                }
-            }
-        }
-
-        Section("Updates")
-        Setting(
-            title = when (val update = values.update) {
-                is UpdateState.Available -> "Version ${update.version} is out"
-                is UpdateState.UpToDate -> "This is the newest version"
-                UpdateState.Checking -> "Checking…"
-                UpdateState.Failed -> "Couldn't reach GitHub"
-                UpdateState.Idle -> "Updates"
-            },
-            note = "You're on ${BuildConfig.VERSION_NAME}. New versions are published on GitHub."
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val update = values.update
-                if (update is UpdateState.Available) {
-                    Button(onClick = { actions.onOpenUpdate(update.url) }) {
-                        Icon(Icons.Default.SystemUpdate, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Get it")
-                    }
-                }
-                OutlinedButton(onClick = actions.onCheckUpdate, enabled = values.update != UpdateState.Checking) {
-                    Text("Check now")
-                }
-            }
-        }
-
-        Section("About")
-        LinkRow(Icons.AutoMirrored.Filled.Send, "Contact me", "t.me/Eth4wn — bugs, requests, or to say it broke", actions.onContact)
-        LinkRow(
-            Icons.Default.Favorite,
-            "Thanks to Riff",
-            "Several features are adapted from Riff by rootscripts, a free desktop music player (MIT)",
-            actions.onRiff
-        )
-
-        Spacer(Modifier.height(28.dp))
-        Text(
-            text = "Lucense ${BuildConfig.VERSION_NAME}\nmade by lucent",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth()
-        )
-        Spacer(Modifier.height(28.dp))
     }
+}
+
+@Composable
+private fun AboutSettingsTab(values: SettingsValues, actions: SettingsActions) {
+    Section("Updates")
+    Setting(
+        title = when (val update = values.update) {
+            is UpdateState.Available -> "Version ${update.version} is out"
+            is UpdateState.UpToDate -> "This is the newest version"
+            UpdateState.Checking -> "Checking…"
+            UpdateState.Failed -> "Couldn't reach GitHub"
+            UpdateState.Idle -> "Updates"
+        },
+        note = "You're on ${BuildConfig.VERSION_NAME}. New versions are published on GitHub."
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val update = values.update
+            if (update is UpdateState.Available) {
+                Button(onClick = { actions.onOpenUpdate(update.url) }) {
+                    Icon(Icons.Default.SystemUpdate, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Get it")
+                }
+            }
+            OutlinedButton(onClick = actions.onCheckUpdate, enabled = values.update != UpdateState.Checking) {
+                Text("Check now")
+            }
+        }
+    }
+    SwitchSetting(
+        "Tell me when an update is available",
+        "Shows a slim banner above the player bar when a new version is published.",
+        values.updateNotice,
+        actions.onUpdateNotice
+    )
+
+    Section("Backups")
+    Setting(
+        "Favourites, ratings, plays and playlists",
+        "Saved as a plain text file wherever you choose. Restoring adds back what's missing and never deletes anything."
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = actions.onBackUp) {
+                Icon(Icons.Default.Backup, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Back up…")
+            }
+            OutlinedButton(onClick = actions.onRestore) {
+                Icon(Icons.Default.Restore, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Restore…")
+            }
+        }
+    }
+
+    if (values.advancedMode) {
+        Section("Diagnostics")
+        LinkRow(
+            Icons.Default.Description,
+            "Logs",
+            "Share a recent log file for bug reports",
+            actions.onShareLogs
+        )
+    }
+
+    Section("About")
+    LinkRow(Icons.AutoMirrored.Filled.Send, "Contact me", "t.me/Eth4wn — bugs, requests, or to say it broke", actions.onContact)
+    LinkRow(
+        Icons.Default.Favorite,
+        "Thanks to Riff",
+        "Several features are adapted from Riff by rootscripts, a free desktop music player (MIT)",
+        actions.onRiff
+    )
+
+    Spacer(Modifier.height(24.dp))
+    Text(
+        text = "Lucense ${BuildConfig.VERSION_NAME}\nmade by lucent",
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth()
+    )
 }
 
 @Composable

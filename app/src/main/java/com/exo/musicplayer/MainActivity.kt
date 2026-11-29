@@ -116,6 +116,8 @@ import com.exo.musicplayer.ui.playlists.PlaylistsScreen
 import com.exo.musicplayer.ui.recognition.RecognitionScreen
 import com.exo.musicplayer.ui.recognition.RecognitionViewModel
 import com.exo.musicplayer.ui.recognition.SearchMode
+import com.exo.musicplayer.ui.search.SearchEverythingActions
+import com.exo.musicplayer.ui.search.SearchEverythingScreen
 import com.exo.musicplayer.ui.settings.AppearanceScreen
 import com.exo.musicplayer.ui.settings.SettingsActions
 import com.exo.musicplayer.ui.settings.SettingsScreen
@@ -129,7 +131,7 @@ import com.exo.musicplayer.ui.theme.ThemeSettings
 import com.exo.musicplayer.ui.theme.ThemeState
 import com.exo.musicplayer.util.counted
 
-private enum class SettingsRoute { HOME, APPEARANCE, SOUND }
+private enum class SettingsRoute { HOME, APPEARANCE, THEME_EDITOR, SOUND }
 
 /** Opens the Telegram handle, falling back to the browser if Telegram isn't installed. */
 private fun openTelegram(context: Context) = openUrl(context, "https://t.me/Eth4wn")
@@ -247,6 +249,10 @@ private fun AppScaffold(
     var linkingPlaylist by remember { mutableStateOf(false) }
     var signingInToYouTube by remember { mutableStateOf(false) }
     val youtubeSignedIn by context.musicApp.youtubeCookies.signedIn.collectAsStateWithLifecycle()
+    val advancedMode by context.musicApp.prefs.advancedMode.collectAsStateWithLifecycle()
+    val updateNoticeEnabled by context.musicApp.prefs.updateNotice.collectAsStateWithLifecycle()
+    val skippedUpdateVersion by context.musicApp.prefs.skippedUpdateVersion.collectAsStateWithLifecycle()
+    var updateDismissedForSession by rememberSaveable { mutableStateOf(false) }
     // A cookies.txt exported from a browser, for when Google won't sign in inside the app.
     val cookieFileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -258,6 +264,7 @@ private fun AppScaffold(
     var deleteSelection by remember { mutableStateOf(false) }
     var showTools by remember { mutableStateOf(false) }
     var showDuplicates by remember { mutableStateOf(false) }
+    var searchEverythingOpen by rememberSaveable { mutableStateOf(false) }
     var openAuto by rememberSaveable { mutableStateOf<AutoPlaylist?>(null) }
 
     val tracks by viewModel.tracks.collectAsStateWithLifecycle()
@@ -268,6 +275,7 @@ private fun AppScaffold(
     val albumSort by viewModel.albumSort.collectAsStateWithLifecycle()
     val artistSort by viewModel.artistSort.collectAsStateWithLifecycle()
     val openGroup by viewModel.openGroup.collectAsStateWithLifecycle()
+    val openGroupPage by viewModel.openGroupPage.collectAsStateWithLifecycle()
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
     val autoLists by viewModel.autoLists.collectAsStateWithLifecycle()
     val smartLists by viewModel.smartPlaylists.collectAsStateWithLifecycle()
@@ -441,7 +449,37 @@ private fun AppScaffold(
             trim = { trimming = it },
             revert = { viewModel.revertTrackToFile(it) },
             share = { share(listOf(it)) },
-            delete = { pendingDelete = listOf(it) }
+            delete = { pendingDelete = listOf(it) },
+            goToAlbum = { track ->
+                if (viewModel.openAlbumFor(track)) {
+                    playerOpen = false
+                    showDownload = false
+                    settingsRoute = null
+                    tab = Tab.LIBRARY
+                }
+            },
+            goToArtist = { track ->
+                if (viewModel.openArtistFor(track)) {
+                    playerOpen = false
+                    showDownload = false
+                    settingsRoute = null
+                    tab = Tab.LIBRARY
+                }
+            },
+            openArtistKey = { key ->
+                viewModel.openArtist(key)
+                playerOpen = false
+                showDownload = false
+                settingsRoute = null
+                tab = Tab.LIBRARY
+            },
+            openAlbumKey = { key ->
+                viewModel.openAlbum(key)
+                playerOpen = false
+                showDownload = false
+                settingsRoute = null
+                tab = Tab.LIBRARY
+            }
         )
     }
 
@@ -454,6 +492,22 @@ private fun AppScaffold(
             contentColor = onContainerColor,
             bottomBar = {
                 Column {
+                    val availableUpdate = update as? com.exo.musicplayer.ui.UpdateState.Available
+                    val shownUpdate = availableUpdate?.takeIf {
+                        updateNoticeEnabled &&
+                            !updateDismissedForSession &&
+                            it.version != skippedUpdateVersion
+                    }
+                    com.exo.musicplayer.ui.common.UpdateNoticeCard(
+                        version = shownUpdate?.version,
+                        onGetIt = { shownUpdate?.let { openUrl(context, it.url) } },
+                        onLater = { updateDismissedForSession = true },
+                        onSkip = {
+                            shownUpdate?.let {
+                                context.musicApp.prefs.setSkippedUpdateVersion(it.version)
+                            }
+                        }
+                    )
                     // Whatever is being previewed, from Identify or Discover,
                     // with its pause and its X, on every page.
                     PreviewBar(
@@ -487,7 +541,7 @@ private fun AppScaffold(
                                             viewModel.showPlaylist(null)
                                             openAuto = null
                                         }
-                                        if (entry == Tab.LIBRARY) viewModel.openGroup(null)
+                                        if (entry == Tab.LIBRARY) viewModel.clearGroups()
                                         if (entry == Tab.DISCOVER) discover.browser.home()
                                     }
                                     returnToDiscover = false
@@ -534,7 +588,7 @@ private fun AppScaffold(
                         artists = artists,
                         albumSort = albumSort,
                         artistSort = artistSort,
-                        openGroup = openGroup,
+                        openGroupPage = openGroupPage,
                         currentTrackId = currentTrackId,
                         isPlaying = isPlaying,
                         selectedIds = selectedIds,
@@ -544,9 +598,21 @@ private fun AppScaffold(
                         onSortChange = viewModel::setSort,
                         onAlbumSortChange = viewModel::setAlbumSort,
                         onArtistSortChange = viewModel::setArtistSort,
-                        onOpenGroup = viewModel::openGroup,
+                        onOpenAlbum = viewModel::openAlbum,
+                        onOpenArtist = viewModel::openArtist,
+                        onCloseGroup = viewModel::popGroup,
+                        onTogglePlayPause = viewModel::togglePlayPause,
+                        onPlayNext = { viewModel.playNext(it) },
+                        onAddToQueue = { viewModel.addToQueue(it) },
+                        onAddToPlaylist = { addingToPlaylist = it },
+                        onMergeGroups = viewModel::mergeGroups,
+                        onClearDuplicates = { scopeTracks ->
+                            showDuplicates = true
+                            viewModel.scanDuplicates(scopeTracks)
+                        },
                         onAddFiles = { audioImportLauncher.launchOrExplain(AUDIO_MIME_TYPES, context) },
                         onAddFolder = { folderImportLauncher.launchOrExplain(null, context) },
+                        onOpenSearchEverything = { searchEverythingOpen = true },
                         onOpenDownload = { showDownload = true },
                         onOpenTools = { showTools = true },
                         onOpenSettings = { settingsRoute = SettingsRoute.HOME },
@@ -663,6 +729,7 @@ private fun AppScaffold(
 
                         DiscoverScreen(
                             viewModel = discover.browser,
+                            forYou = discover.forYou,
                             preview = preview,
                             queued = queued,
                             download = dlState,
@@ -707,6 +774,25 @@ private fun AppScaffold(
                                         DownloadRequest(null, track.artist, track.title, track.durationMs)
                                     )
                                 },
+                                onPreviewYouTube = { video ->
+                                    if (recognition.preview.state.value.videoId != video.id && isPlaying) {
+                                        viewModel.togglePlayPause()
+                                    }
+                                    recognition.previewYouTube(video)
+                                },
+                                onDownloadYouTube = { video ->
+                                    download.enqueue(
+                                        "yt:${video.id}",
+                                        DownloadRequest(video.watchUrl, null, video.title, null)
+                                    )
+                                },
+                                onStreamYouTube = { title, videos ->
+                                    recognition.stream(
+                                        StreamQueue.ofVideos(title, videos),
+                                        pauseLibrary = { if (isPlaying) viewModel.togglePlayPause() }
+                                    )
+                                },
+                                onOpenYouTubeSignIn = { signingInToYouTube = true },
                                 onYouTube = { text ->
                                     recognition.setMode(SearchMode.YOUTUBE)
                                     recognition.setQuery(text)
@@ -866,6 +952,7 @@ private fun AppScaffold(
                 onSeek = viewModel::seekToFraction,
                 onToggleShuffle = viewModel::toggleShuffle,
                 onCycleRepeat = viewModel::cycleRepeat,
+                onCycleAbLoop = viewModel::cycleAbLoop,
                 onToggleFavorite = { currentTrack?.let { viewModel.toggleFavorite(it) } },
                 onRate = { stars -> currentTrack?.let { viewModel.setRating(it, stars) } },
                 onSleep = viewModel::sleepIn,
@@ -895,6 +982,7 @@ private fun AppScaffold(
                     onEqEnabled = viewModel::setEqEnabled,
                     onEqBand = viewModel::setEqBand,
                     onEqFlat = viewModel::flattenEq,
+                    onEqPreset = viewModel::applyEqPreset,
                     onReset = viewModel::resetFx,
                     onRemember = viewModel::rememberFxForSong,
                     onForget = viewModel::forgetFxForSong,
@@ -911,15 +999,133 @@ private fun AppScaffold(
         }
 
         AnimatedVisibility(
+            visible = searchEverythingOpen,
+            enter = fadeIn(),
+            exit = fadeOut()
+        ) {
+            val darkNow = theme.palette.fixedDark?.takeUnless { theme.dynamicColor } ?: when (theme.mode) {
+                com.exo.musicplayer.ui.theme.ThemeMode.SYSTEM -> androidx.compose.foundation.isSystemInDarkTheme()
+                com.exo.musicplayer.ui.theme.ThemeMode.LIGHT -> false
+                com.exo.musicplayer.ui.theme.ThemeMode.DARK -> true
+            }
+            SearchEverythingScreen(
+                tracks = tracks,
+                albums = albums,
+                artists = artists,
+                playlists = playlists,
+                smartPlaylists = smartLists,
+                recentSearches = recentSearches,
+                shuffleEnabled = state.shuffleEnabled,
+                isDark = darkNow,
+                actions = SearchEverythingActions(
+                    onTogglePlayPause = viewModel::togglePlayPause,
+                    onNext = { viewModel.next() },
+                    onPrevious = { viewModel.previous() },
+                    onToggleShuffle = viewModel::toggleShuffle,
+                    onCycleRepeat = viewModel::cycleRepeat,
+                    onCycleAbLoop = viewModel::cycleAbLoop,
+                    onSleepMinutes = viewModel::sleepIn,
+                    onSleepEndOfSong = viewModel::sleepAtEndOfSong,
+                    onCancelSleep = viewModel::cancelSleep,
+                    onOpenLibrary = { tab = Tab.LIBRARY; viewModel.clearGroups() },
+                    onOpenPlaylists = { tab = Tab.PLAYLISTS },
+                    onOpenMoods = { tab = Tab.MOODS },
+                    onOpenIdentify = { tab = Tab.IDENTIFY },
+                    onOpenDiscover = { tab = Tab.DISCOVER },
+                    onOpenStats = { tab = Tab.STATS },
+                    onOpenDownload = { showDownload = true },
+                    onOpenSettings = { settingsRoute = SettingsRoute.HOME },
+                    onOpenTools = { showTools = true },
+                    onFindDuplicates = { showDuplicates = true; viewModel.scanDuplicates() },
+                    onToggleDarkLight = {
+                        themeSettings.setMode(
+                            if (darkNow) com.exo.musicplayer.ui.theme.ThemeMode.LIGHT
+                            else com.exo.musicplayer.ui.theme.ThemeMode.DARK
+                        )
+                    },
+                    onPlayAuto = { kind -> viewModel.playAuto(kind) },
+                    onOpenPlaylist = { id ->
+                        openAuto = null
+                        viewModel.showPlaylist(id)
+                        tab = Tab.PLAYLISTS
+                    },
+                    onPlaySmart = { smart -> viewModel.playSmartPlaylist(smart) },
+                    onOpenAlbum = { key ->
+                        viewModel.openAlbum(key)
+                        tab = Tab.LIBRARY
+                    },
+                    onOpenArtist = { key ->
+                        viewModel.openArtist(key)
+                        tab = Tab.LIBRARY
+                    },
+                    onPlayTrack = { track ->
+                        val idx = tracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+                        viewModel.playFrom(tracks, idx)
+                    },
+                    onDownloadUrl = { url ->
+                        download.setUrl(url)
+                        download.download()
+                        showDownload = true
+                    },
+                    onDownloadPlaylistUrl = { url ->
+                        download.setUrl(url)
+                        download.download(forceWholePlaylist = true)
+                        showDownload = true
+                    },
+                    onImportPlaylistUrl = { url ->
+                        viewModel.showPlaylist(null)
+                        tab = Tab.PLAYLISTS
+                        viewModel.importPlaylistLink(url, download::readPlaylistLink)
+                    },
+                    onIdentifyUrl = { url ->
+                        recognition.setMode(SearchMode.LINK)
+                        recognition.setQuery(url)
+                        recognition.identifyLink(url)
+                        tab = Tab.IDENTIFY
+                    },
+                    onFilterLibrary = { q ->
+                        viewModel.clearGroups()
+                        viewModel.setView(com.exo.musicplayer.data.prefs.LibraryView.SONGS)
+                        viewModel.setQuery(q)
+                        tab = Tab.LIBRARY
+                    },
+                    onIdentifyText = { q ->
+                        recognition.setMode(SearchMode.NAME)
+                        recognition.setArtist("")
+                        recognition.setTitle(q)
+                        recognition.searchByName()
+                        tab = Tab.IDENTIFY
+                    },
+                    onSearchYouTube = { q ->
+                        recognition.setMode(SearchMode.YOUTUBE)
+                        recognition.setQuery(q)
+                        recognition.searchYouTube()
+                        tab = Tab.IDENTIFY
+                    },
+                    onRememberSearch = { q ->
+                        viewModel.setQuery(q)
+                        viewModel.rememberSearch()
+                        viewModel.setQuery("")
+                    },
+                    onForgetSearches = viewModel::forgetSearches
+                ),
+                onClose = { searchEverythingOpen = false }
+            )
+        }
+
+        AnimatedVisibility(
             visible = showDownload,
             enter = slideInVertically { it } + fadeIn(),
             exit = slideOutVertically { it } + fadeOut()
         ) {
             val dlState by download.state.collectAsStateWithLifecycle()
+            val dlEntries by download.entries.collectAsStateWithLifecycle()
             val dlUrl by download.url.collectAsStateWithLifecycle()
             val dlQuality by download.quality.collectAsStateWithLifecycle()
             val dlFormat by context.musicApp.prefs.downloadFormat.collectAsStateWithLifecycle()
+            val dlEmbedArt by context.musicApp.prefs.downloadEmbedArt.collectAsStateWithLifecycle()
             val dlCutNonMusic by context.musicApp.prefs.cutNonMusic.collectAsStateWithLifecycle()
+            val dlPlaylist by context.musicApp.prefs.downloadPlaylist.collectAsStateWithLifecycle()
             Surface(
                 color = MaterialTheme.colorScheme.background,
                 contentColor = MaterialTheme.colorScheme.onBackground,
@@ -930,15 +1136,22 @@ private fun AppScaffold(
                     Box(Modifier.windowInsetsPadding(WindowInsets.systemBars)) {
                         DownloadScreen(
                             state = dlState,
+                            entries = dlEntries,
                             url = dlUrl,
                             onUrlChange = download::setUrl,
-                            onDownload = download::download,
+                            onDownload = { download.download() },
                             quality = dlQuality,
                             onQualityChange = download::setQuality,
                             format = DownloadFormat.fromName(dlFormat),
                             onFormatChange = { context.musicApp.prefs.setDownloadFormat(it.name) },
+                            embedArt = dlEmbedArt,
+                            onEmbedArtChange = context.musicApp.prefs::setDownloadEmbedArt,
                             cutNonMusic = dlCutNonMusic,
                             onCutNonMusicChange = context.musicApp.prefs::setCutNonMusic,
+                            downloadPlaylist = dlPlaylist,
+                            onDownloadPlaylistChange = context.musicApp.prefs::setDownloadPlaylist,
+                            onRetryEntry = download::retryEntry,
+                            onClearFinished = download::clearFinished,
                             onCancel = download::cancel,
                             onUpdate = download::update,
                             onBack = { showDownload = false }
@@ -975,7 +1188,18 @@ private fun AppScaffold(
                                 onClearWallpaper = themeSettings::clearWallpaper,
                                 onWallpaperDim = themeSettings::setWallpaperDim,
                                 onLyricsActive = themeSettings::setLyricsActive,
-                                onLyricsInactive = themeSettings::setLyricsInactive
+                                onLyricsInactive = themeSettings::setLyricsInactive,
+                                onEditColours = { settingsRoute = SettingsRoute.THEME_EDITOR },
+                                advancedMode = advancedMode
+                            )
+
+                            SettingsRoute.THEME_EDITOR -> com.exo.musicplayer.ui.settings.ThemeEditorScreen(
+                                theme = theme,
+                                onCustomTheme = themeSettings::setCustomTheme,
+                                onBackdropColor = themeSettings::setBackdropColor,
+                                onLyricsActive = themeSettings::setLyricsActive,
+                                onLyricsInactive = themeSettings::setLyricsInactive,
+                                onDone = { settingsRoute = SettingsRoute.APPEARANCE }
                             )
 
                             SettingsRoute.SOUND -> SoundScreen(
@@ -1000,12 +1224,18 @@ private fun AppScaffold(
                                     downloadProxy = downloadProxy,
                                     youtubeSignedIn = youtubeSignedIn,
                                     update = update,
-                                    backgroundAllowed = backgroundAllowed
+                                    backgroundAllowed = backgroundAllowed,
+                                    advancedMode = advancedMode,
+                                    updateNotice = updateNoticeEnabled
                                 ),
                                 actions = SettingsActions(
                                     onBack = { settingsRoute = null },
                                     onAppearance = { settingsRoute = SettingsRoute.APPEARANCE },
                                     onSound = { settingsRoute = SettingsRoute.SOUND },
+                                    onOpenDownloads = {
+                                        settingsRoute = null
+                                        showDownload = true
+                                    },
                                     onContact = { openTelegram(context) },
                                     onRiff = { openUrl(context, "https://github.com/rootscripts/riff") },
                                     onCrossfade = viewModel::setCrossfadeSeconds,
@@ -1030,7 +1260,14 @@ private fun AppScaffold(
                                     },
                                     onRestore = { restoreLauncher.launchOrExplain(arrayOf("text/*"), context) },
                                     onCheckUpdate = viewModel::checkForUpdate,
-                                    onOpenUpdate = { openUrl(context, it) }
+                                    onOpenUpdate = { openUrl(context, it) },
+                                    onUpdateNotice = context.musicApp.prefs::setUpdateNotice,
+                                    onAdvancedMode = context.musicApp.prefs::setAdvancedMode,
+                                    onShareLogs = {
+                                        if (!com.exo.musicplayer.util.AppLogs.share(context)) {
+                                            Toast.makeText(context, "Couldn't export logs.", Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
                                 )
                             )
                         }
@@ -1326,6 +1563,7 @@ private fun AppScaffold(
             YouTubeSignInScreen(context.musicApp.youtubeCookies) {
                 signingInToYouTube = false
                 if (context.musicApp.youtubeCookies.signedIn.value) {
+                    discover.forYou.open()
                     Toast.makeText(context, "Signed in: downloads go as your YouTube account.", Toast.LENGTH_LONG).show()
                 }
             }
@@ -1397,7 +1635,11 @@ private fun AppScaffold(
     BackHandler(enabled = tab == Tab.DISCOVER && discoverStack.size > 1) { discover.browser.back() }
     BackHandler(enabled = playerOpen) { playerOpen = false }
     BackHandler(enabled = settingsRoute != null) {
-        settingsRoute = if (settingsRoute == SettingsRoute.HOME) null else SettingsRoute.HOME
+        settingsRoute = when (settingsRoute) {
+            SettingsRoute.HOME -> null
+            SettingsRoute.THEME_EDITOR -> SettingsRoute.APPEARANCE
+            else -> SettingsRoute.HOME
+        }
     }
     BackHandler(enabled = showDownload) { showDownload = false }
 }

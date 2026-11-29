@@ -1,6 +1,5 @@
 package com.exo.musicplayer.ui.common
 
-import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -10,15 +9,20 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Equalizer
@@ -26,19 +30,21 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlaylistRemove
 import androidx.compose.material.icons.filled.QueuePlayNext
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Undo
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,15 +55,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.exo.musicplayer.data.db.Track
+import com.exo.musicplayer.data.library.GroupKeys
 import com.exo.musicplayer.util.asDuration
 
 /**
- * What can be done to one song from its menu, wherever the song is listed.
+ * What can be done to one song from its sheet, wherever the song is listed.
  *
  * Provided once at the top of the app rather than threaded through every
  * screen: a list of songs on the Moods tab offers exactly what one in the
@@ -79,13 +87,17 @@ class TrackActions(
     val trim: (Track) -> Unit = {},
     val revert: (Track) -> Unit = {},
     val share: (Track) -> Unit = {},
-    val delete: (Track) -> Unit = {}
+    val delete: (Track) -> Unit = {},
+    val goToAlbum: (Track) -> Unit = {},
+    val goToArtist: (Track) -> Unit = {},
+    val openArtistKey: (String) -> Unit = {},
+    val openAlbumKey: (String) -> Unit = {}
 )
 
 val LocalTrackActions = staticCompositionLocalOf { TrackActions() }
 
 @Composable
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 fun TrackRow(
     track: Track,
     isCurrent: Boolean,
@@ -101,20 +113,19 @@ fun TrackRow(
     removeLabel: String = "Remove from playlist",
     /** Leading position number, for album and playlist views. */
     number: Int? = null,
-    artSize: Dp = 52.dp
+    artSize: Dp = 52.dp,
+    /** When true (on an artist page), shows the song's album name in the subtitle. */
+    subtitleAlbum: Boolean = false
 ) {
     val actions = LocalTrackActions.current
-    var menuOpen by remember { mutableStateOf(false) }
+    var sheetOpen by remember { mutableStateOf(false) }
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .then(
-                if (onLongPress == null) {
-                    Modifier.clickable(onClick = onClick)
-                } else {
-                    Modifier.combinedClickable(onClick = onClick, onLongClick = onLongPress)
-                }
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = { if (onLongPress != null) onLongPress() else sheetOpen = true }
             )
             .background(
                 if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else Color.Transparent
@@ -133,8 +144,6 @@ fun TrackRow(
         Box {
             Artwork(track = track, size = artSize)
             if (isSelected) {
-                // Over the artwork rather than beside it, so entering
-                // selection mode does not shift every row sideways.
                 Box(
                     Modifier
                         .matchParentSize()
@@ -163,16 +172,22 @@ fun TrackRow(
                 overflow = TextOverflow.Ellipsis
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = remember(track.artist, track.durationMs) {
-                        buildString {
-                            append(track.artist?.takeIf { it.isNotBlank() } ?: "Unknown artist")
-                            if (track.durationMs > 0) {
-                                append("  ·  ")
-                                append(track.durationMs.asDuration())
-                            }
+                val secondary = remember(track.artist, track.album, track.durationMs, subtitleAlbum) {
+                    buildString {
+                        val lead = if (subtitleAlbum && !track.album.isNullOrBlank()) {
+                            track.album
+                        } else {
+                            track.artist?.takeIf { it.isNotBlank() } ?: "Unknown artist"
                         }
-                    },
+                        append(lead)
+                        if (track.durationMs > 0) {
+                            append("  ·  ")
+                            append(track.durationMs.asDuration())
+                        }
+                    }
+                }
+                Text(
+                    text = secondary,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -217,45 +232,204 @@ fun TrackRow(
             )
         }
 
-        Box {
-            IconButton(onClick = { menuOpen = true }) {
-                Icon(Icons.Default.MoreVert, contentDescription = "More for ${track.title}")
-            }
-            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                if (onRemove != null) {
-                    MenuItem(removeLabel, Icons.Default.PlaylistRemove) { menuOpen = false; onRemove() }
-                    HorizontalDivider()
+        IconButton(onClick = { sheetOpen = true }) {
+            Icon(Icons.Default.MoreVert, contentDescription = "More for ${track.title}")
+        }
+    }
+
+    if (sheetOpen) {
+        TrackActionSheet(
+            track = track,
+            actions = actions,
+            onRemove = onRemove,
+            removeLabel = removeLabel,
+            onDismiss = { sheetOpen = false }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TrackActionSheet(
+    track: Track,
+    actions: TrackActions,
+    onRemove: (() -> Unit)? = null,
+    removeLabel: String = "Remove from playlist",
+    onDismiss: () -> Unit
+) {
+    val artists = remember(track.artist) { GroupKeys.splitArtists(track.artist) }
+    val hasAlbum = !track.album.isNullOrBlank()
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ) {
+        LazyColumn(Modifier.padding(bottom = 24.dp)) {
+            item {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Artwork(track = track, size = 48.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            track.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            listOfNotNull(track.artist?.takeIf(String::isNotBlank), track.album?.takeIf(String::isNotBlank))
+                                .ifEmpty { listOf("Unknown artist") }
+                                .joinToString("  ·  "),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
-                MenuItem("Play next", Icons.Default.QueuePlayNext) { menuOpen = false; actions.playNext(track) }
-                MenuItem("Add to queue", Icons.AutoMirrored.Filled.QueueMusic) { menuOpen = false; actions.addToQueue(track) }
-                MenuItem("Add to playlist", Icons.AutoMirrored.Filled.PlaylistAdd) { menuOpen = false; actions.addToPlaylist(track) }
-                MenuItem(
-                    if (track.isFavorite) "Remove favourite" else "Favourite",
+                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+            }
+
+            if (onRemove != null) {
+                item {
+                    SheetActionRow(removeLabel, null, Icons.Default.PlaylistRemove) { onDismiss(); onRemove() }
+                    HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                }
+            }
+
+            item {
+                SheetActionRow(
+                    "Play next",
+                    "Plays right after the song that's on now.",
+                    Icons.Default.QueuePlayNext
+                ) { onDismiss(); actions.playNext(track) }
+                SheetActionRow(
+                    "Add to queue",
+                    "Puts the song at the end of what's coming up.",
+                    Icons.AutoMirrored.Filled.QueueMusic
+                ) { onDismiss(); actions.addToQueue(track) }
+                SheetActionRow(
+                    "Add to playlist",
+                    "Pick a playlist to put the song in.",
+                    Icons.AutoMirrored.Filled.PlaylistAdd
+                ) { onDismiss(); actions.addToPlaylist(track) }
+                SheetActionRow(
+                    if (track.isFavorite) "Remove from favourites" else "Add to favourites",
+                    "Adds the song to your favourites, or takes it out.",
                     if (track.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder
-                ) { menuOpen = false; actions.toggleFavorite(track) }
-                MenuItem(
+                ) { onDismiss(); actions.toggleFavorite(track) }
+                SheetActionRow(
                     if (track.rating > 0) "Rated ${track.rating} of 5" else "Rate",
+                    "Give this song a star rating.",
                     if (track.rating > 0) Icons.Default.Star else Icons.Default.StarBorder
-                ) { menuOpen = false; actions.rate(track) }
-                HorizontalDivider()
-                MenuItem("Fix…", Icons.Default.AutoFixHigh) { menuOpen = false; actions.fix(track) }
-                MenuItem("Identify by listening…", Icons.Default.Fingerprint) { menuOpen = false; actions.identify(track) }
-                MenuItem("Edit details…", Icons.Default.Edit) { menuOpen = false; actions.edit(track) }
-                MenuItem("Trim…", Icons.Default.ContentCut) { menuOpen = false; actions.trim(track) }
-                MenuItem("Revert to the file's own details", Icons.Default.Undo) { menuOpen = false; actions.revert(track) }
-                HorizontalDivider()
-                MenuItem("Share", Icons.Default.Share) { menuOpen = false; actions.share(track) }
-                MenuItem("Delete from library…", Icons.Default.Delete) { menuOpen = false; actions.delete(track) }
+                ) { onDismiss(); actions.rate(track) }
+            }
+
+            if (hasAlbum || artists.isNotEmpty()) {
+                item {
+                    HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                    if (hasAlbum) {
+                        SheetActionRow("Go to album", track.album, Icons.Default.Album) {
+                            onDismiss()
+                            actions.goToAlbum(track)
+                        }
+                    }
+                    if (artists.size == 1) {
+                        SheetActionRow("Go to artist", artists.first(), Icons.Default.Person) {
+                            onDismiss()
+                            actions.openArtistKey(GroupKeys.artistGroupKey(artists.first()))
+                        }
+                    } else if (artists.size > 1) {
+                        artists.forEach { artistName ->
+                            SheetActionRow("Go to artist", artistName, Icons.Default.Person) {
+                                onDismiss()
+                                actions.openArtistKey(GroupKeys.artistGroupKey(artistName))
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
+                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                SheetActionRow(
+                    "Fix…",
+                    "Looks up the right title, artist, cover and lyrics for this song.",
+                    Icons.Default.AutoFixHigh
+                ) { onDismiss(); actions.fix(track) }
+                SheetActionRow(
+                    "Identify by listening…",
+                    "Find the real name and details of this song by its name or sound.",
+                    Icons.Default.Fingerprint
+                ) { onDismiss(); actions.identify(track) }
+                SheetActionRow(
+                    "Edit details…",
+                    "Change the title, artist, album, year or genre.",
+                    Icons.Default.Edit
+                ) { onDismiss(); actions.edit(track) }
+                SheetActionRow(
+                    "Trim…",
+                    "Cut the song down and save the cut as a new song.",
+                    Icons.Default.ContentCut
+                ) { onDismiss(); actions.trim(track) }
+                SheetActionRow(
+                    "Revert to the file's own details",
+                    "Undo what Lucense changed and use what the file said.",
+                    Icons.Default.Undo
+                ) { onDismiss(); actions.revert(track) }
+                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                SheetActionRow(
+                    "Share",
+                    "Send this audio file to another app.",
+                    Icons.Default.Share
+                ) { onDismiss(); actions.share(track) }
+                SheetActionRow(
+                    "Delete from library…",
+                    "Removes the audio file from the phone along with its plays and ratings.",
+                    Icons.Default.Delete,
+                    tint = MaterialTheme.colorScheme.error
+                ) { onDismiss(); actions.delete(track) }
+                Spacer(Modifier.height(8.dp))
             }
         }
     }
 }
 
 @Composable
-private fun MenuItem(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
-    DropdownMenuItem(
-        text = { Text(label) },
-        leadingIcon = { Icon(icon, null) },
-        onClick = onClick
-    )
+private fun SheetActionRow(
+    label: String,
+    note: String?,
+    icon: ImageVector,
+    tint: Color = MaterialTheme.colorScheme.onSurface,
+    onClick: () -> Unit
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.bodyLarge, color = tint)
+            if (!note.isNullOrBlank()) {
+                Text(
+                    note,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
 }

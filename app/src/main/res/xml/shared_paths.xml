@@ -20,4 +20,6 @@
     <!-- Zip archives, so "zip and ship" can hand one straight to another app -->
     <external-files-path name="archives" path="archives/" />
     <files-path name="internal_archives" path="archives/" />
+    <!-- Diagnostic logs shared from Settings > About > Logs -->
+    <cache-path name="logs" path="logs/" />
 </paths>
