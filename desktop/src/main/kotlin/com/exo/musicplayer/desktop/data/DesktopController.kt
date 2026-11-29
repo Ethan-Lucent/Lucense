@@ -2153,11 +2153,111 @@ class DesktopController(parent: CoroutineScope) {
 
     // ---- Listening history --------------------------------------------------
 
+    // ---- Scrobbling (Last.fm & ListenBrainz) --------------------------------
+
+    private val lastFmEnabledState = mutableStateOf(settings.lastFmEnabled)
+    var lastFmEnabled: Boolean
+        get() = lastFmEnabledState.value
+        set(value) {
+            lastFmEnabledState.value = value
+            settings.lastFmEnabled = value
+        }
+
+    private val lastFmApiKeyState = mutableStateOf(settings.lastFmApiKey)
+    var lastFmApiKey: String
+        get() = lastFmApiKeyState.value
+        set(value) {
+            lastFmApiKeyState.value = value
+            settings.lastFmApiKey = value
+        }
+
+    private val lastFmSecretState = mutableStateOf(settings.lastFmSecret)
+    var lastFmSecret: String
+        get() = lastFmSecretState.value
+        set(value) {
+            lastFmSecretState.value = value
+            settings.lastFmSecret = value
+        }
+
+    private val lastFmSessionKeyState = mutableStateOf(settings.lastFmSessionKey)
+    var lastFmSessionKey: String
+        get() = lastFmSessionKeyState.value
+        set(value) {
+            lastFmSessionKeyState.value = value
+            settings.lastFmSessionKey = value
+        }
+
+    var lastFmNote by mutableStateOf<String?>(null)
+        private set
+
+    fun signInLastFm(username: String, password: String) {
+        lastFmNote = "Signing in…"
+        scope.launch {
+            val res = io {
+                com.exo.musicplayer.data.scrobble.LastFmClient.authenticateMobile(
+                    apiKey = lastFmApiKey,
+                    sharedSecret = lastFmSecret,
+                    username = username,
+                    password = password
+                )
+            }
+            res.fold(
+                onSuccess = { sk ->
+                    lastFmSessionKey = sk
+                    lastFmEnabled = true
+                    lastFmNote = "Signed in to Last.fm."
+                },
+                onFailure = { err ->
+                    lastFmNote = err.message ?: "Last.fm sign-in failed."
+                }
+            )
+        }
+    }
+
+    fun signOutLastFm() {
+        lastFmSessionKey = ""
+        lastFmNote = "Signed out."
+    }
+
+    private val listenBrainzEnabledState = mutableStateOf(settings.listenBrainzEnabled)
+    var listenBrainzEnabled: Boolean
+        get() = listenBrainzEnabledState.value
+        set(value) {
+            listenBrainzEnabledState.value = value
+            settings.listenBrainzEnabled = value
+        }
+
+    private val listenBrainzTokenState = mutableStateOf(settings.listenBrainzToken)
+    var listenBrainzToken: String
+        get() = listenBrainzTokenState.value
+        set(value) {
+            listenBrainzTokenState.value = value
+            settings.listenBrainzToken = value
+        }
+
+    private var activeScrobble: com.exo.musicplayer.data.scrobble.ScrobbleTrack? = null
+
     private fun openListenEvent(track: DesktopTrack) {
         val open = OpenPlay(track.file.absolutePath)
         openPlay = open
         val group = weather?.condition?.name
         scope.launch { open.rowId.complete(io { store.startPlay(open.path, group) }) }
+
+        val scrobble = com.exo.musicplayer.data.scrobble.ScrobbleTrack(
+            title = track.title,
+            artist = track.displayArtist,
+            album = track.album,
+            durationMs = track.durationMs
+        )
+        activeScrobble = scrobble
+        if (lastFmEnabled && lastFmSessionKey.isNotBlank() && lastFmSecret.isNotBlank()) {
+            val key = lastFmApiKey; val sec = lastFmSecret; val sk = lastFmSessionKey
+            scope.launch { io { com.exo.musicplayer.data.scrobble.LastFmClient.updateNowPlaying(key, sec, sk, scrobble) } }
+        }
+        if (listenBrainzEnabled && listenBrainzToken.isNotBlank()) {
+            val tok = listenBrainzToken
+            scope.launch { io { com.exo.musicplayer.data.scrobble.ListenBrainzClient.updateNowPlaying(tok, scrobble) } }
+        }
     }
 
     /**
@@ -2169,7 +2269,19 @@ class DesktopController(parent: CoroutineScope) {
     fun closeListenEvent(listenedMs: Long? = null) {
         val open = openPlay ?: return
         openPlay = null
+        val finishedScrobble = activeScrobble
+        activeScrobble = null
         val listened = listenedMs ?: engine.status.value.positionMs
+        if (finishedScrobble != null && com.exo.musicplayer.data.scrobble.ScrobbleRules.qualifies(listened, finishedScrobble.durationMs)) {
+            if (lastFmEnabled && lastFmSessionKey.isNotBlank() && lastFmSecret.isNotBlank()) {
+                val key = lastFmApiKey; val sec = lastFmSecret; val sk = lastFmSessionKey
+                scope.launch { io { com.exo.musicplayer.data.scrobble.LastFmClient.scrobble(key, sec, sk, finishedScrobble) } }
+            }
+            if (listenBrainzEnabled && listenBrainzToken.isNotBlank()) {
+                val tok = listenBrainzToken
+                scope.launch { io { com.exo.musicplayer.data.scrobble.ListenBrainzClient.scrobble(tok, finishedScrobble) } }
+            }
+        }
         scope.launch {
             val id = open.rowId.await()
             if (id < 0) return@launch

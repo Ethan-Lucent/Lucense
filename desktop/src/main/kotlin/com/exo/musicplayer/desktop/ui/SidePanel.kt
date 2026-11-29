@@ -516,6 +516,20 @@ private fun FineTuneControls(fx: DesktopFxState, onFx: (DesktopFxState) -> Unit)
         EqualizerBands(fx.eqGains) { band, db ->
             onFx(fx.copy(eqGains = fx.eqGains.toMutableList().also { it[band] = db }))
         }
+        Spacer(Modifier.height(12.dp))
+        val matchedHeadphone = com.exo.musicplayer.data.audio.AutoEqPresets.matching(fx.eqGains)
+        Collapsible("Headphones (AutoEQ)", startOpen = matchedHeadphone != null) {
+            Spacer(Modifier.height(8.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                com.exo.musicplayer.data.audio.AutoEqPresets.builtIn.forEach { profile ->
+                    Noted(null, profile.note) {
+                        Preset(profile.name, matchedHeadphone?.name == profile.name) {
+                            onFx(fx.copy(eqEnabled = true, eqGains = profile.gains))
+                        }
+                    }
+                }
+            }
+        }
     } else {
         Spacer(Modifier.height(6.dp))
         Text(

@@ -162,6 +162,7 @@ internal val settingsIndex: List<SettingEntry> = buildList {
     add(SettingEntry("Proxy", "connect through a proxy, socks, http, vpn", downloads, true) { it.proxyChanged() })
     if (Platform.isLinux) add(SettingEntry("Show each song as it starts", "desktop notification", links))
     add(SettingEntry("Show what you're playing on Discord", "rich presence, sharing", links))
+    add(SettingEntry("Scrobbling (Last.fm & ListenBrainz)", "scrobble last.fm listenbrainz history now playing", links))
     add(SettingEntry("Keyboard shortcuts", "keys, hotkeys", SettingsTab.KEYS))
     add(SettingEntry("Updates", "check for a new version", SettingsTab.ABOUT))
     add(SettingEntry("Tell me when an update is available", "update notice, new version at start, launch, notification, off", SettingsTab.ABOUT))
@@ -282,6 +283,7 @@ fun SettingsScreen(controller: DesktopController, onChooseFolder: () -> File?) {
                     SettingsTab.INTEGRATIONS -> {
                         if (Platform.isLinux) DesktopNotificationSettings(controller)
                         SharingSettings(controller)
+                        ScrobblingSettings(controller)
                     }
                     SettingsTab.KEYS -> KeysSettings()
                     SettingsTab.ABOUT -> AboutSettings(controller)
@@ -1021,6 +1023,97 @@ private fun SharingSettings(controller: DesktopController) {
             }
         }
 
+    }
+}
+
+@Composable
+private fun ScrobblingSettings(controller: DesktopController) {
+    Panel(Modifier.fillMaxWidth()) {
+        SectionTitle("Scrobbling")
+        Spacer(Modifier.height(10.dp))
+
+        CheckRow(
+            label = "Scrobble to Last.fm",
+            checked = controller.lastFmEnabled,
+            note = if (controller.lastFmSessionKey.isNotBlank()) {
+                "Connected to Last.fm. Songs played past half (or 4 minutes) are scrobbled."
+            } else {
+                "Enter your Last.fm Shared Secret and sign in once to start scrobbling."
+            }
+        ) { controller.lastFmEnabled = it }
+
+        if (controller.lastFmEnabled) {
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("API Key", style = MaterialTheme.typography.bodySmall, color = Palette.TextDim, modifier = Modifier.width(110.dp))
+                TextInput(
+                    value = controller.lastFmApiKey,
+                    onValueChange = { controller.lastFmApiKey = it.trim() },
+                    placeholder = "Last.fm API key",
+                    modifier = Modifier.width(280.dp)
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Shared Secret", style = MaterialTheme.typography.bodySmall, color = Palette.TextDim, modifier = Modifier.width(110.dp))
+                TextInput(
+                    value = controller.lastFmSecret,
+                    onValueChange = { controller.lastFmSecret = it.trim() },
+                    placeholder = "Required by Last.fm to sign scrobbles",
+                    modifier = Modifier.width(280.dp)
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            if (controller.lastFmSessionKey.isBlank()) {
+                var username by remember { mutableStateOf("") }
+                var password by remember { mutableStateOf("") }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextInput(
+                        value = username,
+                        onValueChange = { username = it },
+                        placeholder = "Last.fm username",
+                        modifier = Modifier.width(180.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    TextInput(
+                        value = password,
+                        onValueChange = { password = it },
+                        placeholder = "Password (not stored)",
+                        modifier = Modifier.width(180.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    AccentButton("Sign in") {
+                        controller.signInLastFm(username, password)
+                        password = ""
+                    }
+                }
+            } else {
+                GhostButton("Sign out of Last.fm") { controller.signOutLastFm() }
+            }
+            controller.lastFmNote?.let { note ->
+                Spacer(Modifier.height(6.dp))
+                Hint(note)
+            }
+        }
+
+        Spacer(Modifier.height(16.dp))
+        CheckRow(
+            label = "Scrobble to ListenBrainz",
+            checked = controller.listenBrainzEnabled,
+            note = "Open-source listening history. Only needs your User Token from listenbrainz.org/settings."
+        ) { controller.listenBrainzEnabled = it }
+        if (controller.listenBrainzEnabled) {
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("User Token", style = MaterialTheme.typography.bodySmall, color = Palette.TextDim, modifier = Modifier.width(110.dp))
+                TextInput(
+                    value = controller.listenBrainzToken,
+                    onValueChange = { controller.listenBrainzToken = it.trim() },
+                    placeholder = "From listenbrainz.org/settings",
+                    modifier = Modifier.width(280.dp)
+                )
+            }
+        }
     }
 }
 

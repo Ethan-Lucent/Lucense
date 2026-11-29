@@ -472,6 +472,30 @@ class DesktopSettings(
         get() = prefs.getInt(KEY_CACHED_SERVER_RATE, 0)
         set(value) = prefs.putInt(KEY_CACHED_SERVER_RATE, value)
 
+    var lastFmEnabled: Boolean
+        get() = prefs.getBoolean(KEY_LASTFM_ENABLED, false)
+        set(value) = prefs.putBoolean(KEY_LASTFM_ENABLED, value)
+
+    var lastFmApiKey: String
+        get() = prefs.get(KEY_LASTFM_API_KEY, com.exo.musicplayer.data.scrobble.LastFmClient.DEFAULT_API_KEY)
+        set(value) = prefs.put(KEY_LASTFM_API_KEY, value)
+
+    var lastFmSecret: String
+        get() = prefs.get(KEY_LASTFM_SECRET, "")
+        set(value) = prefs.put(KEY_LASTFM_SECRET, value)
+
+    var lastFmSessionKey: String
+        get() = prefs.get(KEY_LASTFM_SESSION, "")
+        set(value) = prefs.put(KEY_LASTFM_SESSION, value)
+
+    var listenBrainzEnabled: Boolean
+        get() = prefs.getBoolean(KEY_LB_ENABLED, false)
+        set(value) = prefs.putBoolean(KEY_LB_ENABLED, value)
+
+    var listenBrainzToken: String
+        get() = prefs.get(KEY_LB_TOKEN, "")
+        set(value) = prefs.put(KEY_LB_TOKEN, value)
+
     /**
      * How things were last ordered and laid out, by name. Kept as plain names
      * so an option renamed or removed later just falls back to the default
@@ -589,6 +613,12 @@ class DesktopSettings(
         const val KEY_DEVICE_CONNECT = "audio_device_connect_action"
         const val KEY_DEVICE_DISCONNECT = "audio_device_disconnect_action"
         const val KEY_CACHED_SERVER_RATE = "cached_server_rate"
+        const val KEY_LASTFM_ENABLED = "lastfm_enabled"
+        const val KEY_LASTFM_API_KEY = "lastfm_api_key"
+        const val KEY_LASTFM_SECRET = "lastfm_secret"
+        const val KEY_LASTFM_SESSION = "lastfm_session_key"
+        const val KEY_LB_ENABLED = "listenbrainz_enabled"
+        const val KEY_LB_TOKEN = "listenbrainz_token"
     }
 }
 
