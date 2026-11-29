@@ -3,6 +3,11 @@ package com.exo.musicplayer.desktop.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.rememberScrollableState
@@ -291,6 +296,8 @@ fun <T> SegmentedRow(
 /** One choice: a pill of fixed height whose words stay on one line, cut with an ellipsis if even a whole row is too narrow. */
 @Composable
 private fun SegmentPill(text: String, isSelected: Boolean, glass: Boolean, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
     val shape = RoundedCornerShape(if (glass) PILL_HEIGHT / 2 else 5.dp)
     Box(
         Modifier
@@ -303,8 +310,16 @@ private fun SegmentPill(text: String, isSelected: Boolean, glass: Boolean, onCli
                     Modifier.clip(shape)
                 }
             )
-            .background(if (isSelected && !glass) Palette.Selected else Color.Transparent)
-            .clickable(onClick = onClick)
+            .background(
+                when {
+                    isSelected && !glass -> Palette.Selected
+                    hovered && !isSelected -> hoverFill(true)
+                    else -> Color.Transparent
+                }
+            )
+            .hoverable(interaction)
+            .pointerHoverIcon(PointerIcon.Hand)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(horizontal = 11.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -312,7 +327,7 @@ private fun SegmentPill(text: String, isSelected: Boolean, glass: Boolean, onCli
             text,
             style = MaterialTheme.typography.labelMedium,
             fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-            color = if (isSelected) Palette.Text else Palette.TextDim,
+            color = if (isSelected || hovered) Palette.Text else Palette.TextDim,
             maxLines = 1,
             softWrap = false,
             overflow = TextOverflow.Ellipsis

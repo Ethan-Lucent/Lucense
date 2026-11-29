@@ -382,6 +382,11 @@ class DesktopSettings(
         get() = prefs.getBoolean(KEY_MEDIA_KEYS, true)
         set(value) = prefs.putBoolean(KEY_MEDIA_KEYS, value)
 
+    /** Linux: ignore external MPRIS Pause/Stop requests from notifications or other apps. */
+    var ignoreExternalPause: Boolean
+        get() = prefs.getBoolean(KEY_IGNORE_EXTERNAL_PAUSE, false)
+        set(value) = prefs.putBoolean(KEY_IGNORE_EXTERNAL_PAUSE, value)
+
     /** What was playing when Lucense was last closed, and how far into it. */
     var lastTrack: String
         get() = prefs.get(KEY_LAST_TRACK, "")
@@ -551,6 +556,7 @@ class DesktopSettings(
         const val KEY_PROXY_MODE = "proxy_mode"
         const val KEY_PROXY_HOST = "proxy_host"
         const val KEY_PROXY_PORT = "proxy_port"
+        const val KEY_IGNORE_EXTERNAL_PAUSE = "ignore_external_pause"
     }
 }
 

@@ -124,6 +124,9 @@ internal val settingsIndex: List<SettingEntry> = buildList {
     add(SettingEntry("Fade out on the sleep timer", "gentle ending", playback))
     add(SettingEntry("Crossfade", "overlap one song into the next", playback))
     add(SettingEntry("Media keys", "play pause next previous on the keyboard", playback))
+    if (Platform.isLinux) {
+        add(SettingEntry("Ignore pause from notifications and other apps", "don't pause notification mpris external stop", playback))
+    }
     add(SettingEntry("Mouse side buttons", "back forward thumb buttons, previous next song, page history", playback))
     add(SettingEntry("Keep playing in the tray when the window is closed", "background system tray", playback))
     add(SettingEntry("Show the mini player while it's in the tray", "small window on top", playback))
@@ -772,6 +775,14 @@ private fun PlaybackOptionsSettings(controller: DesktopController) {
                     "media controls with the song playing and its cover."
             }
         ) { controller.mediaKeysEnabled = it }
+        if (Platform.isLinux) {
+            Spacer(Modifier.height(14.dp))
+            CheckRow(
+                label = "Ignore pause from notifications and other apps",
+                checked = controller.ignoreExternalPause,
+                note = "Stops desktop notifications, calls or other apps from pausing playback over MPRIS. Your Play/Pause key still works."
+            ) { controller.ignoreExternalPause = it }
+        }
         Spacer(Modifier.height(18.dp))
         Text("Mouse side buttons", style = MaterialTheme.typography.titleMedium, color = Palette.Text)
         Spacer(Modifier.height(8.dp))

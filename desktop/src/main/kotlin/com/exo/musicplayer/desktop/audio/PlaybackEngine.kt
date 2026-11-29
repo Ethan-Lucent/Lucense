@@ -434,6 +434,10 @@ class PlaybackEngine(
                         }
                     }
                     if (handover == null || started == null) {
+                        val posMs = framesPlayed * 1000 / rate
+                        if (duration > 0L && posMs < duration - 5_000L) {
+                            System.err.println("Lucense: playback reached early EOF at ${posMs}ms of ${duration}ms (${current.title})")
+                        }
                         reachedEnd = true
                         break
                     }

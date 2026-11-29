@@ -8,6 +8,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -766,21 +769,39 @@ private fun PitchBar(semitones: Float) {
 
 @Composable
 private fun Preset(label: String, selected: Boolean, onClick: () -> Unit) {
-    Box(
-        Modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(if (selected) Palette.Accent else Palette.Hover)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 7.dp)
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    HitSlopBox(
+        interactionSource = interaction,
+        slopX = 2.dp,
+        slopY = 2.dp,
+        onClick = onClick
     ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.labelMedium,
-            maxLines = 1,
-            softWrap = false,
-            fontWeight = FontWeight.SemiBold,
-            color = if (selected) Palette.Base else Palette.TextDim
-        )
+        Box(
+            Modifier
+                .clip(RoundedCornerShape(14.dp))
+                .background(
+                    when {
+                        selected -> Palette.Accent
+                        hovered -> lerp(Palette.Hover, Palette.Accent, 0.22f)
+                        else -> Palette.Hover
+                    }
+                )
+                .padding(horizontal = 12.dp, vertical = 7.dp)
+        ) {
+            Text(
+                label,
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+                softWrap = false,
+                fontWeight = FontWeight.SemiBold,
+                color = when {
+                    selected -> Palette.Base
+                    hovered -> Palette.Text
+                    else -> Palette.TextDim
+                }
+            )
+        }
     }
 }
 

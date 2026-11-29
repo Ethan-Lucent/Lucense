@@ -118,7 +118,10 @@ class WindowShortcuts(
         return when {
             event.key == Key.Spacebar && !event.withCommandKeys -> {
                 if (down) {
-                    if (!spaceHeld) actions.togglePlay()
+                    if (!spaceHeld) {
+                        System.err.println("Lucense: playback toggled by key:Spacebar")
+                        actions.togglePlay()
+                    }
                     spaceHeld = true
                 } else if (event.type == KeyEventType.KeyUp) {
                     spaceHeld = false

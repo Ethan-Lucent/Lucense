@@ -1750,6 +1750,15 @@ class DesktopController(parent: CoroutineScope) {
 
     private val mediaKeys = MediaKeys()
     private val mediaKeysState = mutableStateOf(settings.mediaKeys)
+    private val ignoreExternalPauseState = mutableStateOf(settings.ignoreExternalPause)
+
+    /** Linux: when on, external MPRIS Pause/Stop requests (e.g. from notifications or other apps) are ignored. */
+    var ignoreExternalPause: Boolean
+        get() = ignoreExternalPauseState.value
+        set(value) {
+            ignoreExternalPauseState.value = value
+            settings.ignoreExternalPause = value
+        }
 
     /** Covers handed to the Linux desktop, by song path: a file:// address, or blank for none or not yet. */
     private val desktopCovers = java.util.concurrent.ConcurrentHashMap<String, String>()
@@ -1759,14 +1768,29 @@ class DesktopController(parent: CoroutineScope) {
      * calls arrive on a D-Bus thread and each hops to the UI thread.
      */
     private val mpris: Mpris? = if (!Platform.isLinux) null else Mpris(object : Mpris.Actions {
-        override fun playPause() { scope.launch { togglePlay() } }
+        override fun playPause() {
+            System.err.println("Lucense: MPRIS PlayPause")
+            scope.launch { togglePlay() }
+        }
         override fun play() {
             scope.launch { if (!engine.status.value.playing && engine.status.value.track != null) togglePlay() }
         }
-        override fun pause() { scope.launch { if (engine.status.value.playing) togglePlay() } }
+        override fun pause() {
+            if (ignoreExternalPause) {
+                System.err.println("Lucense: ignored external pause (MPRIS Pause)")
+                return
+            }
+            System.err.println("Lucense: paused by MPRIS Pause")
+            scope.launch { if (engine.status.value.playing) togglePlay() }
+        }
         override fun next() { scope.launch { this@DesktopController.next() } }
         override fun previous() { scope.launch { this@DesktopController.previous() } }
         override fun stop() {
+            if (ignoreExternalPause) {
+                System.err.println("Lucense: ignored external stop (MPRIS Stop)")
+                return
+            }
+            System.err.println("Lucense: stopped by MPRIS Stop")
             scope.launch {
                 engine.stop()
                 tellDiscord()

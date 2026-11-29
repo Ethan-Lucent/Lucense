@@ -271,33 +271,38 @@ internal fun tidyUpItems(
 private fun FilterToggle(label: String, active: Boolean, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
-    Row(
-        Modifier
-            .clip(RoundedCornerShape(7.dp))
-            .background(
-                when {
-                    active -> Palette.Selected
-                    hovered -> Palette.Hover
-                    else -> Palette.Content
-                }
-            )
-            .hoverable(interaction)
-            .clickable(onClick = onClick)
-            .heightIn(min = SEGMENT_ROW_HEIGHT)
-            .padding(horizontal = 11.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically
+    HitSlopBox(
+        interactionSource = interaction,
+        slopX = 3.dp,
+        slopY = 3.dp,
+        onClick = onClick
     ) {
-        Icon(
-            if (active) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-            null,
-            Modifier.size(13.dp),
-            tint = if (active) Palette.Accent else Palette.TextDim
-        )
-        Spacer(Modifier.width(7.dp))
-        Text(
-            label,
-            style = MaterialTheme.typography.labelMedium,
-            color = if (active) Palette.Text else Palette.TextDim
-        )
+        Row(
+            Modifier
+                .clip(RoundedCornerShape(7.dp))
+                .background(
+                    when {
+                        active -> Palette.Selected
+                        hovered -> Palette.Hover
+                        else -> Palette.Content
+                    }
+                )
+                .heightIn(min = SEGMENT_ROW_HEIGHT)
+                .padding(horizontal = 11.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                if (active) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                null,
+                Modifier.size(13.dp),
+                tint = if (active) Palette.Accent else Palette.TextDim
+            )
+            Spacer(Modifier.width(7.dp))
+            Text(
+                label,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (active) Palette.Text else Palette.TextDim
+            )
+        }
     }
 }
