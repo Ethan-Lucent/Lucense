@@ -152,6 +152,7 @@ internal val settingsIndex: List<SettingEntry> = buildList {
     add(SettingEntry("Show advanced options", "expert extra controls", look))
     add(SettingEntry("Edit colours", "custom theme, lyrics colours", look, true) { it.coloursChanged() })
     add(SettingEntry("Background", "stars, effect behind the window", look))
+    add(SettingEntry("Animate background when unfocused", "keep moving background unfocused visible second monitor power saving", look))
     add(SettingEntry("Song cover in the ball", "round album art in the middle of the reactive ball", look))
     add(SettingEntry("Wallpaper", "a picture of your own behind everything", look))
     add(SettingEntry("Wallpaper dim", "darken the picture", look, true) {
@@ -589,10 +590,20 @@ private fun AppearanceSettings(controller: DesktopController) {
             } else {
                 controller.backdrop.note +
                     (if (controller.backdrop == BackdropStyle.REACTIVE) " " + controller.reactiveMode.note else "") +
-                    " Shown behind the sidebar, the library and the " +
-                    "lyrics, and paused while the window isn't focused."
+                    " Shown behind the sidebar, the library and the lyrics."
             }
         )
+        Spacer(Modifier.height(14.dp))
+        Text("Animate background when unfocused", style = MaterialTheme.typography.titleSmall, color = Palette.Text)
+        Spacer(Modifier.height(6.dp))
+        SegmentedRow(
+            options = UnfocusedBackdropMode.entries,
+            selected = controller.unfocusedBackdrop,
+            label = { it.label },
+            onSelect = { controller.unfocusedBackdrop = it }
+        )
+        Spacer(Modifier.height(4.dp))
+        Hint(controller.unfocusedBackdrop.note)
 
         Spacer(Modifier.height(18.dp))
         Text("Wallpaper", style = MaterialTheme.typography.titleMedium, color = Palette.Text)

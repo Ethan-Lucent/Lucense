@@ -135,6 +135,7 @@ import com.exo.musicplayer.desktop.ui.NavPlace
 import com.exo.musicplayer.desktop.ui.ReactiveMode
 import com.exo.musicplayer.desktop.ui.SidePanelKind
 import com.exo.musicplayer.desktop.ui.ThemeColors
+import com.exo.musicplayer.desktop.ui.UnfocusedBackdropMode
 import com.exo.musicplayer.util.AudioTypes
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -1341,6 +1342,16 @@ class DesktopController(parent: CoroutineScope) {
         set(value) {
             backdropState.value = value
             settings.backdrop = value.name
+        }
+
+    private val unfocusedBackdropState = mutableStateOf(UnfocusedBackdropMode.fromName(settings.unfocusedBackdrop))
+
+    /** Whether moving backdrops keep animating when the window isn't focused. */
+    var unfocusedBackdrop: UnfocusedBackdropMode
+        get() = unfocusedBackdropState.value
+        set(value) {
+            unfocusedBackdropState.value = value
+            settings.unfocusedBackdrop = value.name
         }
 
     private val reactiveModeState = mutableStateOf(ReactiveMode.fromName(settings.reactiveMode))
@@ -5336,6 +5347,7 @@ class DesktopController(parent: CoroutineScope) {
     var lanSyncBusy by mutableStateOf(false)
         private set
 
+    private val lanSyncLock = Any()
     private val lanSyncServer = LanSyncServer(::handleLanSync)
 
     fun toggleLanSync() {
@@ -5438,7 +5450,7 @@ class DesktopController(parent: CoroutineScope) {
         )
     }
 
-    private fun handleLanSync(incoming: LanSyncSnapshot): Pair<LanSyncSnapshot, String> {
+    private fun handleLanSync(incoming: LanSyncSnapshot): Pair<LanSyncSnapshot, String> = synchronized(lanSyncLock) {
         val currentTracks = tracks
         val byKey = currentTracks.groupBy { LanSyncProtocol.normalizeKey(it.displayArtist, it.title) }
         val currentFavs = store.favourites()
@@ -5494,7 +5506,7 @@ class DesktopController(parent: CoroutineScope) {
             refreshAggregates()
             lanSyncNote = note
         }
-        return outgoing to note
+        outgoing to note
     }
 
     // ---- System compatibility & diagnostics ---------------------------------

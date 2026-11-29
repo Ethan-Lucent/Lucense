@@ -299,9 +299,51 @@ class DesktopCompatTest {
             assertEquals(1, parsed.tracks.size)
             assertEquals("Veridis Quo", parsed.tracks.first().title)
             assertEquals("Late Night", parsed.playlists.first().name)
+            // 3. Wrong method (GET) and wrong path return 405 and 404 cleanly
+            val getConn = (java.net.URI("http://127.0.0.1:$port${com.exo.musicplayer.data.sync.LanSyncProtocol.PATH_SYNC}").toURL()
+                .openConnection() as java.net.HttpURLConnection).apply {
+                requestMethod = "GET"
+            }
+            assertEquals(405, getConn.responseCode)
+            getConn.disconnect()
+
+            val notFoundConn = (java.net.URI("http://127.0.0.1:$port/other").toURL()
+                .openConnection() as java.net.HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+            }
+            notFoundConn.outputStream.use { it.write("{}".toByteArray()) }
+            assertEquals(404, notFoundConn.responseCode)
+            notFoundConn.disconnect()
         } finally {
             server.stop()
             assertFalse(server.running)
         }
+    }
+
+    @Test
+    fun `UnfocusedBackdropMode setting persists, appears in search, and occlusion math works accurately`() {
+        val node = java.util.prefs.Preferences.userRoot().node("com/exo/musicplayer/test_unfocused_${System.nanoTime()}")
+        try {
+            val settings = com.exo.musicplayer.desktop.data.DesktopSettings(node)
+            assertEquals("OFF", settings.unfocusedBackdrop)
+            settings.unfocusedBackdrop = com.exo.musicplayer.desktop.ui.UnfocusedBackdropMode.WHEN_VISIBLE.name
+            assertEquals("WHEN_VISIBLE", settings.unfocusedBackdrop)
+            assertEquals(
+                com.exo.musicplayer.desktop.ui.UnfocusedBackdropMode.WHEN_VISIBLE,
+                com.exo.musicplayer.desktop.ui.UnfocusedBackdropMode.fromName(settings.unfocusedBackdrop)
+            )
+            assertTrue(com.exo.musicplayer.desktop.ui.findSettings("unfocused").isNotEmpty())
+        } finally {
+            runCatching { node.removeNode() }
+        }
+
+        val target = com.exo.musicplayer.desktop.ui.IntRectBounds(100, 100, 900, 700)
+        // Partially covering windows leave Lucense visible
+        val partialLeft = com.exo.musicplayer.desktop.ui.IntRectBounds(0, 0, 500, 800)
+        assertFalse(com.exo.musicplayer.desktop.ui.WindowVisibility.isRectCoveredByAny(target, listOf(partialLeft)))
+        // Full covering window above Lucense hides it completely
+        val fullCover = com.exo.musicplayer.desktop.ui.IntRectBounds(0, 0, 1920, 1080)
+        assertTrue(com.exo.musicplayer.desktop.ui.WindowVisibility.isRectCoveredByAny(target, listOf(partialLeft, fullCover)))
     }
 }

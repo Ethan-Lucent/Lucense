@@ -944,7 +944,8 @@ fun GlassBackground(
  */
 @Composable
 private fun ColourField(modifier: Modifier, backdrop: GlassBackdrop? = null) {
-    val focused = LocalWindowInfo.current.isWindowFocused
+    val motion = LocalBackdropMotion.current
+    val focused = LocalWindowInfo.current.isWindowFocused || motion.animateWhenUnfocused
     val phase = remember { mutableFloatStateOf(0f) }
     LaunchedEffect(focused) {
         while (focused) {

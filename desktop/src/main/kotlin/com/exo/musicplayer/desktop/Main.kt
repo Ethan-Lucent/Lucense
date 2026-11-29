@@ -7,9 +7,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import com.exo.musicplayer.desktop.ui.LinuxFrame
 import com.exo.musicplayer.desktop.ui.NativeFrame
 import com.exo.musicplayer.desktop.ui.WindowEdges
+import com.exo.musicplayer.desktop.ui.LocalBackdropMotion
 import com.exo.musicplayer.desktop.ui.LocalWindowFrame
 import com.exo.musicplayer.desktop.ui.WindowCorners
 import com.exo.musicplayer.desktop.ui.WindowFrame
+import com.exo.musicplayer.desktop.ui.rememberBackdropMotion
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -287,7 +289,11 @@ private fun lucense(args: Array<String>) = application {
         }
         // The mouse's side buttons, over the whole window: see MouseButtons.kt.
         SideButtonsHost(window, shortcuts) {
-        CompositionLocalProvider(LocalWindowFrame provides frame) {
+        val motion = rememberBackdropMotion(window, controller.unfocusedBackdrop)
+        CompositionLocalProvider(
+            LocalWindowFrame provides frame,
+            LocalBackdropMotion provides motion
+        ) {
             LucenseDesktopTheme {
                 // Drawn, not laid out: when the window can't be faded as a whole, the picture is.
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = fade.contentAlpha }) {

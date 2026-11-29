@@ -284,4 +284,127 @@ object LinuxFrame {
         x.XFlush(display)
         return sent
     }
+
+    /**
+     * Best-effort X11 / Xwayland visibility check for [window]: returns false if
+     * the window is hidden (`_NET_WM_STATE_HIDDEN`), unmapped, on another workspace,
+     * or (on native X11) 100% covered by a mapped managed window stacked above it.
+     */
+    internal fun isWindowVisibleOnX11(window: Window): Boolean {
+        if (!Platform.isLinux) return window.isShowing
+        return locked { x, display ->
+            val target = topLevel(x, display, window) ?: return@locked window.isShowing
+            val root = x.XDefaultRootWindow(display)
+
+            val wmStateAtom = atom(x, display, "_NET_WM_STATE")
+            val hiddenAtom = atom(x, display, "_NET_WM_STATE_HIDDEN")
+            if (wmStateAtom != null && hiddenAtom != null) {
+                if (hiddenAtom.toLong() in atoms(x, display, target, wmStateAtom)) return@locked false
+            }
+
+            val currentDesktop = cardinalProperty(x, display, root, "_NET_CURRENT_DESKTOP")
+            val winDesktop = cardinalProperty(x, display, target, "_NET_WM_DESKTOP")
+            if (currentDesktop != null && winDesktop != null &&
+                winDesktop != 0xFFFFFFFFL && winDesktop != currentDesktop
+            ) {
+                return@locked false
+            }
+
+            val targetAttrs = X11.XWindowAttributes()
+            if (x.XGetWindowAttributes(display, target, targetAttrs) == 0 ||
+                targetAttrs.map_state != X11.IsViewable ||
+                targetAttrs.width <= 0 || targetAttrs.height <= 0
+            ) {
+                return@locked false
+            }
+
+            // Native X11 can also detect 100% occlusion from sibling managed windows above target.
+            if (System.getenv("WAYLAND_DISPLAY").isNullOrBlank()) {
+                val targetRect = windowRect(x, display, target, root, targetAttrs)
+                    ?: return@locked true
+                val stackingAtom = atom(x, display, "_NET_CLIENT_LIST_STACKING")
+                if (stackingAtom != null) {
+                    val stacked = windowListProperty(x, display, root, stackingAtom)
+                    val selfIdx = stacked.indexOfFirst { it == target.toLong() }
+                    if (selfIdx >= 0 && selfIdx + 1 < stacked.size) {
+                        val aboveRects = ArrayList<IntRectBounds>()
+                        val sibAttrs = X11.XWindowAttributes()
+                        for (i in stacked.size - 1 downTo selfIdx + 1) {
+                            val sib = X11.Window(stacked[i])
+                            if (wmStateAtom != null && hiddenAtom != null &&
+                                hiddenAtom.toLong() in atoms(x, display, sib, wmStateAtom)
+                            ) continue
+                            val sibDesk = cardinalProperty(x, display, sib, "_NET_WM_DESKTOP")
+                            if (currentDesktop != null && sibDesk != null &&
+                                sibDesk != 0xFFFFFFFFL && sibDesk != currentDesktop
+                            ) continue
+                            if (x.XGetWindowAttributes(display, sib, sibAttrs) == 0 ||
+                                sibAttrs.map_state != X11.IsViewable
+                            ) continue
+                            windowRect(x, display, sib, root, sibAttrs)?.let(aboveRects::add)
+                        }
+                        if (WindowVisibility.isRectCoveredByAny(targetRect, aboveRects)) {
+                            return@locked false
+                        }
+                    }
+                }
+            }
+            true
+        } ?: window.isShowing
+    }
+
+    private fun windowRect(
+        x: X11,
+        display: X11.Display,
+        win: X11.Window,
+        root: X11.Window,
+        attrs: X11.XWindowAttributes
+    ): IntRectBounds? {
+        if (attrs.width <= 0 || attrs.height <= 0) return null
+        val rx = IntByReference()
+        val ry = IntByReference()
+        val child = X11.WindowByReference()
+        if (!x.XTranslateCoordinates(display, win, root, 0, 0, rx, ry, child)) return null
+        return IntRectBounds(rx.value, ry.value, rx.value + attrs.width, ry.value + attrs.height)
+    }
+
+    private fun cardinalProperty(x: X11, display: X11.Display, window: X11.Window, name: String): Long? {
+        val prop = atom(x, display, name) ?: return null
+        val type = X11.AtomByReference()
+        val format = IntByReference()
+        val count = NativeLongByReference()
+        val after = NativeLongByReference()
+        val data = PointerByReference()
+        val status = x.XGetWindowProperty(
+            display, window, prop, NativeLong(0), NativeLong(1), false,
+            X11.XA_CARDINAL, type, format, count, after, data
+        )
+        val ptr = data.value ?: return null
+        return try {
+            if (status == X11.Success && format.value == 32 && count.value.toInt() >= 1) {
+                ptr.getNativeLong(0).toLong() and 0xFFFFFFFFL
+            } else null
+        } finally {
+            x.XFree(ptr)
+        }
+    }
+
+    private fun windowListProperty(x: X11, display: X11.Display, window: X11.Window, prop: X11.Atom): List<Long> {
+        val type = X11.AtomByReference()
+        val format = IntByReference()
+        val count = NativeLongByReference()
+        val after = NativeLongByReference()
+        val data = PointerByReference()
+        val status = x.XGetWindowProperty(
+            display, window, prop, NativeLong(0), NativeLong(4096), false,
+            X11.XA_WINDOW, type, format, count, after, data
+        )
+        val ptr = data.value ?: return emptyList()
+        return try {
+            if (status != X11.Success || format.value != 32) emptyList()
+            else List(count.value.toInt()) { idx -> ptr.getNativeLong(idx.toLong() * NativeLong.SIZE).toLong() }
+        } finally {
+            x.XFree(ptr)
+        }
+    }
 }

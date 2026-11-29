@@ -83,7 +83,8 @@ fun Starfield(
     }
 
     val seconds = remember { mutableFloatStateOf(0f) }
-    val focused = LocalWindowInfo.current.isWindowFocused || !pauseWhenUnfocused
+    val motion = LocalBackdropMotion.current
+    val focused = LocalWindowInfo.current.isWindowFocused || !pauseWhenUnfocused || motion.animateWhenUnfocused
 
     LaunchedEffect(focused) {
         if (!focused) return@LaunchedEffect
