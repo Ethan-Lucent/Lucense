@@ -50,6 +50,9 @@ class MusicApp : Application() {
     val audioOutputs: AudioOutputRepository by lazy { AudioOutputRepository(this) }
     val interruption: InterruptionSettings by lazy { InterruptionSettings(this) }
     val prefs: AppPrefs by lazy { AppPrefs(this) }
+    val compat: com.exo.musicplayer.compat.AndroidCompatibilityFacade by lazy {
+        com.exo.musicplayer.compat.AndroidCompatibilityFacade(this)
+    }
 
     /** YouTube's sign-in for yt-dlp, when the user has given one. */
     val youtubeCookies: com.exo.musicplayer.data.download.YouTubeCookies by lazy {

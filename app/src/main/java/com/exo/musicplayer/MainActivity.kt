@@ -283,7 +283,11 @@ private fun AppScaffold(
     val isPlaying by viewModel.isPlaying.collectAsStateWithLifecycle()
     // Whether Android lets Lucense off battery saving; read again on coming back from its question.
     var backgroundAllowed by remember { mutableStateOf(BackgroundPlay.allowed(context)) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { backgroundAllowed = BackgroundPlay.allowed(context) }
+    var diagnosticsReport by remember { mutableStateOf(context.musicApp.compat.diagnostics()) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        backgroundAllowed = BackgroundPlay.allowed(context)
+        diagnosticsReport = context.musicApp.compat.diagnostics()
+    }
     val backgroundAsked by context.musicApp.prefs.backgroundAsked.collectAsStateWithLifecycle()
     val currentTrack by viewModel.currentTrack.collectAsStateWithLifecycle()
     val queue by viewModel.queue.collectAsStateWithLifecycle()
@@ -1000,7 +1004,9 @@ private fun AppScaffold(
                                     downloadProxy = downloadProxy,
                                     youtubeSignedIn = youtubeSignedIn,
                                     update = update,
-                                    backgroundAllowed = backgroundAllowed
+                                    backgroundAllowed = backgroundAllowed,
+                                    oem = context.musicApp.compat.oem,
+                                    diagnostics = diagnosticsReport
                                 ),
                                 actions = SettingsActions(
                                     onBack = { settingsRoute = null },
@@ -1021,6 +1027,17 @@ private fun AppScaffold(
                                     onYouTubeCookieFile = { cookieFileLauncher.launchOrExplain(arrayOf("text/*", "*/*"), context) },
                                     onYouTubeSignOut = { context.musicApp.youtubeCookies.signOut() },
                                     onAllowBackground = { BackgroundPlay.ask(context) },
+                                    onOpenOemBattery = { context.musicApp.compat.openOemBatterySettings(context) },
+                                    onRefreshDiagnostics = {
+                                        backgroundAllowed = BackgroundPlay.allowed(context)
+                                        diagnosticsReport = context.musicApp.compat.diagnostics()
+                                    },
+                                    onCopyDiagnostics = {
+                                        val report = context.musicApp.compat.diagnostics()
+                                        diagnosticsReport = report
+                                        copyToClipboard(context, report.toPlainText())
+                                        Toast.makeText(context, "System health report copied", Toast.LENGTH_SHORT).show()
+                                    },
                                     onBackUp = {
                                         viewModel.backUp { text ->
                                             pendingText = text

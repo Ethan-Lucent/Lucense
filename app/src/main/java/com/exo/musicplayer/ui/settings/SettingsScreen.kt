@@ -1,6 +1,7 @@
 package com.exo.musicplayer.ui.settings
 
 import com.exo.musicplayer.data.ProviderNotes
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -15,6 +16,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -37,7 +40,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -47,11 +49,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.exo.musicplayer.BuildConfig
+import com.exo.musicplayer.compat.AndroidOem
+import com.exo.musicplayer.compat.HealthStatus
+import com.exo.musicplayer.compat.SystemDiagnosticsReport
 import com.exo.musicplayer.data.download.DownloadProxy
 import com.exo.musicplayer.data.lyrics.LyricsTerm
 import com.exo.musicplayer.ui.UpdateState
@@ -72,7 +79,9 @@ class SettingsValues(
     val update: UpdateState,
     val youtubeSignedIn: Boolean = false,
     /** Whether Android lets Lucense run in the background, off battery saving. */
-    val backgroundAllowed: Boolean = true
+    val backgroundAllowed: Boolean = true,
+    val oem: AndroidOem = AndroidOem.GENERIC,
+    val diagnostics: SystemDiagnosticsReport? = null
 )
 
 /** What the settings page can change. */
@@ -99,7 +108,10 @@ class SettingsActions(
     val onYouTubeSignIn: () -> Unit = {},
     val onYouTubeCookieFile: () -> Unit = {},
     val onYouTubeSignOut: () -> Unit = {},
-    val onAllowBackground: () -> Unit = {}
+    val onAllowBackground: () -> Unit = {},
+    val onOpenOemBattery: () -> Unit = {},
+    val onRefreshDiagnostics: () -> Unit = {},
+    val onCopyDiagnostics: () -> Unit = {}
 )
 
 @Composable
@@ -155,14 +167,24 @@ fun SettingsScreen(values: SettingsValues, actions: SettingsActions, modifier: M
         Setting(
             "Keep playing with the screen off",
             if (values.backgroundAllowed) {
-                "Lucense may run in the background, so Android won't stop the music to save battery."
+                if (values.oem.aggressiveBackgroundKiller) {
+                    "Android battery saving is off for Lucense. On ${values.oem.skinName}: ${values.oem.guidance}"
+                } else {
+                    "Lucense may run in the background, so Android won't stop the music to save battery."
+                }
             } else {
-                "To save battery, Android can stop Lucense once the screen is off, and on many phones that " +
-                    "cuts the music off. Allow it to run in the background and it won't."
+                "To save battery, Android can stop Lucense once the screen is off. ${values.oem.guidance}"
             }
         ) {
-            if (!values.backgroundAllowed) {
-                OutlinedButton(onClick = actions.onAllowBackground) { Text("Allow") }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!values.backgroundAllowed) {
+                    OutlinedButton(onClick = actions.onAllowBackground) { Text("Allow") }
+                }
+                if (values.oem.aggressiveBackgroundKiller) {
+                    OutlinedButton(onClick = actions.onOpenOemBattery) {
+                        Text("${values.oem.label} settings")
+                    }
+                }
             }
         }
 
@@ -312,6 +334,55 @@ fun SettingsScreen(values: SettingsValues, actions: SettingsActions, modifier: M
                 OutlinedButton(onClick = actions.onCheckUpdate, enabled = values.update != UpdateState.Checking) {
                     Text("Check now")
                 }
+            }
+        }
+
+        Section("System health")
+        Setting(
+            title = values.diagnostics?.environmentDetail?.takeIf { it.isNotBlank() } ?: "Device compatibility",
+            note = values.diagnostics?.osDetail ?: "Audio hardware, permissions, and background playback health."
+        ) {
+            val report = values.diagnostics
+            if (report != null) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    report.checks.forEach { item ->
+                        val dotColor = when (item.status) {
+                            HealthStatus.OK -> MaterialTheme.colorScheme.primary
+                            HealthStatus.WARNING -> Color(0xFFE5A93B)
+                            HealthStatus.UNAVAILABLE -> MaterialTheme.colorScheme.error
+                        }
+                        Row(verticalAlignment = Alignment.Top) {
+                            Box(
+                                Modifier
+                                    .padding(top = 6.dp)
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(dotColor)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(item.name, style = MaterialTheme.typography.labelLarge)
+                                Text(
+                                    item.detail,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = actions.onRefreshDiagnostics) { Text("Refresh") }
+                OutlinedButton(onClick = actions.onCopyDiagnostics) { Text("Copy report") }
             }
         }
 
