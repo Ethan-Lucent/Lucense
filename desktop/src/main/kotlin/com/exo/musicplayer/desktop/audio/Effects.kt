@@ -540,8 +540,28 @@ class EffectChain(private val sampleRate: Int = 44_100) {
     @Volatile
     var volume: Float = 1f
 
+    /**
+     * When true, skips pitch shifting, time-stretching, EQ, character FX, and
+     * reverb so decoded PCM passes through untouched (apart from volume if not unity).
+     */
+    @Volatile
+    var dspBypass: Boolean = false
+
     /** Distortion, lo-fi, tremolo, 8D and echo; see CharacterFx. */
     val character = CharacterFx()
+
+    fun hasActiveDsp(): Boolean {
+        if (dspBypass) return false
+        return speed !in 0.999f..1.001f ||
+            abs(pitchSemitones) >= 0.05f ||
+            equalizer.enabled ||
+            reverb.enabled ||
+            CharacterFx.on(character.drive) ||
+            CharacterFx.on(character.lofi) ||
+            CharacterFx.on(character.tremolo) ||
+            CharacterFx.on(character.rotate) ||
+            CharacterFx.on(character.echo)
+    }
 
     fun reset() {
         stretcher.reset()
@@ -553,6 +573,12 @@ class EffectChain(private val sampleRate: Int = 44_100) {
     }
 
     fun process(input: FloatArray): FloatArray {
+        if (dspBypass) {
+            if (volume !in 0.999f..1.001f) {
+                for (i in input.indices) input[i] *= volume
+            }
+            return input
+        }
         val pitch = 2f.pow(pitchSemitones / 12f)
         var buffer = input
 

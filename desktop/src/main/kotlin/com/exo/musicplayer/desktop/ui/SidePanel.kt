@@ -240,6 +240,8 @@ fun SidePanel(
             SidePanelKind.EFFECTS -> {
                 EffectsControls(
                     fx = controller.fx,
+                    dspBypass = controller.dspBypass,
+                    onDspBypass = { controller.dspBypass = it },
                     spectrum = controller.engine.spectrum,
                     playing = nowPlaying.playing,
                     remembered = controller.fxRemembered,
@@ -249,9 +251,11 @@ fun SidePanel(
                 )
             }
             SidePanelKind.OUTPUT -> OutputControls(
-                controller.outputs,
-                controller.selectedOutputs,
-                controller::toggleOutput
+                outputs = controller.outputs,
+                selected = controller.selectedOutputs,
+                signalSummary = controller.compat.formatStatus().summary(),
+                onRefresh = { controller.refreshOutputs(reopenDefaultIfPlaying = false) },
+                onToggle = controller::toggleOutput
             )
             SidePanelKind.LYRICS -> LyricsAtPosition(controller, track)
         }
@@ -284,6 +288,8 @@ internal fun fxSummary(fx: DesktopFxState): String {
 @Composable
 private fun EffectsControls(
     fx: DesktopFxState,
+    dspBypass: Boolean,
+    onDspBypass: (Boolean) -> Unit,
     spectrum: SpectrumAnalyser,
     playing: Boolean,
     remembered: Boolean,
@@ -291,6 +297,14 @@ private fun EffectsControls(
     onForget: () -> Unit,
     onFx: (DesktopFxState) -> Unit
 ) {
+    if (Advanced.on || dspBypass) {
+        CheckRow(
+            label = "Bypass all DSP",
+            checked = dspBypass,
+            note = "Skips speed, pitch, EQ, character FX, and reverb so decoded audio passes through untouched."
+        ) { onDspBypass(it) }
+        Spacer(Modifier.height(12.dp))
+    }
     Text(
         "PRESETS",
         style = MaterialTheme.typography.labelSmall,
@@ -661,14 +675,27 @@ private fun DecayCurve(decay: Float, mix: Float) {
 private fun OutputControls(
     outputs: List<DesktopAudioOutput>,
     selected: List<String>,
+    signalSummary: String,
+    onRefresh: () -> Unit,
     onToggle: (DesktopAudioOutput) -> Unit
 ) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            "Tick more than one to play through several devices at once.",
+            style = MaterialTheme.typography.bodySmall,
+            color = Palette.TextDim,
+            modifier = Modifier.weight(1f)
+        )
+        Spacer(Modifier.width(8.dp))
+        GhostButton("Refresh") { onRefresh() }
+    }
+    Spacer(Modifier.height(8.dp))
     Text(
-        "Tick more than one to play through several devices at once.",
-        style = MaterialTheme.typography.bodySmall,
-        color = Palette.TextDim
+        signalSummary,
+        style = MaterialTheme.typography.labelSmall,
+        color = Palette.Accent
     )
-    Spacer(Modifier.height(12.dp))
+    Spacer(Modifier.height(10.dp))
 
     outputs.forEach { output ->
         val index = selected.indexOf(output.name)

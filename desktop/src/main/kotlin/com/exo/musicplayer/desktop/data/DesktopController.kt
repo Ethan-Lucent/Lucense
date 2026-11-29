@@ -1,7 +1,11 @@
 package com.exo.musicplayer.desktop.data
 
+import com.exo.musicplayer.compat.SystemDiagnosticsReport
+import com.exo.musicplayer.desktop.system.DesktopAudioHotplugMonitor
+import com.exo.musicplayer.desktop.system.DesktopCompatibilityFacade
 import com.exo.musicplayer.desktop.system.Platform
 import com.exo.musicplayer.desktop.system.Mpris
+import com.exo.musicplayer.desktop.system.SystemWakeMonitor
 import com.exo.musicplayer.desktop.ui.Glass
 import com.exo.musicplayer.desktop.ui.Advanced
 import com.exo.musicplayer.desktop.ui.Notes
@@ -804,6 +808,17 @@ class DesktopController(parent: CoroutineScope) {
         set(value) {
             fxState.value = value
             engine.effects.use(value)
+        }
+
+    private val dspBypassState = mutableStateOf(settings.dspBypass)
+
+    /** Bypasses speed, pitch, EQ, character FX, and reverb so PCM passes through cleanly. */
+    var dspBypass: Boolean
+        get() = dspBypassState.value
+        set(value) {
+            dspBypassState.value = value
+            settings.dspBypass = value
+            engine.effects.dspBypass = value
         }
 
     private val volumeState = mutableStateOf(settings.volume)
@@ -5143,9 +5158,70 @@ class DesktopController(parent: CoroutineScope) {
 
     fun revealBackups() = Explorer.reveal(Backup.folder)
 
+    // ---- System compatibility & diagnostics ---------------------------------
+
+    val compat: DesktopCompatibilityFacade by lazy {
+        DesktopCompatibilityFacade(
+            engine = engine,
+            outputsProvider = { outputs },
+            selectedOutputsProvider = { selectedOutputs },
+            mediaKeysActive = { mediaKeysEnabled },
+            ignoreExternalPause = { ignoreExternalPause }
+        )
+    }
+
+    var diagnosticsReport by mutableStateOf<SystemDiagnosticsReport?>(null)
+        private set
+
+    var diagnosticsCopied by mutableStateOf(false)
+        private set
+
+    fun refreshDiagnostics() {
+        scope.launch {
+            diagnosticsReport = io { compat.diagnostics() }
+            diagnosticsCopied = false
+        }
+    }
+
+    fun copyDiagnosticsToClipboard() {
+        val report = diagnosticsReport ?: compat.diagnostics().also { diagnosticsReport = it }
+        runCatching {
+            val clipboard = java.awt.Toolkit.getDefaultToolkit().systemClipboard
+            clipboard.setContents(java.awt.datatransfer.StringSelection(report.toPlainText()), null)
+            diagnosticsCopied = true
+        }
+    }
+
+    fun refreshOutputs(reopenDefaultIfPlaying: Boolean = false) {
+        scope.launch {
+            val found = io { AudioDevices.outputs() }
+            val previousSelected = selectedOutputs
+            outputs = found
+            val kept = previousSelected.filter { name -> found.any { it.name == name } }
+            val next = kept.ifEmpty { listOf(found.first().name) }
+            val selectionChanged = next != previousSelected
+            selectedOutputs = next
+            if (selectionChanged) {
+                applyOutputs()
+            } else if (reopenDefaultIfPlaying && "System default" in next) {
+                engine.reopenIfPlaying()
+            }
+        }
+    }
+
+    private val audioHotplug = DesktopAudioHotplugMonitor { defaultSinkChanged ->
+        refreshOutputs(reopenDefaultIfPlaying = defaultSinkChanged)
+    }
+
+    private val wakeMonitor = SystemWakeMonitor { gapMs ->
+        System.err.println("Lucense: system resume detected after ${gapMs}ms sleep; refreshing audio outputs")
+        refreshOutputs(reopenDefaultIfPlaying = true)
+    }
+
     // ---- Lifecycle ----------------------------------------------------------
 
     fun start() {
+        engine.effects.dspBypass = dspBypass
         applyOutputs()
         // Enumerate audio mixers off the UI thread so startup isn't blocked by DirectSound/ALSA probing.
         scope.launch {
@@ -5154,7 +5230,10 @@ class DesktopController(parent: CoroutineScope) {
             selectedOutputs = settings.outputs.filter { name -> found.any { it.name == name } }
                 .ifEmpty { listOf(found.first().name) }
             applyOutputs()
+            diagnosticsReport = io { compat.diagnostics() }
         }
+        audioHotplug.start()
+        wakeMonitor.start()
         pushVolume()
         engine.crossfadeMs = settings.crossfadeMs
         applyDuckBinding()
@@ -5180,6 +5259,8 @@ class DesktopController(parent: CoroutineScope) {
     }
 
     fun release() {
+        audioHotplug.stop()
+        wakeMonitor.stop()
         presence.stop()
         watcher.stop()
         preview.release()

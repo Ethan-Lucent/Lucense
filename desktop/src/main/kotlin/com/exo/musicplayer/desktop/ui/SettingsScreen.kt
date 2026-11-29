@@ -1,5 +1,6 @@
 package com.exo.musicplayer.desktop.ui
 
+import com.exo.musicplayer.compat.HealthStatus
 import com.exo.musicplayer.data.ProviderNotes
 import com.exo.musicplayer.desktop.system.Platform
 import androidx.compose.foundation.background
@@ -1050,6 +1051,8 @@ private fun AboutSettings(controller: DesktopController) {
         }
 
         Spacer(Modifier.height(16.dp))
+        SystemHealthSection(controller)
+        Spacer(Modifier.height(16.dp))
         GhostButton("Keyboard shortcuts", icon = Icons.Default.Keyboard) {
             controller.showShortcuts = true
         }
@@ -1087,6 +1090,58 @@ private fun AboutSettings(controller: DesktopController) {
                 )
             }
             GhostButton("Open") { openFolder(LogFile.folder ?: File(AppDirs.root, "logs")) }
+        }
+    }
+}
+
+@Composable
+private fun SystemHealthSection(controller: DesktopController) {
+    val report = controller.diagnosticsReport
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("System health", style = MaterialTheme.typography.bodyMedium, color = Palette.Text)
+            Hint(
+                report?.environmentDetail?.takeIf { it.isNotBlank() }
+                    ?: "Audio backend, signal chain, media controls, and tool availability."
+            )
+        }
+        GhostButton("Refresh") { controller.refreshDiagnostics() }
+        Spacer(Modifier.width(8.dp))
+        GhostButton(if (controller.diagnosticsCopied) "Copied" else "Copy report") {
+            controller.copyDiagnosticsToClipboard()
+        }
+    }
+    if (report != null) {
+        Spacer(Modifier.height(8.dp))
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .background(Palette.Well)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            report.checks.forEach { item ->
+                val dotColor = when (item.status) {
+                    HealthStatus.OK -> Palette.Accent
+                    HealthStatus.WARNING -> Color(0xFFE5A93B)
+                    HealthStatus.UNAVAILABLE -> Color(0xFFE05A5A)
+                }
+                Row(verticalAlignment = Alignment.Top) {
+                    Box(
+                        Modifier
+                            .padding(top = 5.dp)
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(dotColor)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(item.name, style = MaterialTheme.typography.labelMedium, color = Palette.Text)
+                        Text(item.detail, style = MaterialTheme.typography.labelSmall, color = Palette.TextDim)
+                    }
+                }
+            }
         }
     }
 }

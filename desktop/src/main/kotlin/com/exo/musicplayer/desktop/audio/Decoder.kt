@@ -29,6 +29,9 @@ interface Decoder : AutoCloseable {
     /** Output frames read or skipped so far, counted from the start of the file. */
     val positionFrames: Long
 
+    /** Original file sample rate in Hz before resampling, or -1 if unknown. */
+    val sourceSampleRateHz: Int get() = -1
+
     /** Up to [frames] output frames, or null at the end of the stream. */
     fun read(frames: Int): FloatArray?
 
@@ -117,6 +120,8 @@ class JavaSoundDecoder(file: File, rate: Int = DEFAULT_RATE) : Decoder {
 
     override var positionFrames: Long = 0L
         private set
+
+    override val sourceSampleRateHz: Int get() = sourceRate.toInt()
 
     private var bytes = ByteArray(0)
     private var stereo = FloatArray(0)
@@ -242,6 +247,8 @@ class FfmpegDecoder(
     private val OUTPUT_RATE = rate.toFloat()
 
     override val totalFrames: Long = -1L
+
+    override val sourceSampleRateHz: Int get() = OUTPUT_RATE.toInt()
 
     override var positionFrames: Long = 0L
         private set

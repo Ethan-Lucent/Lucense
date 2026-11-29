@@ -447,6 +447,11 @@ class DesktopSettings(
         get() = prefs.getInt(KEY_PROXY_PORT, 0)
         set(value) = prefs.putInt(KEY_PROXY_PORT, value)
 
+    /** When true, bypasses all DSP (speed, pitch, EQ, character FX, reverb) in the desktop engine. */
+    var dspBypass: Boolean
+        get() = prefs.getBoolean(KEY_DSP_BYPASS, false)
+        set(value) = prefs.putBoolean(KEY_DSP_BYPASS, value)
+
     /**
      * How things were last ordered and laid out, by name. Kept as plain names
      * so an option renamed or removed later just falls back to the default
@@ -557,6 +562,7 @@ class DesktopSettings(
         const val KEY_PROXY_HOST = "proxy_host"
         const val KEY_PROXY_PORT = "proxy_port"
         const val KEY_IGNORE_EXTERNAL_PAUSE = "ignore_external_pause"
+        const val KEY_DSP_BYPASS = "dsp_bypass"
     }
 }
 

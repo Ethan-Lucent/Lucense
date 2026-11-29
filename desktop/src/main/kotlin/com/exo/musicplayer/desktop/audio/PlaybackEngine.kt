@@ -1,7 +1,11 @@
 package com.exo.musicplayer.desktop.audio
 
+import com.exo.musicplayer.compat.AudioBackendKind
+import com.exo.musicplayer.compat.AudioFormatStatus
 import com.exo.musicplayer.data.audio.SpectrumAnalyser
 import com.exo.musicplayer.desktop.library.DesktopTrack
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -114,6 +118,54 @@ class PlaybackEngine(
     @Volatile private var loopRequest: LoopRequest? = null
     @Volatile private var outputsDirty = false
     @Volatile private var framesPlayed = 0L
+    @Volatile private var currentSourceRateHz = -1
+    @Volatile private var lastWriteErrorAtMs = 0L
+    private val _clippedSamples = AtomicLong(0L)
+    private val _lineRecoveries = AtomicInteger(0)
+
+    /** Total PCM samples that exceeded full scale (-1..1) since engine creation or last reset. */
+    val clippedSamples: Long get() = _clippedSamples.get()
+
+    /** How many times the engine automatically reopened a stalled or failed audio output line. */
+    val lineRecoveries: Int get() = _lineRecoveries.get()
+
+    /** Resets session clipping and recovery counters. */
+    fun resetHealthCounters() {
+        _clippedSamples.set(0L)
+        _lineRecoveries.set(0)
+    }
+
+    /** Schedules a clean line reopen if playback is active (e.g. after wake from sleep or default sink change). */
+    fun reopenIfPlaying() {
+        if (worker?.isAlive == true && playing) {
+            outputsDirty = true
+            wake()
+        }
+    }
+
+    /** Live signal-chain and buffer-health snapshot for diagnostics UI. */
+    fun formatStatus(backend: AudioBackendKind): AudioFormatStatus {
+        val activeSourceRate = currentSourceRateHz.takeIf { it > 0 } ?: rate
+        val latencyMs = if (pacing.filling) {
+            (8192L * 1000L / 44_100L).toInt()
+        } else {
+            (pacing.targetFrames.toLong() * 1000L / rate).toInt().coerceAtLeast(1)
+        }
+        return AudioFormatStatus(
+            sourceSampleRateHz = activeSourceRate,
+            outputSampleRateHz = rate,
+            bitDepth = 16,
+            channels = 2,
+            backend = backend,
+            exclusive = false,
+            dspBypass = effects.dspBypass || !effects.hasActiveDsp(),
+            unityVolume = effects.volume in 0.999f..1.001f && trackGain in 0.999f..1.001f,
+            bufferLatencyMs = latencyMs,
+            clippedSamples = _clippedSamples.get(),
+            underruns = pacing.underruns,
+            lineRecoveries = _lineRecoveries.get()
+        )
+    }
 
     /** Where a prepared track will start from when play is pressed. */
     @Volatile private var pendingStartMs = 0L
@@ -283,6 +335,7 @@ class PlaybackEngine(
         var reachedEnd = false
         try {
             decoder = Decoder.open(current.file, startFrame, rate)
+            currentSourceRateHz = decoder.sourceSampleRateHz
             reopenLines()
             if (lines.isEmpty()) {
                 _status.update { it.copy(
@@ -444,6 +497,7 @@ class PlaybackEngine(
                     runCatching { decoder?.close() }
                     val finished = current
                     decoder = handover
+                    currentSourceRateHz = handover.sourceSampleRateHz
                     current = started
                     incoming = null
                     incomingTrack = null
@@ -577,13 +631,34 @@ class PlaybackEngine(
 
     /**
      * Sleeps until the primary line has room by [pacing]'s measure. False when
-     * something needs the loop first: a stop, a seek, a pause or new outputs.
+     * something needs the loop first: a stop, a seek, a pause, new outputs, or
+     * a stalled audio line that had to be reopened.
      */
     private fun awaitRoom(session: Session): Boolean {
+        var lastQueued = -1
+        var stalledSinceMs = 0L
         while (true) {
             if (session.stopped || seekToMs != null || !playing || outputsDirty) return false
-            val wait = pacing.waitNanos(queuedFrames())
+            val queued = queuedFrames()
+            val wait = pacing.waitNanos(queued)
             if (wait <= 0L) return true
+            val now = System.currentTimeMillis()
+            if (queued == lastQueued) {
+                if (stalledSinceMs == 0L) {
+                    stalledSinceMs = now
+                } else if (now - stalledSinceMs >= LINE_STALL_TIMEOUT_MS) {
+                    System.err.println(
+                        "Lucense: audio output stalled ($queued frames stuck for ${now - stalledSinceMs} ms); reopening line"
+                    )
+                    _lineRecoveries.incrementAndGet()
+                    reopenLines()
+                    pacing.restart()
+                    return false
+                }
+            } else {
+                lastQueued = queued
+                stalledSinceMs = 0L
+            }
             LockSupport.parkNanos(this, minOf(wait, MAX_WAIT_SLICE_NANOS))
         }
     }
@@ -592,7 +667,15 @@ class PlaybackEngine(
         val current = lines
         if (current.isEmpty()) return
         // The primary write blocks, which is what paces playback when the line is kept full.
-        runCatching { current[0].write(bytes, 0, length) }
+        runCatching { current[0].write(bytes, 0, length) }.onFailure { err ->
+            val now = System.currentTimeMillis()
+            if (now - lastWriteErrorAtMs >= WRITE_ERROR_COOLDOWN_MS) {
+                lastWriteErrorAtMs = now
+                System.err.println("Lucense: primary audio write failed (${err.message}); scheduling line recovery")
+                _lineRecoveries.incrementAndGet()
+                outputsDirty = true
+            }
+        }
         if (current.size == 1) return
         val frameSize = format.frameSize
         // Paced, a mirror is held to what the primary has queued: left to fill
@@ -663,16 +746,20 @@ class PlaybackEngine(
     private var pcmScratch = ByteArray(0)
 
     /** [samples] as 16-bit PCM at the start of [pcmScratch]; returns how many of its bytes that is. */
-    private fun toBytes(samples: FloatArray): Int {
+    internal fun toBytes(samples: FloatArray): Int {
         val needed = samples.size * 2
         // Only ever grows: once the stretcher is on, blocks come in more than one size.
         if (pcmScratch.size < needed) pcmScratch = ByteArray(needed)
         val out = pcmScratch
+        var clipped = 0L
         for (i in samples.indices) {
-            val clamped = (samples[i].coerceIn(-1f, 1f) * 32767f).toInt()
+            val s = samples[i]
+            if (s > 1f || s < -1f) clipped++
+            val clamped = (s.coerceIn(-1f, 1f) * 32767f).toInt()
             out[i * 2] = (clamped and 0xFF).toByte()
             out[i * 2 + 1] = ((clamped shr 8) and 0xFF).toByte()
         }
+        if (clipped > 0L) _clippedSamples.addAndGet(clipped)
         return needed
     }
 
@@ -717,6 +804,12 @@ class PlaybackEngine(
 
         /** The longest single sleep while waiting for room, so nothing waits on a stale estimate. */
         const val MAX_WAIT_SLICE_NANOS = 20_000_000L
+
+        /** If queued frames do not advance for this long while playing, the audio sink is assumed stalled. */
+        const val LINE_STALL_TIMEOUT_MS = 1_500L
+
+        /** Minimum time between automatic write-failure line reopens to avoid tight error loops. */
+        const val WRITE_ERROR_COOLDOWN_MS = 1_000L
     }
 }
 
