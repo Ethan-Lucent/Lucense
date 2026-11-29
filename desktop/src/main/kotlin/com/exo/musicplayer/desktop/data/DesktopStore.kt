@@ -57,9 +57,9 @@ class DesktopStore(databaseFile: File) {
         val currentVersion = queryLong("PRAGMA user_version").toInt()
         if (currentVersion < SCHEMA_VERSION) {
             createSchema()
-            once(FALSE_MARKS_CLEARED) { forgetFalseMarks() }
             connection.createStatement().use { st -> st.execute("PRAGMA user_version=$SCHEMA_VERSION") }
         }
+        once(FALSE_MARKS_CLEARED) { forgetFalseMarks() }
     }
 
     private fun createSchema() {
