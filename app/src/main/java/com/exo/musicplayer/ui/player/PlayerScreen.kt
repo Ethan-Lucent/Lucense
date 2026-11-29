@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Article
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.BedtimeOff
@@ -37,6 +38,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
@@ -69,6 +71,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -105,6 +109,7 @@ class FxControls(
     val onEqEnabled: (Boolean) -> Unit,
     val onEqBand: (Int, Float) -> Unit,
     val onEqFlat: () -> Unit,
+    val onEqPreset: (com.exo.musicplayer.data.audio.EqPreset) -> Unit = {},
     val onReset: () -> Unit,
     val onRemember: () -> Unit,
     val onForget: () -> Unit,
@@ -150,6 +155,7 @@ fun PlayerScreen(
     onSeek: (Float) -> Unit,
     onToggleShuffle: () -> Unit,
     onCycleRepeat: () -> Unit,
+    onCycleAbLoop: () -> Unit = {},
     onToggleFavorite: () -> Unit,
     onRate: (Int) -> Unit,
     onSleep: (Int) -> Unit,
@@ -242,15 +248,48 @@ fun PlayerScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Text(
-                            text = listOfNotNull(track?.artist, track?.album)
-                                .ifEmpty { listOf("Unknown artist") }
-                                .joinToString("  ·  "),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        val playerActions = LocalTrackActions.current
+                        val hasArtist = !track?.artist.isNullOrBlank()
+                        val hasAlbum = !track?.album.isNullOrBlank()
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = track?.artist?.takeIf { it.isNotBlank() } ?: "Unknown artist",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .weight(1f, fill = false)
+                                    .then(
+                                        if (track != null && hasArtist) {
+                                            Modifier.clickable {
+                                                onCollapse()
+                                                playerActions.goToArtist(track)
+                                            }
+                                        } else Modifier
+                                    )
+                            )
+                            if (track != null && hasAlbum) {
+                                Text(
+                                    text = "  ·  ",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = track.album.orEmpty(),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier
+                                        .weight(1f, fill = false)
+                                        .clickable {
+                                            onCollapse()
+                                            playerActions.goToAlbum(track)
+                                        }
+                                )
+                            }
+                        }
                     }
                     IconButton(onClick = onToggleFavorite, enabled = track != null) {
                         Icon(
@@ -270,7 +309,8 @@ fun PlayerScreen(
                     onNext = onNext,
                     onPrevious = onPrevious,
                     onToggleShuffle = onToggleShuffle,
-                    onCycleRepeat = onCycleRepeat
+                    onCycleRepeat = onCycleRepeat,
+                    onCycleAbLoop = onCycleAbLoop
                 )
                 Spacer(Modifier.height(6.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
@@ -349,12 +389,18 @@ private fun TopBar(
                 SleepCountdown(sleep)
             }
             DropdownMenu(expanded = sleepMenu, onDismissRequest = { sleepMenu = false }) {
-                Text(
-                    "Sleep timer",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
-                )
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                    Text(
+                        "Sleep timer",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        "Stops the music after a while, or when this song ends.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 SleepTimer.CHOICES.forEach { minutes ->
                     DropdownMenuItem(
                         text = { Text("$minutes minutes") },
@@ -362,12 +408,33 @@ private fun TopBar(
                     )
                 }
                 DropdownMenuItem(
-                    text = { Text("When this song ends") },
+                    text = {
+                        Column {
+                            Text("When this song ends")
+                            Text(
+                                "Stops the music when the song that's on now ends.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    },
                     onClick = { sleepMenu = false; onSleepEndOfSong() }
                 )
                 if (sleep != Sleep.Off) {
                     HorizontalDivider()
-                    DropdownMenuItem(text = { Text("Turn off") }, onClick = { sleepMenu = false; onCancelSleep() })
+                    DropdownMenuItem(
+                        text = {
+                            Column {
+                                Text("Turn off")
+                                Text(
+                                    "Cancels the sleep timer.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        },
+                        onClick = { sleepMenu = false; onCancelSleep() }
+                    )
                 }
             }
         }
@@ -377,28 +444,58 @@ private fun TopBar(
             }
             DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
                 if (track != null) {
+                    if (!track.album.isNullOrBlank()) {
+                        DropdownMenuItem(
+                            text = { MenuItemLabel("Go to album", track.album) },
+                            leadingIcon = { Icon(Icons.Default.Album, null) },
+                            onClick = { more = false; onCollapse(); actions.goToAlbum(track) }
+                        )
+                    }
+                    if (!track.artist.isNullOrBlank()) {
+                        DropdownMenuItem(
+                            text = { MenuItemLabel("Go to artist", track.artist) },
+                            leadingIcon = { Icon(Icons.Default.Person, null) },
+                            onClick = { more = false; onCollapse(); actions.goToArtist(track) }
+                        )
+                    }
                     DropdownMenuItem(
-                        text = { Text("Add to playlist") },
+                        text = { MenuItemLabel("Add to playlist", "Pick a playlist to put the song in.") },
                         leadingIcon = { Icon(Icons.AutoMirrored.Filled.PlaylistAdd, null) },
                         onClick = { more = false; actions.addToPlaylist(track) }
                     )
                     DropdownMenuItem(
-                        text = { Text("Fix…") },
+                        text = { MenuItemLabel("Fix…", "Looks up the right title, artist and cover.") },
                         leadingIcon = { Icon(Icons.Default.AutoFixHigh, null) },
                         onClick = { more = false; actions.fix(track) }
                     )
                     DropdownMenuItem(
-                        text = { Text("Edit details…") },
+                        text = { MenuItemLabel("Edit details…", "Change the title, artist, album, year or genre.") },
                         leadingIcon = { Icon(Icons.Default.Edit, null) },
                         onClick = { more = false; actions.edit(track) }
                     )
                     DropdownMenuItem(
-                        text = { Text("Share") },
+                        text = { MenuItemLabel("Share", "Send this audio file to another app.") },
                         leadingIcon = { Icon(Icons.Default.Share, null) },
                         onClick = { more = false; actions.share(track) }
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun MenuItemLabel(title: String, note: String?) {
+    Column {
+        Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (!note.isNullOrBlank()) {
+            Text(
+                note,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -456,6 +553,8 @@ private fun Scrubber(state: PlaybackState, onSeek: (Float) -> Unit) {
     var scrubbing by remember { mutableStateOf(false) }
     var scrubValue by remember { mutableFloatStateOf(0f) }
     val shown = if (scrubbing) scrubValue else state.progress
+    val markA = state.abStartMs?.takeIf { state.durationMs > 0L }?.let { (it.toFloat() / state.durationMs).coerceIn(0f, 1f) }
+    val markB = state.abEndMs?.takeIf { state.durationMs > 0L }?.let { (it.toFloat() / state.durationMs).coerceIn(0f, 1f) }
 
     Column {
         LineSlider(
@@ -469,15 +568,28 @@ private fun Scrubber(state: PlaybackState, onSeek: (Float) -> Unit) {
                 scrubbing = false
             },
             enabled = state.durationMs > 0,
-            description = "Seek"
+            description = "Seek",
+            markA = markA,
+            markB = markB
         )
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             val tabular = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum")
             Text(
                 text = (shown * state.durationMs).toLong().asDuration(),
                 style = tabular,
                 color = if (scrubbing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
             )
+            if (state.abStartMs != null) {
+                Text(
+                    text = if (state.abEndMs != null) {
+                        "A ${state.abStartMs.asDuration()} – B ${state.abEndMs.asDuration()}"
+                    } else {
+                        "A ${state.abStartMs.asDuration()} – B …"
+                    },
+                    style = tabular,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
             Text(
                 text = state.durationMs.asDuration(),
                 style = tabular,
@@ -494,7 +606,8 @@ private fun Controls(
     onNext: () -> Unit,
     onPrevious: () -> Unit,
     onToggleShuffle: () -> Unit,
-    onCycleRepeat: () -> Unit
+    onCycleRepeat: () -> Unit,
+    onCycleAbLoop: () -> Unit
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -538,6 +651,26 @@ private fun Controls(
                     else -> "Repeat off"
                 },
                 tint = if (state.repeatMode == Player.REPEAT_MODE_OFF) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary
+            )
+        }
+        val abOn = state.abStartMs != null
+        val abText = when {
+            state.abEndMs != null -> "A-B"
+            state.abStartMs != null -> "A…"
+            else -> "A-B"
+        }
+        val abDescription = when {
+            state.abEndMs != null -> "A-B loop active, tap to turn off"
+            state.abStartMs != null -> "A set, tap to set B"
+            else -> "A-B loop off, tap to set A"
+        }
+        IconButton(onClick = onCycleAbLoop, enabled = state.durationMs > 0L) {
+            Text(
+                text = abText,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (abOn) FontWeight.Bold else FontWeight.Medium,
+                color = if (abOn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.semantics { contentDescription = abDescription }
             )
         }
     }

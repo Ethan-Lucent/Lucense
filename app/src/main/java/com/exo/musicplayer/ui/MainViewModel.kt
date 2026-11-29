@@ -24,6 +24,7 @@ import com.exo.musicplayer.data.library.AudioPrint
 import com.exo.musicplayer.data.library.AutoPlaylist
 import com.exo.musicplayer.data.library.DuplicateFinder
 import com.exo.musicplayer.data.library.DuplicateGroup
+import com.exo.musicplayer.data.library.GroupKeys
 import com.exo.musicplayer.data.library.LoudnessMeter
 import com.exo.musicplayer.data.library.PhoneBackup
 import com.exo.musicplayer.data.sync.LanSyncClient
@@ -189,14 +190,82 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         withContext(Dispatchers.Default) { Sorting.artists(all, sort) }
     }.stateIn(viewModelScope, started, emptyList())
 
-    private val _openGroup = MutableStateFlow<String?>(null)
+    private data class GroupRef(val isAlbum: Boolean, val key: String)
 
-    /** The album or artist opened from its card, if any; kept current as its songs change. */
-    val openGroup: StateFlow<TrackGroup?> = combine(_openGroup, albums, artists, prefs.view) { key, a, b, view ->
-        if (key == null) null else (if (view == LibraryView.ARTISTS) b else a).firstOrNull { it.key == key }
+    private val _groupStack = MutableStateFlow<List<GroupRef>>(emptyList())
+
+    /** The album or artist page currently open, with its albums/credits resolved live. */
+    val openGroupPage: StateFlow<OpenGroupPage?> = combine(_groupStack, albums, artists) { stack, albumList, artistList ->
+        val top = stack.lastOrNull() ?: return@combine null
+        if (top.isAlbum) {
+            val group = albumList.firstOrNull { it.key == top.key } ?: return@combine null
+            val artistKeys = artistList.mapTo(HashSet()) { it.key }
+            val credits = GroupKeys.splitArtists(group.artist).map { name ->
+                name to GroupKeys.artistGroupKey(name).takeIf { it in artistKeys }
+            }
+            OpenGroupPage(group = group, isAlbum = true, albums = emptyList(), credits = credits)
+        } else {
+            val group = artistList.firstOrNull { it.key == top.key } ?: return@combine null
+            val ids = group.tracks.mapTo(HashSet()) { it.id }
+            val artistAlbums = albumList
+                .filter { album -> album.tracks.any { it.id in ids } }
+                .sortedByDescending { it.year ?: 0 }
+            OpenGroupPage(group = group, isAlbum = false, albums = artistAlbums, credits = emptyList())
+        }
     }.stateIn(viewModelScope, started, null)
 
-    fun openGroup(key: String?) { _openGroup.value = key }
+    /** The album or artist opened from its card, if any; kept current as its songs change. */
+    val openGroup: StateFlow<TrackGroup?> = openGroupPage
+        .map { it?.group }
+        .stateIn(viewModelScope, started, null)
+
+    fun openGroup(key: String?) {
+        if (key == null) {
+            popGroup()
+        } else {
+            val isAlbum = prefs.view.value != LibraryView.ARTISTS
+            pushGroup(GroupRef(isAlbum = isAlbum, key = key))
+        }
+    }
+
+    fun openAlbum(key: String) = pushGroup(GroupRef(isAlbum = true, key = key))
+
+    fun openArtist(key: String) = pushGroup(GroupRef(isAlbum = false, key = key))
+
+    fun openAlbumFor(track: Track): Boolean {
+        val key = GroupKeys.albumGroupKey(track.album, track.albumArtist, track.artist) ?: return false
+        openAlbum(key)
+        return true
+    }
+
+    fun openArtistFor(track: Track): Boolean {
+        val name = GroupKeys.splitArtists(track.artist).firstOrNull() ?: return false
+        openArtist(GroupKeys.artistGroupKey(name))
+        return true
+    }
+
+    fun popGroup() {
+        _groupStack.value = _groupStack.value.dropLast(1)
+    }
+
+    fun clearGroups() {
+        _groupStack.value = emptyList()
+    }
+
+    fun mergeGroups(plans: List<GroupMergePlan>) = viewModelScope.launch {
+        val count = runCatching { library.mergeGroups(plans) }.getOrDefault(0)
+        _notice.value = if (count == 0) {
+            "Nothing needed updating."
+        } else {
+            "Merged $count ${if (count == 1) "song" else "songs"}."
+        }
+    }
+
+    private fun pushGroup(ref: GroupRef) {
+        val cur = _groupStack.value
+        if (cur.lastOrNull() == ref) return
+        _groupStack.value = cur + ref
+    }
 
     val favorites: StateFlow<List<Track>> = library.observeFavorites()
         .stateIn(viewModelScope, started, emptyList())
@@ -276,8 +345,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun seekToFraction(fraction: Float) = playback.seekToFraction(fraction)
     fun toggleShuffle() = playback.toggleShuffle()
     fun cycleRepeat() = playback.cycleRepeat()
+    fun cycleAbLoop() = playback.cycleAbLoop()
     fun playNext(track: Track) = playback.playNext(listOf(track))
     fun addToQueue(track: Track) = playback.addToQueue(listOf(track))
+    fun playNext(tracks: List<Track>) { if (tracks.isNotEmpty()) playback.playNext(tracks) }
+    fun addToQueue(tracks: List<Track>) { if (tracks.isNotEmpty()) playback.addToQueue(tracks) }
     fun jumpToQueueIndex(position: Int) = playback.jumpToQueueIndex(position)
     fun removeFromQueue(position: Int) = playback.removeFromQueue(position)
     fun moveInQueue(from: Int, to: Int) = playback.moveInQueue(from, to)
@@ -849,10 +921,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * listened to once - thirty seconds from its middle - and the print kept,
      * so a second scan only listens to songs added since.
      */
-    fun scanDuplicates() = viewModelScope.launch {
+    fun scanDuplicates(scopeTracks: List<Track>? = null) = viewModelScope.launch {
         if (_duplicateScanning.value) return@launch
         _duplicateScanning.value = true
-        val songs = library.allTracks()
+        val songs = scopeTracks ?: library.allTracks()
         val prints = HashMap<Long, IntArray>()
         printDao.all().forEach { stored -> AudioPrint.decode(stored.data)?.let { prints[stored.trackId] = it } }
         val todo = songs.filter { it.id !in prints }
@@ -960,6 +1032,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         app.audioFx.setCharacter(effect, amount)
     fun setEqBand(band: Int, db: Float) = app.audioFx.setEqBand(band, db)
     fun flattenEq() = app.audioFx.flattenEq()
+    fun applyEqPreset(preset: com.exo.musicplayer.data.audio.EqPreset) = app.audioFx.applyEqPreset(preset)
     fun resetFx() = app.audioFx.reset()
 
     fun rememberFxForSong() {

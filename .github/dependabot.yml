@@ -16,8 +16,10 @@ updates:
         versions: [">= 1.8.0"]
       - dependency-name: "androidx.room:*"
         versions: [">= 2.7.0"]
+      - dependency-name: "androidx.compose:compose-bom"
+        versions: [">= 2025.0.0"]
       - dependency-name: "org.jetbrains.kotlin.*"
-        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+        update-types: ["version-update:semver-patch", "version-update:semver-minor", "version-update:semver-major"]
       - dependency-name: "com.google.devtools.ksp"
         update-types: ["version-update:semver-minor", "version-update:semver-major"]
 

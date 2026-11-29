@@ -94,6 +94,16 @@ fun MusicPlayerTheme(
         theme.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
             if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
 
+        theme.palette == AppPalette.CUSTOM ->
+            customColorScheme(
+                com.exo.musicplayer.data.theme.ThemeSpecs.customFrom(
+                    primary = theme.customPrimary,
+                    secondary = theme.customSecondary,
+                    tertiary = theme.customTertiary,
+                    button = theme.customButton
+                )
+            )
+
         dark -> theme.palette.dark
         else -> theme.palette.light
     }
@@ -141,7 +151,8 @@ fun MusicPlayerTheme(
             LocalWallpaperDim provides theme.wallpaperDim,
             LocalBackdrop provides BackdropSpec(
                 style = style,
-                color = if (style == BackdropStyle.STARS) starTint(colorScheme.primary) else colorScheme.primary,
+                color = theme.backdropColor?.let { Color(it) }
+                    ?: if (style == BackdropStyle.STARS) starTint(colorScheme.primary) else colorScheme.primary,
                 reactiveMode = theme.reactiveMode,
                 song = song
             ),

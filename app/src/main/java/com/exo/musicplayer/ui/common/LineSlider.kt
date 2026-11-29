@@ -54,7 +54,10 @@ fun LineSlider(
     from: Float? = null,
     enabled: Boolean = true,
     onValueChangeFinished: (() -> Unit)? = null,
-    description: String? = null
+    description: String? = null,
+    /** Optional A-B repeat markers (0..1 fractions) drawn on the seek line. */
+    markA: Float? = null,
+    markB: Float? = null
 ) {
     val accent = MaterialTheme.colorScheme.primary
     val rest = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
@@ -142,6 +145,19 @@ fun LineSlider(
         }
         if (kotlin.math.abs(x - start) > 0.5f) {
             drawLine(accent.copy(alpha = if (enabled) 1f else 0.4f), Offset(start, y), Offset(x, y), stroke, StrokeCap.Round)
+        }
+        if (markA != null && markB != null) {
+            val xa = xOf(markA)
+            val xb = xOf(markB)
+            drawLine(accent.copy(alpha = 0.45f), Offset(xa, y), Offset(xb, y), stroke * 2f, StrokeCap.Round)
+        }
+        markA?.let { a ->
+            val xa = xOf(a)
+            drawLine(accent, Offset(xa, y - 8.dp.toPx()), Offset(xa, y + 8.dp.toPx()), 2.dp.toPx(), StrokeCap.Round)
+        }
+        markB?.let { b ->
+            val xb = xOf(b)
+            drawLine(accent, Offset(xb, y - 8.dp.toPx()), Offset(xb, y + 8.dp.toPx()), 2.dp.toPx(), StrokeCap.Round)
         }
         if (enabled) drawCircle(accent, handle.toPx(), Offset(x, y))
     }

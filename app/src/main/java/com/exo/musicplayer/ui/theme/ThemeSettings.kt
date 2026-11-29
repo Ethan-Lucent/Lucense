@@ -22,8 +22,29 @@ data class ThemeState(
     val lyricsActive: Int? = null,
     val lyricsInactive: Int? = null,
     /** The accent follows the cover of the song playing. */
-    val coverColours: Boolean = false
-)
+    val coverColours: Boolean = false,
+    /** Custom 4-colour theme (used when [palette] == [AppPalette.CUSTOM]). */
+    val customPrimary: Int = DEFAULT_CUSTOM_PRIMARY,
+    val customSecondary: Int = DEFAULT_CUSTOM_SECONDARY,
+    val customTertiary: Int = DEFAULT_CUSTOM_TERTIARY,
+    val customButton: Int = DEFAULT_CUSTOM_BUTTON,
+    /** Custom colour for the animated background effect; null follows the theme. */
+    val backdropColor: Int? = null
+) {
+    /** Whether any custom colour override is currently in use (so Edit colours stays visible). */
+    val hasCustomColours: Boolean
+        get() = palette == AppPalette.CUSTOM ||
+            backdropColor != null ||
+            lyricsActive != null ||
+            lyricsInactive != null
+
+    companion object {
+        const val DEFAULT_CUSTOM_PRIMARY: Int = 0xFFCBA6F7.toInt()
+        const val DEFAULT_CUSTOM_SECONDARY: Int = 0xFF7D6B99.toInt()
+        const val DEFAULT_CUSTOM_TERTIARY: Int = 0xFF3E3852.toInt()
+        const val DEFAULT_CUSTOM_BUTTON: Int = 0xFF8A71B0.toInt()
+    }
+}
 
 /**
  * Appearance preferences.
@@ -51,8 +72,6 @@ class ThemeSettings(context: Context) {
                 KEY_STARS,
                 AppPalette.fromName(prefs.getString(KEY_PALETTE, null)).starsByDefault
             ),
-            // Before there was a choice of background there was only the
-            // starfield switch, so that decides the starting point.
             backdrop = BackdropStyle.fromName(prefs.getString(KEY_BACKDROP, null))
                 ?: if (prefs.getBoolean(KEY_STARS, AppPalette.fromName(prefs.getString(KEY_PALETTE, null)).starsByDefault)) {
                     BackdropStyle.STARS
@@ -64,19 +83,21 @@ class ThemeSettings(context: Context) {
             wallpaperDim = prefs.getFloat(KEY_WALLPAPER_DIM, 0.45f),
             lyricsActive = if (prefs.contains(KEY_LYRICS_ACTIVE)) prefs.getInt(KEY_LYRICS_ACTIVE, 0) else null,
             lyricsInactive = if (prefs.contains(KEY_LYRICS_INACTIVE)) prefs.getInt(KEY_LYRICS_INACTIVE, 0) else null,
-            coverColours = prefs.getBoolean(KEY_COVER, false)
+            coverColours = prefs.getBoolean(KEY_COVER, false),
+            customPrimary = prefs.getInt(KEY_CUSTOM_PRIMARY, ThemeState.DEFAULT_CUSTOM_PRIMARY),
+            customSecondary = prefs.getInt(KEY_CUSTOM_SECONDARY, ThemeState.DEFAULT_CUSTOM_SECONDARY),
+            customTertiary = prefs.getInt(KEY_CUSTOM_TERTIARY, ThemeState.DEFAULT_CUSTOM_TERTIARY),
+            customButton = prefs.getInt(KEY_CUSTOM_BUTTON, ThemeState.DEFAULT_CUSTOM_BUTTON),
+            backdropColor = if (prefs.contains(KEY_BACKDROP_COLOR)) prefs.getInt(KEY_BACKDROP_COLOR, 0) else null
         )
     )
     val state: StateFlow<ThemeState> = _state.asStateFlow()
 
     fun setPalette(palette: AppPalette) {
-        // Switching to a palette the user has never tuned adopts that palette's
-        // own recommendation for stars; an explicit choice is respected below.
         val starsTouched = prefs.contains(KEY_STARS)
         val stars = if (starsTouched) _state.value.stars else palette.starsByDefault
-        prefs.edit().putString(KEY_PALETTE, palette.name).apply()
+        prefs.edit().putString(KEY_PALETTE, palette.name).putBoolean(KEY_DYNAMIC, false).apply()
         _state.value = _state.value.copy(palette = palette, stars = stars, dynamicColor = false)
-        prefs.edit().putBoolean(KEY_DYNAMIC, false).apply()
     }
 
     fun setMode(mode: ThemeMode) {
@@ -147,6 +168,30 @@ class ThemeSettings(context: Context) {
         _state.value = _state.value.copy(lyricsInactive = argb)
     }
 
+    fun setCustomTheme(primary: Int, secondary: Int, tertiary: Int, button: Int) {
+        prefs.edit()
+            .putString(KEY_PALETTE, AppPalette.CUSTOM.name)
+            .putBoolean(KEY_DYNAMIC, false)
+            .putInt(KEY_CUSTOM_PRIMARY, primary)
+            .putInt(KEY_CUSTOM_SECONDARY, secondary)
+            .putInt(KEY_CUSTOM_TERTIARY, tertiary)
+            .putInt(KEY_CUSTOM_BUTTON, button)
+            .apply()
+        _state.value = _state.value.copy(
+            palette = AppPalette.CUSTOM,
+            dynamicColor = false,
+            customPrimary = primary,
+            customSecondary = secondary,
+            customTertiary = tertiary,
+            customButton = button
+        )
+    }
+
+    fun setBackdropColor(argb: Int?) {
+        prefs.edit().apply { if (argb == null) remove(KEY_BACKDROP_COLOR) else putInt(KEY_BACKDROP_COLOR, argb) }.apply()
+        _state.value = _state.value.copy(backdropColor = argb)
+    }
+
     private companion object {
         const val KEY_WALLPAPER = "wallpaper"
         const val KEY_WALLPAPER_DIM = "wallpaper_dim"
@@ -159,5 +204,10 @@ class ThemeSettings(context: Context) {
         const val KEY_STARS = "stars"
         const val KEY_BACKDROP = "backdrop"
         const val KEY_REACTIVE = "reactive_mode"
+        const val KEY_CUSTOM_PRIMARY = "custom_primary"
+        const val KEY_CUSTOM_SECONDARY = "custom_secondary"
+        const val KEY_CUSTOM_TERTIARY = "custom_tertiary"
+        const val KEY_CUSTOM_BUTTON = "custom_button"
+        const val KEY_BACKDROP_COLOR = "backdrop_color"
     }
 }

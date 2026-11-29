@@ -160,6 +160,16 @@ class AppPrefs(context: Context) {
     val cutNonMusic: StateFlow<Boolean> = _cutNonMusic.asStateFlow()
     fun setCutNonMusic(value: Boolean) = put(_cutNonMusic, value) { putBoolean(KEY_CUT_NON_MUSIC, value) }
 
+    /** Whether cover art is embedded and looked up after download. */
+    private val _downloadEmbedArt = MutableStateFlow(prefs.getBoolean(KEY_DOWNLOAD_EMBED_ART, true))
+    val downloadEmbedArt: StateFlow<Boolean> = _downloadEmbedArt.asStateFlow()
+    fun setDownloadEmbedArt(value: Boolean) = put(_downloadEmbedArt, value) { putBoolean(KEY_DOWNLOAD_EMBED_ART, value) }
+
+    /** When a YouTube link comes from inside a playlist, download the whole playlist instead of one song. */
+    private val _downloadPlaylist = MutableStateFlow(prefs.getBoolean(KEY_DOWNLOAD_PLAYLIST, false))
+    val downloadPlaylist: StateFlow<Boolean> = _downloadPlaylist.asStateFlow()
+    fun setDownloadPlaylist(value: Boolean) = put(_downloadPlaylist, value) { putBoolean(KEY_DOWNLOAD_PLAYLIST, value) }
+
     /** Fullscreen lyrics over your own background (wallpaper, moving background) rather than the cover. */
     private val _lyricsOwnBackground = MutableStateFlow(prefs.getBoolean(KEY_LYRICS_OWN_BACKGROUND, false))
     val lyricsOwnBackground: StateFlow<Boolean> = _lyricsOwnBackground.asStateFlow()
@@ -169,6 +179,22 @@ class AppPrefs(context: Context) {
     private val _downloadQuality = MutableStateFlow(prefs.getString(KEY_DOWNLOAD_QUALITY, null).orEmpty())
     val downloadQuality: StateFlow<String> = _downloadQuality.asStateFlow()
     fun setDownloadQuality(value: String) = put(_downloadQuality, value) { putString(KEY_DOWNLOAD_QUALITY, value) }
+
+    /** Shows extra tuning options in Settings and Appearance; non-default values always stay visible. */
+    private val _advancedMode = MutableStateFlow(prefs.getBoolean(KEY_ADVANCED_MODE, false))
+    val advancedMode: StateFlow<Boolean> = _advancedMode.asStateFlow()
+    fun setAdvancedMode(value: Boolean) = put(_advancedMode, value) { putBoolean(KEY_ADVANCED_MODE, value) }
+
+    /** Whether a slim update card appears on the main screen when a newer version is published. */
+    private val _updateNotice = MutableStateFlow(prefs.getBoolean(KEY_UPDATE_NOTICE, true))
+    val updateNotice: StateFlow<Boolean> = _updateNotice.asStateFlow()
+    fun setUpdateNotice(value: Boolean) = put(_updateNotice, value) { putBoolean(KEY_UPDATE_NOTICE, value) }
+
+    /** A release version the user chose "Skip this version" on; never offered on the main card again. */
+    private val _skippedUpdateVersion = MutableStateFlow(prefs.getString(KEY_SKIPPED_UPDATE, null).orEmpty())
+    val skippedUpdateVersion: StateFlow<String> = _skippedUpdateVersion.asStateFlow()
+    fun setSkippedUpdateVersion(value: String) =
+        put(_skippedUpdateVersion, value) { putString(KEY_SKIPPED_UPDATE, value) }
 
     private inline fun <T> put(
         flow: MutableStateFlow<T>,
@@ -201,5 +227,10 @@ class AppPrefs(context: Context) {
         const val KEY_DOWNLOAD_QUALITY = "download_quality"
         const val KEY_LYRICS_OWN_BACKGROUND = "lyrics_own_background"
         const val KEY_CUT_NON_MUSIC = "download_cut_non_music"
+        const val KEY_DOWNLOAD_EMBED_ART = "download_embed_art"
+        const val KEY_DOWNLOAD_PLAYLIST = "download_playlist"
+        const val KEY_ADVANCED_MODE = "advanced_mode"
+        const val KEY_UPDATE_NOTICE = "update_notice"
+        const val KEY_SKIPPED_UPDATE = "skipped_update_version"
     }
 }

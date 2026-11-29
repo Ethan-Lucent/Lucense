@@ -25,6 +25,9 @@ data class PlaybackState(
     val durationMs: Long = 0L,
     val shuffleEnabled: Boolean = false,
     val repeatMode: Int = Player.REPEAT_MODE_OFF,
+    /** A-B repeat bounds in ms; set A only while picking B, both while looping. */
+    val abStartMs: Long? = null,
+    val abEndMs: Long? = null,
     /** Track ids in the order they will play - the shuffled order when shuffle is on. */
     val queueTrackIds: List<Long> = emptyList(),
     /** Where the song playing sits in [queueTrackIds]. */
@@ -74,6 +77,8 @@ class PlaybackConnection(
     private var connecting = false
     private var ticker: Job? = null
     private val pending = mutableListOf<(ExoPlayer) -> Unit>()
+    private var abStartMs: Long? = null
+    private var abEndMs: Long? = null
 
     private val _state = MutableStateFlow(PlaybackState())
     val state: StateFlow<PlaybackState> = _state.asStateFlow()
@@ -84,6 +89,8 @@ class PlaybackConnection(
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            abStartMs = null
+            abEndMs = null
             mediaItem?.trackId()?.let(onTrackStarted)
             publish()
         }
@@ -152,6 +159,8 @@ class PlaybackConnection(
     /** Replaces the queue with [tracks] and starts at [startIndex]. */
     fun play(tracks: List<Track>, startIndex: Int = 0) {
         if (tracks.isEmpty()) return
+        abStartMs = null
+        abEndMs = null
         val items = tracks.map { it.toMediaItem() }
         withPlayer { QueueOps.play(it, items, startIndex) }
         tracks.getOrNull(startIndex)?.id?.let(onTrackStarted)
@@ -209,6 +218,49 @@ class PlaybackConnection(
         }
     }
 
+    /**
+     * Three-press A-B repeat: set A at current position, set B and jump back to A, then off.
+     * Loops by seeking in ExoPlayer (no audio copied into memory).
+     */
+    fun cycleAbLoop() = withPlayer { player ->
+        val duration = player.duration
+        if (duration <= 0L) {
+            abStartMs = null
+            abEndMs = null
+            return@withPlayer
+        }
+        val pos = player.currentPosition.coerceIn(0L, duration)
+        when {
+            abStartMs == null -> {
+                abStartMs = pos
+                abEndMs = null
+            }
+            abEndMs == null -> {
+                val a = abStartMs!!
+                val start = minOf(a, pos)
+                val end = maxOf(a, pos)
+                if (end - start < MIN_AB_SPAN_MS) {
+                    abStartMs = null
+                    abEndMs = null
+                } else {
+                    abStartMs = start
+                    abEndMs = end
+                    player.seekTo(start)
+                }
+            }
+            else -> {
+                abStartMs = null
+                abEndMs = null
+            }
+        }
+    }
+
+    fun clearAbLoop() {
+        abStartMs = null
+        abEndMs = null
+        publish()
+    }
+
     fun addToQueue(tracks: List<Track>) {
         val items = tracks.map { it.toMediaItem() }
         withPlayer { QueueOps.addToQueue(it, items) }
@@ -246,7 +298,7 @@ class PlaybackConnection(
             // must not be counted as time spent listening to it.
             var last = System.currentTimeMillis()
             while (true) {
-                delay(POSITION_POLL_MS)
+                delay(if (abEndMs != null) AB_POLL_MS else POSITION_POLL_MS)
                 val now = System.currentTimeMillis()
                 controller?.takeIf { it.isPlaying }?.let { playing ->
                     // A song restored at start-up was loaded before this
@@ -255,6 +307,11 @@ class PlaybackConnection(
                     // still counts. The recorder ignores a repeat of the same.
                     playing.currentMediaItem?.trackId()?.let(onTrackStarted)
                     onElapsed(now - last)
+                    val a = abStartMs
+                    val b = abEndMs
+                    if (a != null && b != null && playing.currentPosition >= b) {
+                        host()?.player?.seekTo(a) ?: playing.seekTo(a)
+                    }
                 }
                 last = now
                 publish()
@@ -303,6 +360,8 @@ class PlaybackConnection(
             durationMs = player.duration.takeIf { it > 0L } ?: 0L,
             shuffleEnabled = player.shuffleModeEnabled,
             repeatMode = player.repeatMode,
+            abStartMs = abStartMs,
+            abEndMs = abEndMs,
             queueTrackIds = ids,
             queueIndex = order.indexOf(player.currentMediaItemIndex)
         )
@@ -310,6 +369,8 @@ class PlaybackConnection(
 
     private companion object {
         const val POSITION_POLL_MS = 500L
+        const val AB_POLL_MS = 80L
+        const val MIN_AB_SPAN_MS = 300L
         const val RESTART_THRESHOLD_MS = 4_000L
     }
 }
