@@ -48,6 +48,15 @@ object ToolPaths {
     /** QuickJS, the JavaScript engine yt-dlp runs YouTube's challenges in. */
     val qjs: File get() = resolve("qjs")
 
+    /** Native Windows SMTC bridge DLL packaged inside desktop resources (when built on Windows). */
+    val smtcDll: File?
+        get() {
+            if (!Platform.isWindows) return null
+            val name = "lucense-smtc.dll"
+            bundledDir?.let { File(it, name) }?.takeIf { it.isFile }?.let { return it }
+            return File("desktop/resources/windows-x64/$name").takeIf { it.isFile }
+        }
+
     /** True once a writable copy exists, i.e. the tool can update itself. */
     fun isUpdatable(name: String): Boolean = File(AppDirs.tools, name).isFile
 

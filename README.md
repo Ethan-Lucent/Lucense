@@ -39,7 +39,7 @@ flowchart LR
         D1["Discover & Scrobbling\n(2,200+ Genres · Last.fm · ListenBrainz)"]
         D2["Synced Lyrics & LAN Sync\n(Translation · Wi-Fi PC ↔ Phone Sync)"]
         D3["Hybrid Liquid Glass & 19 Themes\n(Refractive Lens · Reactive Shaders)"]
-        D4["OS Compatibility Layer\n(Tray · MPRIS · Android Auto · Widget)"]
+        D4["OS Compatibility Layer\n(Tray · Windows SMTC · MPRIS · Android Auto)"]
     end
 
     IN --> ORG --> PLAY --> EXP
@@ -68,7 +68,7 @@ flowchart LR
 ### Library, Search & Tidying
 | Feature / Use Case | Windows | Linux | Android *(WIP)* |
 |---|:---:|:---:|:---:|
-| Folder library with live file watching (Desktop) / SAF watched folders auto-scan (Android) | ✅ | ✅ | 🚧 |
+| Folder library with live file watching (Desktop) / Downloads storage scanner & SAF watched folders (Android) | ✅ | ✅ | 🚧 |
 | Telegram & URL share-to-library / share-to-downloader workflow | — | — | 🚧 |
 | Accent-insensitive search & filter grammar (`artist:`, `rating:4+`, `year:`, `added:30d`, `fav:`) | ✅ | ✅ | 🚧 |
 | Smart playlists, genre lists, Made for you, & plain-text export/import | ✅ | ✅ | 🚧 |
@@ -101,7 +101,7 @@ flowchart LR
 | Custom wallpaper & animated backdrops (Stars, Aurora, Fireflies, Snow, Waves, Reactive Ball/Bars/Enso/Eclipse/Hex Grid/Neon Horizon; optional unfocused when-visible animation) | ✅ | ✅ | 🚧 |
 | Custom frameless window with native OS drag/resize/snap, generous hitboxes & 1:1 DPI scaling | ✅ | ✅ | — |
 | Mini player, tray playback, fast single-instance handoff, drag songs out to apps/chats | ✅ | ✅ | — |
-| Global keyboard shortcuts, Command Palette (`Ctrl+K`), media keys / MPRIS (+ Linux notification pause guard) | ✅ | ✅ | — |
+| Global keyboard shortcuts, Command Palette (`Ctrl+K`), media keys, Windows SMTC overlay & Linux MPRIS (+ notification pause guard) | ✅ | ✅ | — |
 | System Compatibility Layer & System Health diagnostics (plus Android Auto, Home Screen widget & OEM battery guidance) | ✅ | ✅ | 🚧 |
 | Game-ducking global hotkey (`RegisterHotKey`) & Explorer *Open with* | ✅ | — | — |
 | Discord Rich Presence (local IPC) & optional Last.fm / ListenBrainz scrobbling | ✅ | ✅ | — |

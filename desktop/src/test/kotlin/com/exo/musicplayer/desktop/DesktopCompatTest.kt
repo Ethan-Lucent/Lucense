@@ -346,4 +346,58 @@ class DesktopCompatTest {
         val fullCover = com.exo.musicplayer.desktop.ui.IntRectBounds(0, 0, 1920, 1080)
         assertTrue(com.exo.musicplayer.desktop.ui.WindowVisibility.isRectCoveredByAny(target, listOf(partialLeft, fullCover)))
     }
+
+    @Test
+    fun `Slowed preset at 48 kHz stretches smoothly with zero hard clipping`() {
+        val rate = 48_000
+        val chain = EffectChain(sampleRate = rate).apply {
+            speed = com.exo.musicplayer.data.audio.EffectPreset.SLOWED.speed
+            pitchSemitones = com.exo.musicplayer.data.audio.EffectPreset.SLOWED.pitchSemitones
+        }
+        assertTrue(chain.isTimeStretching())
+
+        val engine = PlaybackEngine(rate = rate)
+        val totalInputFrames = rate * 2 // 2 seconds of hot near-0 dBFS dual-tone audio
+        val blockFrames = 1024
+        var producedFrames = 0
+        var prevL = 0f
+        var maxDelta = 0f
+        var sampleIdx = 0
+
+        while (sampleIdx < totalInputFrames) {
+            val n = minOf(blockFrames, totalInputFrames - sampleIdx)
+            val block = FloatArray(n * 2)
+            for (i in 0 until n) {
+                val t = (sampleIdx + i).toDouble() / rate
+                val v = (0.62 * kotlin.math.sin(2.0 * Math.PI * 110.0 * t) +
+                    0.37 * kotlin.math.sin(2.0 * Math.PI * 440.0 * t)).toFloat()
+                block[i * 2] = v
+                block[i * 2 + 1] = v
+            }
+            sampleIdx += n
+            val out = chain.process(block)
+            if (out.isNotEmpty()) {
+                engine.toBytes(out)
+                var i = 0
+                while (i + 1 < out.size) {
+                    val l = out[i]
+                    assertTrue(l in -1f..1f, "Expected soft-limited sample in [-1, 1], got $l")
+                    if (producedFrames > 0) {
+                        val diff = kotlin.math.abs(l - prevL)
+                        if (diff > maxDelta) maxDelta = diff
+                    }
+                    prevL = l
+                    producedFrames++
+                    i += 2
+                }
+            }
+        }
+
+        // Expect zero clipped samples despite hot ~0.99 peak input through resampling + stretching
+        assertEquals(0L, engine.clippedSamples)
+        // Output duration should match ~1/0.85x stretched input cleanly (~112,941 frames minus trailing tail buffer)
+        assertTrue(producedFrames in 104_000..116_000, "Unexpected stretched frame count: $producedFrames")
+        // Continuous pitch-synchronous overlap should never produce step clicks (> 0.25 sample jump for 110+440 Hz)
+        assertTrue(maxDelta < 0.25f, "Detected sharp phase discontinuity step $maxDelta")
+    }
 }

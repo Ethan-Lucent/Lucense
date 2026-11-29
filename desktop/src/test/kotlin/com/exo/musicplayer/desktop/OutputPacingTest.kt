@@ -25,6 +25,7 @@ class OutputPacingTest {
         assertEquals(0L, pacing.waitNanos(0))
         assertEquals(0L, pacing.waitNanos(frames(60)))
         assertEquals(10_000_000L, pacing.waitNanos(frames(60) + 441))
+        assertEquals(0L, pacing.waitNanos(frames(95), minTargetFrames = frames(100)))
         assertTrue(logged.single().contains("keeping 60 ms queued"), logged.toString())
     }
 

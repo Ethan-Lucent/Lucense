@@ -14,6 +14,7 @@ import com.exo.musicplayer.desktop.system.DesktopCompatibilityFacade
 import com.exo.musicplayer.desktop.system.LanSyncServer
 import com.exo.musicplayer.desktop.system.Platform
 import com.exo.musicplayer.desktop.system.Mpris
+import com.exo.musicplayer.desktop.system.WindowsSmtc
 import com.exo.musicplayer.desktop.system.SystemWakeMonitor
 import com.exo.musicplayer.desktop.ui.Glass
 import com.exo.musicplayer.desktop.ui.Advanced
@@ -1839,37 +1840,35 @@ class DesktopController(parent: CoroutineScope) {
             settings.ignoreExternalPause = value
         }
 
-    /** Covers handed to the Linux desktop, by song path: a file:// address, or blank for none or not yet. */
+    /** Covers handed to OS media controls, by song path: local file path, or blank for none. */
     private val desktopCovers = java.util.concurrent.ConcurrentHashMap<String, String>()
 
-    /**
-     * Linux's media keys and media controls: Lucense announced on D-Bus. Its
-     * calls arrive on a D-Bus thread and each hops to the UI thread.
-     */
-    private val mpris: Mpris? = if (!Platform.isLinux) null else Mpris(object : Mpris.Actions {
+    @Volatile private var attachedWindow: java.awt.Window? = null
+
+    private val desktopMediaActions = object : Mpris.Actions {
         override fun playPause() {
-            System.err.println("Lucense: MPRIS PlayPause")
+            System.err.println("Lucense: OS media PlayPause")
             scope.launch { togglePlay() }
         }
         override fun play() {
             scope.launch { if (!engine.status.value.playing && engine.status.value.track != null) togglePlay() }
         }
         override fun pause() {
-            if (ignoreExternalPause) {
+            if (Platform.isLinux && ignoreExternalPause) {
                 System.err.println("Lucense: ignored external pause (MPRIS Pause)")
                 return
             }
-            System.err.println("Lucense: paused by MPRIS Pause")
+            System.err.println("Lucense: paused by OS media control")
             scope.launch { if (engine.status.value.playing) togglePlay() }
         }
         override fun next() { scope.launch { this@DesktopController.next() } }
         override fun previous() { scope.launch { this@DesktopController.previous() } }
         override fun stop() {
-            if (ignoreExternalPause) {
+            if (Platform.isLinux && ignoreExternalPause) {
                 System.err.println("Lucense: ignored external stop (MPRIS Stop)")
                 return
             }
-            System.err.println("Lucense: stopped by MPRIS Stop")
+            System.err.println("Lucense: stopped by OS media control")
             scope.launch {
                 engine.stop()
                 tellDiscord()
@@ -1892,7 +1891,18 @@ class DesktopController(parent: CoroutineScope) {
                 }
             }
         }
-    })
+    }
+
+    /** Linux's media keys and media controls: Lucense announced on D-Bus. */
+    private val mpris: Mpris? = if (!Platform.isLinux) null else Mpris(desktopMediaActions)
+
+    /** Windows 10/11 SMTC media overlay & taskbar controls bound to the main HWND. */
+    private val windowsSmtc: WindowsSmtc? = if (!Platform.isWindows) null else WindowsSmtc(desktopMediaActions)
+
+    fun attachWindow(window: java.awt.Window) {
+        attachedWindow = window
+        if (Platform.isWindows) applyMediaKeys()
+    }
 
     private val songNotifications: SongNotifications? = if (Platform.isLinux) SongNotifications() else null
 
@@ -1909,22 +1919,27 @@ class DesktopController(parent: CoroutineScope) {
     /** The song last announced, so each is announced once. */
     private var notifiedKey: String? = null
 
-    /** Tells the Linux desktop what is playing, for its media controls; nothing elsewhere. */
+    /** Tells the Linux (MPRIS) or Windows (SMTC) desktop what is playing, for OS media controls. */
     private fun tellDesktopPlayer() {
-        val bus = mpris ?: return
+        val bus = mpris
+        val smtc = windowsSmtc
+        if (bus == null && (smtc == null || !smtc.running)) return
         val status = engine.status.value
         val track = status.track
         val key = track?.file?.absolutePath
-        val cover = key?.let { desktopCovers[it] }
-        bus.update(
+        val coverPath = key?.let { desktopCovers[it] }
+        val coverUri = coverPath?.takeIf { it.isNotBlank() }?.let { File(it).toPath().toUri().toString() }
+        val durationMs = status.durationMs.takeIf { it > 0L } ?: track?.durationMs ?: 0L
+
+        bus?.update(
             Mpris.NowPlaying(
                 key = key,
                 title = track?.title,
                 artist = track?.displayArtist,
                 album = track?.album?.takeIf { it.isNotBlank() },
-                lengthMs = status.durationMs.takeIf { it > 0L } ?: track?.durationMs ?: 0L,
+                lengthMs = durationMs,
                 playing = status.playing,
-                artUrl = cover?.ifBlank { null },
+                artUrl = coverUri,
                 shuffle = shuffle,
                 loop = when (repeat) {
                     RepeatMode.ONE -> Mpris.LOOP_TRACK
@@ -1934,23 +1949,42 @@ class DesktopController(parent: CoroutineScope) {
             ),
             status.positionMs
         )
+        smtc?.update(
+            playing = status.playing,
+            hasTrack = track != null,
+            canPrevious = hasNextIn(forward = false),
+            canNext = hasNextIn(forward = true),
+            title = track?.title.orEmpty(),
+            artist = track?.displayArtist.orEmpty(),
+            album = track?.album.orEmpty(),
+            coverPath = coverPath.orEmpty(),
+            positionMs = status.positionMs,
+            durationMs = durationMs
+        )
         // Once per song, while it plays - not for the one put back at startup - and
         // once its cover has been looked for: null is "not yet", blank is "none".
-        if (notifySongs && track != null && key != null && key != notifiedKey && status.playing && cover != null) {
+        if (notifySongs && track != null && key != null && key != notifiedKey && status.playing && coverPath != null) {
             notifiedKey = key
-            songNotifications?.show(track.title, track.displayArtist, cover.ifBlank { null })
+            songNotifications?.show(track.title, track.displayArtist, coverUri)
         }
-        if (track != null && key != null && cover == null) {
+        if (track != null && key != null && coverPath == null) {
             if (desktopCovers.size > DESKTOP_COVERS_KEPT * 2) desktopCovers.clear()
             desktopCovers[key] = ""
             scope.launch {
                 val file = withContext(Dispatchers.IO) { coverForDesktop(track) } ?: return@launch
-                // file:///..., as GLib wants it: File.toURI's file:/... isn't read as a file by GNOME,
-                // which then showed no cover in the media controls or in notifications.
-                desktopCovers[key] = file.toPath().toUri().toString()
+                desktopCovers[key] = file.absolutePath
                 if (engine.status.value.track?.file?.absolutePath == key) tellDesktopPlayer()
             }
         }
+    }
+
+    private fun hasNextIn(forward: Boolean): Boolean {
+        val track = engine.status.value.track ?: return false
+        val list = order.ifEmpty { queue }
+        if (list.isEmpty()) return false
+        if (!forward) return true // previous() restarts current track or jumps to previous track
+        val index = list.indexOfFirst { it.file == track.file }
+        return repeat == RepeatMode.ALL || (index >= 0 && index < list.lastIndex)
     }
 
     /**
@@ -1986,11 +2020,18 @@ class DesktopController(parent: CoroutineScope) {
             return
         }
         if (!mediaKeysEnabled) {
+            windowsSmtc?.stop()
             mediaKeys.unbind()
             return
         }
-        // The callbacks arrive on the media-key thread, so each of them hops
-        // back to the UI thread before touching anything.
+        if (windowsSmtc?.start(attachedWindow) == true) {
+            // SMTC delivers VK_MEDIA_* keys cleanly while driving the Windows overlay; unbind RegisterHotKey so keys don't double-fire.
+            mediaKeys.unbind()
+            tellDesktopPlayer()
+            return
+        }
+        // Fallback when the native SMTC bridge isn't bundled (e.g. plain Gradle run):
+        // bind hardware media keys via Win32 RegisterHotKey.
         mediaKeys.bind(
             onPlayPause = { scope.launch { togglePlay() } },
             onNext = { scope.launch { next() } },
@@ -5517,7 +5558,8 @@ class DesktopController(parent: CoroutineScope) {
             outputsProvider = { outputs },
             selectedOutputsProvider = { selectedOutputs },
             mediaKeysActive = { mediaKeysEnabled },
-            ignoreExternalPause = { ignoreExternalPause }
+            ignoreExternalPause = { ignoreExternalPause },
+            smtcActive = { windowsSmtc?.running == true }
         )
     }
 
@@ -5684,6 +5726,7 @@ class DesktopController(parent: CoroutineScope) {
         ProxyRelay.stop()
         rememberPlace()
         mediaKeys.unbind()
+        windowsSmtc?.stop()
         hotkey.unbind()
         // Close MPRIS D-Bus cleanly on Linux so dbus-java's non-daemon threads never leave a zombie JVM.
         mpris?.stop()

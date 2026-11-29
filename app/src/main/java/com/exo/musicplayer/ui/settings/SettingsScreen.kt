@@ -108,6 +108,8 @@ class SettingsValues(
     val diagnostics: SystemDiagnosticsReport? = null,
     val watchedFolders: List<WatchedFolder> = emptyList(),
     val watchedScanBusy: Boolean = false,
+    val hasAudioPermission: Boolean = false,
+    val autoScanDownloads: Boolean = true,
     /** Shows extra tuning options across Settings and Appearance. */
     val advancedMode: Boolean = false,
     /** Shows the slim update card on the main screen when a newer version is available. */
@@ -149,6 +151,10 @@ class SettingsActions(
     val onAddWatchedFolder: () -> Unit = {},
     val onRemoveWatchedFolder: (String) -> Unit = {},
     val onScanWatchedFolders: () -> Unit = {},
+    val onRequestAudioPermission: () -> Unit = {},
+    val onScanDownloads: () -> Unit = {},
+    val onScanAllAudio: () -> Unit = {},
+    val onAutoScanDownloads: (Boolean) -> Unit = {},
     val onCheckUpdate: () -> Unit,
     val onOpenUpdate: (String) -> Unit,
     val onUpdateNotice: (Boolean) -> Unit = {},
@@ -172,6 +178,7 @@ private data class SettingIndexEntry(
 )
 
 private val ANDROID_SETTINGS_INDEX: List<SettingIndexEntry> = listOf(
+    SettingIndexEntry("Downloads folder & storage", "downloads folder storage permission scan device music", SettingsTab.LIBRARY),
     SettingIndexEntry("Watched folders", "auto import saf folder scan new music", SettingsTab.LIBRARY),
     SettingIndexEntry("Lyrics search", "which words are used to look up lyrics", SettingsTab.LIBRARY, true) { it.lyricsOrCoversChanged },
     SettingIndexEntry("Lyrics services", "which sites are asked for lyrics", SettingsTab.LIBRARY, true) { it.lyricsOrCoversChanged },
@@ -372,10 +379,45 @@ fun SettingsScreen(values: SettingsValues, actions: SettingsActions, modifier: M
 
 @Composable
 private fun LibrarySettingsTab(values: SettingsValues, actions: SettingsActions) {
+    Section("Downloads folder & device music")
+    Setting(
+        "Access audio in Downloads",
+        if (values.hasAudioPermission) {
+            "Storage permission granted. Lucense can scan your Downloads folder and device music library."
+        } else {
+            "Android requires storage permission for apps to read audio saved in your Downloads folder."
+        }
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (!values.hasAudioPermission) {
+                Button(onClick = actions.onRequestAudioPermission) {
+                    Icon(Icons.Default.Download, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Allow storage access")
+                }
+            } else {
+                Button(onClick = actions.onScanDownloads) {
+                    Icon(Icons.Default.Download, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Scan Downloads")
+                }
+                OutlinedButton(onClick = actions.onScanAllAudio) {
+                    Text("Scan all music")
+                }
+            }
+        }
+    }
+    SwitchSetting(
+        title = "Auto-scan Downloads on startup",
+        note = "Automatically import newly downloaded songs from your Downloads folder when permission is granted.",
+        checked = values.autoScanDownloads,
+        onChange = actions.onAutoScanDownloads
+    )
+
     Section("Watched folders")
     Setting(
-        "Auto-import new music from folders",
-        "Pick any folder via Android's folder picker. Lucense checks it on startup and whenever you tap Scan now — no extra storage permission needed."
+        "Auto-import new music from other folders",
+        "Pick any other folder via Android's folder picker. (Android blocks picking the root Downloads folder here — use Downloads access above instead.)"
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = actions.onAddWatchedFolder) {

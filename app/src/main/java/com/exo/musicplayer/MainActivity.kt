@@ -192,7 +192,14 @@ class MainActivity : ComponentActivity() {
                 song?.load(path)
             }
             MusicPlayerTheme(theme = theme, song = song, coverArt = current?.artPath) {
-                NotificationPermissionGate()
+                StartupPermissionsGate(
+                    prefs = musicApp.prefs,
+                    onAudioPermissionResult = { granted ->
+                        if (granted && musicApp.prefs.autoScanDownloads.value) {
+                            viewModel.scanDeviceAudio(downloadsOnly = true, quiet = true)
+                        }
+                    }
+                )
                 AppScaffold(
                     viewModel = viewModel,
                     recognition = recognitionViewModel,
@@ -249,12 +256,48 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-/** Android 13+ hides the media notification without this, so ask once on first run. */
+/**
+ * Asks once for notifications (Android 13+) and audio storage access
+ * (READ_MEDIA_AUDIO on Android 13+, READ_EXTERNAL_STORAGE on Android 7–12)
+ * so Lucense can show the media player notification and read audio in Downloads.
+ */
 @Composable
-private fun NotificationPermissionGate() {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
-    LaunchedEffect(Unit) { launcher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+private fun StartupPermissionsGate(
+    prefs: com.exo.musicplayer.data.prefs.AppPrefs,
+    onAudioPermissionResult: (Boolean) -> Unit
+) {
+    val context = LocalContext.current
+    val audioPerm = com.exo.musicplayer.data.ingest.DeviceAudioScanner.requiredPermission()
+
+    val launcher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        if (audioPerm in results) {
+            prefs.markStoragePermissionAsked()
+            onAudioPermissionResult(results[audioPerm] == true)
+        }
+    }
+
+    // Run once per Activity creation; avoids re-launching when markStoragePermissionAsked() flips state.
+    LaunchedEffect(Unit) {
+        val toAsk = buildList {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                val notifGranted = androidx.core.content.ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                if (!notifGranted) add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            if (!prefs.storagePermissionAsked.value &&
+                !com.exo.musicplayer.data.ingest.DeviceAudioScanner.hasAudioPermission(context)
+            ) {
+                add(audioPerm)
+            }
+        }
+        if (toAsk.isNotEmpty()) {
+            launcher.launch(toAsk.toTypedArray())
+        }
+    }
 }
 
 @Composable
@@ -387,9 +430,66 @@ private fun AppScaffold(
     val isPlaying by viewModel.isPlaying.collectAsStateWithLifecycle()
     // Whether Android lets Lucense off battery saving; read again on coming back from its question.
     var backgroundAllowed by remember { mutableStateOf(BackgroundPlay.allowed(context)) }
+    var hasAudioPermission by remember {
+        mutableStateOf(com.exo.musicplayer.data.ingest.DeviceAudioScanner.hasAudioPermission(context))
+    }
+    val autoScanDownloads by context.musicApp.prefs.autoScanDownloads.collectAsStateWithLifecycle()
+    var pendingScanDownloadsOnly by remember { mutableStateOf<Boolean?>(null) }
+    val audioPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        context.musicApp.prefs.markStoragePermissionAsked()
+        hasAudioPermission = granted || com.exo.musicplayer.data.ingest.DeviceAudioScanner.hasAudioPermission(context)
+        val pending = pendingScanDownloadsOnly
+        pendingScanDownloadsOnly = null
+        if (hasAudioPermission) {
+            if (pending != null) {
+                viewModel.scanDeviceAudio(downloadsOnly = pending)
+            } else {
+                Toast.makeText(context, "Storage permission granted.", Toast.LENGTH_SHORT).show()
+            }
+        } else {
+            Toast.makeText(
+                context,
+                "Allow 'Music and audio' permission in Android Settings -> Apps -> Lucense to scan Downloads.",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+    val triggerDeviceScan: (Boolean) -> Unit = { downloadsOnly ->
+        val perm = com.exo.musicplayer.data.ingest.DeviceAudioScanner.requiredPermission()
+        if (com.exo.musicplayer.data.ingest.DeviceAudioScanner.hasAudioPermission(context)) {
+            hasAudioPermission = true
+            viewModel.scanDeviceAudio(downloadsOnly = downloadsOnly)
+        } else {
+            val activity = context as? android.app.Activity
+            val permanentlyDenied = context.musicApp.prefs.storagePermissionAsked.value &&
+                activity != null &&
+                !androidx.core.app.ActivityCompat.shouldShowRequestPermissionRationale(activity, perm)
+            if (permanentlyDenied) {
+                Toast.makeText(
+                    context,
+                    "Enable 'Music and audio' permission in App Settings to scan Downloads.",
+                    Toast.LENGTH_LONG
+                ).show()
+                runCatching {
+                    context.startActivity(
+                        Intent(
+                            android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.fromParts("package", context.packageName, null)
+                        )
+                    )
+                }
+            } else {
+                pendingScanDownloadsOnly = downloadsOnly
+                audioPermissionLauncher.launch(perm)
+            }
+        }
+    }
     var diagnosticsReport by remember { mutableStateOf<com.exo.musicplayer.compat.SystemDiagnosticsReport?>(null) }
     LaunchedEffect(settingsRoute) {
         if (settingsRoute == SettingsRoute.HOME) {
+            hasAudioPermission = com.exo.musicplayer.data.ingest.DeviceAudioScanner.hasAudioPermission(context)
             diagnosticsReport = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 context.musicApp.compat.diagnostics()
             }
@@ -397,6 +497,7 @@ private fun AppScaffold(
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         backgroundAllowed = BackgroundPlay.allowed(context)
+        hasAudioPermission = com.exo.musicplayer.data.ingest.DeviceAudioScanner.hasAudioPermission(context)
         if (settingsRoute == SettingsRoute.HOME) {
             diagnosticsReport = context.musicApp.compat.diagnostics()
         }
@@ -721,6 +822,8 @@ private fun AppScaffold(
                         },
                         onAddFiles = { audioImportLauncher.launchOrExplain(AUDIO_MIME_TYPES, context) },
                         onAddFolder = { folderImportLauncher.launchOrExplain(null, context) },
+                        onScanDownloads = { triggerDeviceScan(true) },
+                        onScanAllAudio = { triggerDeviceScan(false) },
                         onOpenSearchEverything = { searchEverythingOpen = true },
                         onOpenDownload = { showDownload = true },
                         onOpenTools = { showTools = true },
@@ -1340,6 +1443,8 @@ private fun AppScaffold(
                                     diagnostics = diagnosticsReport,
                                     watchedFolders = watchedFolders,
                                     watchedScanBusy = watchedScanBusy,
+                                    hasAudioPermission = hasAudioPermission,
+                                    autoScanDownloads = autoScanDownloads,
                                     advancedMode = advancedMode,
                                     updateNotice = updateNoticeEnabled
                                 ),
@@ -1406,6 +1511,10 @@ private fun AppScaffold(
                                             }
                                         }
                                     },
+                                    onRequestAudioPermission = { triggerDeviceScan(true) },
+                                    onScanDownloads = { triggerDeviceScan(true) },
+                                    onScanAllAudio = { triggerDeviceScan(false) },
+                                    onAutoScanDownloads = context.musicApp.prefs::setAutoScanDownloads,
                                     onCheckUpdate = viewModel::checkForUpdate,
                                     onOpenUpdate = { openUrl(context, it) },
                                     onUpdateNotice = context.musicApp.prefs::setUpdateNotice,

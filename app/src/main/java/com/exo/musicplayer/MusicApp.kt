@@ -114,6 +114,14 @@ class MusicApp : Application() {
             importer.cleanupOrphans()
             // Incrementally import any new audio files from persisted SAF watched folders.
             watchedFolders.scanAll(importer)
+            // Also scan Downloads when audio/storage permission is granted and enabled.
+            if (prefs.autoScanDownloads.value && com.exo.musicplayer.data.ingest.DeviceAudioScanner.hasAudioPermission(this@MusicApp)) {
+                com.exo.musicplayer.data.ingest.DeviceAudioScanner.scanAndImport(
+                    context = this@MusicApp,
+                    importer = importer,
+                    downloadsOnly = true
+                )
+            }
         }
     }
 }
