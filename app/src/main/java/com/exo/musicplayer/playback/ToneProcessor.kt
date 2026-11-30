@@ -65,7 +65,8 @@ class ToneProcessor : BaseAudioProcessor() {
 
     private var sampleRate = 44_100
     private var channels = 2
-    private var encoding = C.ENCODING_PCM_16BIT
+    private var inputEncoding = C.ENCODING_PCM_16BIT
+    private var reverbSampleRate = 0
 
     private val b0 = DoubleArray(BANDS.size)
     private val b1 = DoubleArray(BANDS.size)
@@ -119,17 +120,30 @@ class ToneProcessor : BaseAudioProcessor() {
         ) {
             throw UnhandledAudioFormatException(inputAudioFormat)
         }
-        return inputAudioFormat
+        // Accept 32-bit float from MusicSpeedPitchProcessor (or 16-bit PCM directly)
+        // and output universally supported 16-bit PCM to AudioTrack & downstream taps.
+        return AudioFormat(inputAudioFormat.sampleRate, inputAudioFormat.channelCount, C.ENCODING_PCM_16BIT)
     }
 
     override fun onFlush() {
         sampleRate = inputAudioFormat.sampleRate.takeIf { it > 0 } ?: 44_100
         channels = inputAudioFormat.channelCount.coerceAtLeast(1)
-        encoding = inputAudioFormat.encoding
-        z1 = DoubleArray(BANDS.size * channels)
-        z2 = DoubleArray(BANDS.size * channels)
+        inputEncoding = inputAudioFormat.encoding
+        if (z1.size != BANDS.size * channels) {
+            z1 = DoubleArray(BANDS.size * channels)
+            z2 = DoubleArray(BANDS.size * channels)
+        } else {
+            z1.fill(0.0)
+            z2.fill(0.0)
+        }
         character.reset()
-        reverb = AndroidFreeverb(sampleRate).also {
+        if (reverb == null || reverbSampleRate != sampleRate) {
+            reverb = AndroidFreeverb(sampleRate)
+            reverbSampleRate = sampleRate
+        } else {
+            reverb?.reset()
+        }
+        reverb?.let {
             it.enabled = reverbEnabled
             it.decay = reverbDecay
             it.mix = reverbAmount
@@ -159,31 +173,47 @@ class ToneProcessor : BaseAudioProcessor() {
         }
         val bytes = inputBuffer.remaining()
         if (bytes == 0) return
-        val output = replaceOutputBuffer(bytes)
+
+        inputBuffer.order(ByteOrder.nativeOrder())
+        val isFloatIn = inputEncoding == C.ENCODING_PCM_FLOAT
+        val count = if (isFloatIn) bytes / 4 else bytes / 2
+        if (count <= 0) {
+            inputBuffer.position(inputBuffer.limit())
+            return
+        }
+
+        val output = replaceOutputBuffer(count * 2)
         val reverbActive = reverbEnabled && reverbAmount > 0.001f
         val untouched = !enabled && abs(level - 1f) < 0.001f && !character.active && !reverbActive
         if (untouched) {
             reverb?.markOff()
-            output.put(inputBuffer)
+            if (!isFloatIn) {
+                output.put(inputBuffer)
+            } else {
+                for (i in 0 until count) {
+                    val s = inputBuffer.getFloat()
+                    val clamped = if (s.isFinite()) (s * 32_768f).roundToInt().coerceIn(-32_768, 32_767) else 0
+                    output.putShort(clamped.toShort())
+                }
+            }
             output.flip()
             return
         }
 
-        inputBuffer.order(ByteOrder.nativeOrder())
-        if (encoding == C.ENCODING_PCM_FLOAT) {
-            val count = bytes / 4
-            if (scratch.size < count) scratch = FloatArray(count)
-            for (i in 0 until count) scratch[i] = inputBuffer.getFloat()
-            process(scratch, count)
-            for (i in 0 until count) output.putFloat(scratch[i])
-        } else {
-            val count = bytes / 2
-            if (scratch.size < count) scratch = FloatArray(count)
-            for (i in 0 until count) scratch[i] = inputBuffer.getShort() / 32_768f
-            process(scratch, count)
+        if (scratch.size < count) scratch = FloatArray(count)
+        if (isFloatIn) {
             for (i in 0 until count) {
-                output.putShort((scratch[i] * 32_767f).coerceIn(-32_768f, 32_767f).toInt().toShort())
+                val s = inputBuffer.getFloat()
+                scratch[i] = if (s.isFinite()) s else 0f
             }
+        } else {
+            for (i in 0 until count) scratch[i] = inputBuffer.getShort() / 32_768f
+        }
+        process(scratch, count)
+        for (i in 0 until count) {
+            val s = scratch[i]
+            val sample = if (s.isFinite()) (s * 32_767f).coerceIn(-32_768f, 32_767f).roundToInt() else 0
+            output.putShort(sample.toShort())
         }
         output.flip()
     }
@@ -197,7 +227,10 @@ class ToneProcessor : BaseAudioProcessor() {
             raised = true
         }
         if (reverbEnabled && reverbAmount > 0.001f) {
-            val rv = reverb ?: AndroidFreeverb(sampleRate).also { reverb = it }
+            val rv = reverb ?: AndroidFreeverb(sampleRate).also {
+                reverb = it
+                reverbSampleRate = sampleRate
+            }
             rv.enabled = true
             rv.decay = reverbDecay
             rv.mix = reverbAmount
@@ -209,6 +242,10 @@ class ToneProcessor : BaseAudioProcessor() {
         if (raised) {
             for (i in 0 until count) {
                 val x = buffer[i]
+                if (!x.isFinite()) {
+                    buffer[i] = 0f
+                    continue
+                }
                 val magnitude = abs(x)
                 if (magnitude > KNEE) {
                     buffer[i] = sign(x) * (KNEE + (1f - KNEE) * tanh((magnitude - KNEE) / (1f - KNEE)))
@@ -236,9 +273,16 @@ class ToneProcessor : BaseAudioProcessor() {
                     for (channel in 0 until channels) {
                         val k = band * channels + channel
                         val x = buffer[i + channel].toDouble()
-                        val y = c0 * x + z1[k]
-                        z1[k] = c1 * x - d1 * y + z2[k]
-                        z2[k] = c2 * x - d2 * y
+                        var y = c0 * x + z1[k]
+                        var nextZ1 = c1 * x - d1 * y + z2[k]
+                        var nextZ2 = c2 * x - d2 * y
+                        if (!y.isFinite() || !nextZ1.isFinite() || !nextZ2.isFinite()) {
+                            y = x
+                            nextZ1 = 0.0
+                            nextZ2 = 0.0
+                        }
+                        z1[k] = nextZ1
+                        z2[k] = nextZ2
                         buffer[i + channel] = y.toFloat()
                     }
                     i += channels
@@ -392,6 +436,13 @@ internal class AndroidFreeverb(sampleRate: Int = 44_100) {
             for (p in PASSES.indices) {
                 roomLeft = allPass(passLeft[p], passAtLeft, p, roomLeft)
                 roomRight = allPass(passRight[p], passAtRight, p, roomRight)
+            }
+
+            if (!roomLeft.isFinite() || !roomRight.isFinite()) {
+                reset()
+                wasOn = true
+                roomLeft = 0f
+                roomRight = 0f
             }
 
             if (channels == 1) {
