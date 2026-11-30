@@ -1,12 +1,21 @@
 # Lucense
 
-A fast, local-first music player for **Windows**, **Linux**, and **Android *(WIP)*** that works on files you actually own, identifies songs it doesn't recognise, discovers new music, and never asks for an account, API key, or subscription.
+[![Latest Release](https://img.shields.io/github/v/release/Ethan-Lucent/Lucense?style=flat-square&color=7c3aed)](https://github.com/Ethan-Lucent/Lucense/releases/latest)
+[![Website](https://img.shields.io/badge/website-ethan--lucent.github.io%2FLucense-22d3ee?style=flat-square)](https://ethan-lucent.github.io/Lucense/)
+[![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20%7C%20Android-a78bfa?style=flat-square)](https://github.com/Ethan-Lucent/Lucense/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-22c55e?style=flat-square)](LICENSE)
 
-It started as one workflow — *share a song from Telegram and it stays in your library* — and grew into a full desktop music suite with a shared core across platforms.
+**Lucense** is an **open-source, local-first cross-platform music player** for **Windows**, **Linux**, and **Android**, built with **Kotlin** and **Compose Multiplatform**. It combines a customizable **Hybrid Liquid Glass UI** and audio-reactive shaders with a music-grade real-time DSP engine, Shazam acoustic identification, synced & translated lyrics, and built-in `yt-dlp` downloads — with no account, no API keys, no telemetry, and no subscription.
 
-**[Download the latest release →](https://github.com/Ethan-Lucent/Lucense/releases/latest)**
+- **Open source & local-first** — MIT-licensed, works directly on audio files you own, zero cloud lock-in
+- **Cross-platform Kotlin architecture** — shared JVM core (`shared/`) powering Windows, Linux (Compose Multiplatform / Skiko), and Android (Jetpack Compose / Media3)
+- **Hybrid Liquid Glass UI & 19 theme families** — refractive optical glass surfaces, dynamic cover-derived accents, custom wallpapers, and SkSL/AGSL audio-reactive backdrops
+- **Music-grade audio engine** — gapless playback, crossfade, ReplayGain/R128 loudness levelling, WSOLA + Kaiser-sinc speed/pitch presets, 10-band EQ + AutoEQ, simultaneous multi-device output, and Windows SMTC / Linux MPRIS media controls
+- **Identify, discover & sync** — Shazam peak fingerprinting, 2,200+ MusicBrainz genres, synced LRC + inline translation, `yt-dlp`/`spotdl` downloads, and local Wi-Fi LAN Sync
 
-> **Platform status:** **Windows** and **Linux** are feature-complete desktop builds with full visual and DPI scaling parity. **Android** is actively in development (**WIP**) — core playback, library, identification, downloads, and Telegram sharing are in progress.
+**[Visit the Website →](https://ethan-lucent.github.io/Lucense/)** &nbsp;·&nbsp; **[Download Latest Release →](https://github.com/Ethan-Lucent/Lucense/releases/latest)** &nbsp;·&nbsp; **GitHub:** [github.com/Ethan-Lucent/Lucense](https://github.com/Ethan-Lucent/Lucense)
+
+> **Platform status:** **Windows** and **Linux** are full desktop releases with 1:1 visual and DPI scaling parity. **Android** ships signed APKs (`universal`, `arm64-v8a`, `armeabi-v7a`) with Liquid Glass library rows, WSOLA/Kaiser-sinc Slowed DSP, Downloads scanning, LAN Sync, and Android Auto, and continues to evolve alongside desktop.
 
 ---
 
