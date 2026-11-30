@@ -9,6 +9,7 @@ import android.provider.OpenableColumns
 import android.util.Log
 import com.exo.musicplayer.data.db.MusicDatabase
 import com.exo.musicplayer.data.db.Track
+import com.exo.musicplayer.musicApp
 import com.exo.musicplayer.util.AudioTypes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -27,6 +28,9 @@ sealed interface ImportResult {
     data class Duplicate(val existing: Track) : ImportResult {
         override val displayName: String get() = existing.title
     }
+
+    /** Previously removed by the user with "don't re-add on scan". */
+    data class SkippedExcluded(override val displayName: String?) : ImportResult
 
     data class Rejected(override val displayName: String?, val reason: String) : ImportResult
     data class Failed(override val displayName: String?, val error: Throwable) : ImportResult
@@ -67,8 +71,13 @@ class TrackImporter(private val context: Context) {
     suspend fun import(
         uri: Uri,
         sourceApp: String?,
-        mimeHint: String? = null
+        mimeHint: String? = null,
+        respectExclusions: Boolean = false
     ): ImportResult = withContext(Dispatchers.IO) {
+        val removed = context.musicApp.removedTracks
+        if (respectExclusions && removed.isExcludedUri(uri)) {
+            return@withContext ImportResult.SkippedExcluded(uri.lastPathSegment)
+        }
         val resolver = context.contentResolver
         val meta = queryOpenable(resolver, uri)
         val displayName = meta.first
@@ -107,8 +116,17 @@ class TrackImporter(private val context: Context) {
                 )
             }
 
+            if (respectExclusions && removed.isExcludedHash(hash)) {
+                return@withContext ImportResult.SkippedExcluded(displayName)
+            }
+            if (!respectExclusions) {
+                // User explicitly re-added or downloaded this song: lift any previous scan exclusion.
+                removed.unexclude(hash, uri)
+            }
+
             // Re-sharing the same song is common; keep one copy.
             db.trackDao().findByHash(hash)?.let { existing ->
+                removed.recordSourceUri(hash, uri)
                 return@withContext ImportResult.Duplicate(existing)
             }
 
@@ -157,6 +175,7 @@ class TrackImporter(private val context: Context) {
                 levelPeak = replayGain?.effectivePeak
             )
             val id = db.trackDao().insert(track)
+            removed.recordSourceUri(hash, uri)
             ImportResult.Imported(track.copy(id = id))
         } catch (t: Throwable) {
             Log.w(TAG, "Import failed for $uri", t)

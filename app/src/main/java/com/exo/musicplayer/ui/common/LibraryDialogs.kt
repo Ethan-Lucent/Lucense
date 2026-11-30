@@ -19,9 +19,11 @@ import androidx.compose.material.icons.automirrored.filled.Label
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Healing
 import androidx.compose.material.icons.filled.Lyrics
+import androidx.compose.material.icons.filled.RemoveCircleOutline
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Tune
@@ -435,18 +437,122 @@ fun RateDialog(track: Track, onRate: (Int) -> Unit, onDismiss: () -> Unit) {
     )
 }
 
-/** Deleting removes the file itself, so it asks first. */
+/**
+ * Asks the user whether to only remove the track(s) from Lucense (keeping the
+ * file on device storage and skipping it on future scans) or permanently delete
+ * the audio file(s) from device storage as well.
+ */
 @Composable
-fun ConfirmDeleteDialog(tracks: List<Track>, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+fun ConfirmDeleteDialog(
+    tracks: List<Track>,
+    onRemoveKeepFile: () -> Unit,
+    onDeleteFromFiles: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val single = tracks.size == 1
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
-            Text(if (tracks.size == 1) "Delete \"${tracks.first().title}\"?" else "Delete ${tracks.size} songs?")
+            Text(
+                text = if (single) "Remove \"${tracks.first().title}\"?" else "Remove ${tracks.size} songs?",
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
         },
         text = {
-            Text("The ${if (tracks.size == 1) "file goes" else "files go"} from the phone, along with plays, ratings and lyrics.")
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = if (single) {
+                        "Choose how you want to remove this song:"
+                    } else {
+                        "Choose how you want to remove these ${tracks.size} songs:"
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable(onClick = onRemoveKeepFile)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.RemoveCircleOutline,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = "Remove from Lucense",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = if (single) {
+                                    "Keeps the file on your device and won't re-add it on future scans."
+                                } else {
+                                    "Keeps the files on your device and won't re-add them on future scans."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+
+                Surface(
+                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.6f),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable(onClick = onDeleteFromFiles)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.DeleteForever,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = "Delete from device files",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = if (single) {
+                                    "Removes from Lucense and permanently deletes the audio file from storage."
+                                } else {
+                                    "Removes from Lucense and permanently deletes the audio files from storage."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                        }
+                    }
+                }
+            }
         },
-        confirmButton = { TextButton(onClick = onConfirm) { Text("Delete") } },
+        confirmButton = {},
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
 }

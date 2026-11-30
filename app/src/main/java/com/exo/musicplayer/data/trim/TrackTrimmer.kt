@@ -61,6 +61,7 @@ class TrackTrimmer(private val context: Context) {
                 when (val result = context.musicApp.importer.import(Uri.fromFile(out), sourceApp = "Trim")) {
                     is ImportResult.Imported -> result.track
                     is ImportResult.Duplicate -> result.existing
+                    is ImportResult.SkippedExcluded -> error("Trimmed file was skipped.")
                     is ImportResult.Rejected -> error(result.reason)
                     is ImportResult.Failed -> throw result.error
                 }

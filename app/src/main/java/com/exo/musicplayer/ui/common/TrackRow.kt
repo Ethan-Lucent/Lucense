@@ -62,7 +62,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.exo.musicplayer.data.db.Track
 import com.exo.musicplayer.data.library.GroupKeys
-import com.exo.musicplayer.ui.theme.liquidGlassSurface
+import com.exo.musicplayer.ui.theme.liquidGlassRow
 import com.exo.musicplayer.util.asDuration
 
 /**
@@ -114,7 +114,7 @@ fun TrackRow(
     removeLabel: String = "Remove from playlist",
     /** Leading position number, for album and playlist views. */
     number: Int? = null,
-    artSize: Dp = 48.dp,
+    artSize: Dp = 50.dp,
     /** When true (on an artist page), shows the song's album name in the subtitle. */
     subtitleAlbum: Boolean = false
 ) {
@@ -126,8 +126,8 @@ fun TrackRow(
         modifier = modifier
             .fillMaxWidth()
             // Right margin keeps the 3-dot menu completely clear of the right-edge drag scrollbar.
-            .padding(start = 12.dp, end = 20.dp, top = 3.dp, bottom = 3.dp)
-            .liquidGlassSurface(
+            .padding(start = 10.dp, end = 20.dp, top = 2.dp, bottom = 2.dp)
+            .liquidGlassRow(
                 shape = rowShape,
                 highlighted = isCurrent,
                 selected = isSelected
@@ -136,7 +136,7 @@ fun TrackRow(
                 onClick = onClick,
                 onLongClick = { if (onLongPress != null) onLongPress() else sheetOpen = true }
             )
-            .padding(start = 10.dp, end = 2.dp, top = 6.dp, bottom = 6.dp),
+            .padding(start = 8.dp, end = 2.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (isCurrent) {
@@ -144,7 +144,7 @@ fun TrackRow(
                 Modifier
                     .padding(end = 8.dp)
                     .width(3.dp)
-                    .height(26.dp)
+                    .height(28.dp)
                     .clip(RoundedCornerShape(999.dp))
                     .background(MaterialTheme.colorScheme.primary)
             )
@@ -158,13 +158,13 @@ fun TrackRow(
             )
         }
         Box {
-            Artwork(track = track, size = artSize, cornerRadius = 10.dp)
+            Artwork(track = track, size = artSize, cornerRadius = 11.dp)
             if (isSelected) {
                 Box(
                     Modifier
                         .matchParentSize()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.78f)),
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.80f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -176,7 +176,7 @@ fun TrackRow(
                 }
             }
         }
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(13.dp))
 
         Column(Modifier.weight(1f)) {
             Text(
@@ -187,6 +187,7 @@ fun TrackRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            Spacer(Modifier.height(1.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val secondary = remember(track.artist, track.album, track.durationMs, subtitleAlbum) {
                     buildString {
@@ -205,7 +206,7 @@ fun TrackRow(
                 Text(
                     text = secondary,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.88f),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.82f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)
@@ -241,15 +242,20 @@ fun TrackRow(
             Icon(
                 imageVector = Icons.Default.Favorite,
                 contentDescription = "Favourite",
-                tint = MaterialTheme.colorScheme.primary,
+                tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.90f),
                 modifier = Modifier
                     .padding(start = 6.dp)
-                    .size(16.dp)
+                    .size(15.dp)
             )
         }
 
-        IconButton(onClick = { sheetOpen = true }) {
-            Icon(Icons.Default.MoreVert, contentDescription = "More for ${track.title}")
+        IconButton(onClick = { sheetOpen = true }, modifier = Modifier.size(40.dp)) {
+            Icon(
+                Icons.Default.MoreVert,
+                contentDescription = "More for ${track.title}",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                modifier = Modifier.size(20.dp)
+            )
         }
     }
 
@@ -406,8 +412,8 @@ fun TrackActionSheet(
                     Icons.Default.Share
                 ) { onDismiss(); actions.share(track) }
                 SheetActionRow(
-                    "Delete from library…",
-                    "Removes the audio file from the phone along with its plays and ratings.",
+                    "Remove or delete…",
+                    "Remove from Lucense or permanently delete the audio file from storage.",
                     Icons.Default.Delete,
                     tint = MaterialTheme.colorScheme.error
                 ) { onDismiss(); actions.delete(track) }

@@ -598,6 +598,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
             var added = 0
             var duplicates = 0
+            var excluded = 0
             var failed = 0
             if (!quiet) _bulk.value = BulkProgress(total = found.size)
             val source = if (downloadsOnly) "Downloads" else "Device storage"
@@ -614,23 +615,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         currentName = item.name
                     )
                 }
-                when (app.importer.import(item.uri, sourceApp = source)) {
+                when (app.importer.import(item.uri, sourceApp = source, respectExclusions = true)) {
                     is ImportResult.Imported -> added++
                     is ImportResult.Duplicate -> duplicates++
+                    is ImportResult.SkippedExcluded -> excluded++
                     else -> failed++
                 }
             }
 
             _bulk.value = null
             if (!quiet || added > 0) {
-                _notice.value = summarise(added, duplicates, failed)
+                _notice.value = summarise(added, duplicates, failed, excluded)
             }
         }
     }
 
-    private fun summarise(added: Int, duplicates: Int, failed: Int): String = buildString {
+    private fun summarise(added: Int, duplicates: Int, failed: Int, excluded: Int = 0): String = buildString {
         append(if (added == 1) "Added 1 song" else "Added $added songs")
         if (duplicates > 0) append(", $duplicates already in library")
+        if (excluded > 0) append(", $excluded previously removed")
         if (failed > 0) append(", $failed skipped")
     }
 
@@ -1345,6 +1348,67 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun deleteTrack(track: Track) = viewModelScope.launch {
         playback.evictTrack(track.id)
         library.deleteTrack(track)
+    }
+
+    /**
+     * Removes [tracks] from Lucense and records them in [com.exo.musicplayer.data.ingest.RemovedTracksStore]
+     * so future Downloads, device storage, and watched-folder scans skip them while keeping the
+     * original files on device storage.
+     */
+    fun removeFromLibraryExcluding(tracks: List<Track>, clearSelection: Boolean = false) =
+        viewModelScope.launch {
+            var removed = 0
+            for (track in tracks) {
+                playback.evictTrack(track.id)
+                app.removedTracks.exclude(track)
+                runCatching { library.deleteTrack(track) }.onSuccess { removed++ }
+            }
+            if (clearSelection) clearSelection()
+            if (removed > 0) {
+                _notice.value = if (removed == 1) {
+                    "Removed \"${tracks.first().title}\" — won't be re-added on future scans."
+                } else {
+                    "Removed $removed songs — won't be re-added on future scans."
+                }
+            }
+        }
+
+    /**
+     * Finalizes a "Delete from device files" action after any system MediaStore deletion completes:
+     * deletes any SAF document URIs, removes Lucense's library rows & private copies, and clears
+     * remembered source URIs.
+     */
+    fun finalizeDeleteFromFiles(
+        tracks: List<Track>,
+        safUris: List<Uri> = emptyList(),
+        externalDeletedCount: Int = 0,
+        clearSelection: Boolean = false
+    ) = viewModelScope.launch {
+        val safDeleted = if (safUris.isNotEmpty()) {
+            app.removedTracks.deleteSafDocuments(safUris)
+        } else {
+            0
+        }
+        var removed = 0
+        for (track in tracks) {
+            playback.evictTrack(track.id)
+            app.removedTracks.forgetSourceUri(track.contentHash)
+            runCatching { library.deleteTrack(track) }.onSuccess { removed++ }
+        }
+        if (clearSelection) clearSelection()
+        val totalExternal = externalDeletedCount + safDeleted
+        if (removed > 0) {
+            _notice.value = when {
+                removed == 1 && totalExternal > 0 -> "Deleted \"${tracks.first().title}\" from device files."
+                removed == 1 -> "Deleted \"${tracks.first().title}\"."
+                totalExternal > 0 -> "Deleted $removed songs from device files."
+                else -> "Deleted $removed songs."
+            }
+        }
+    }
+
+    fun showNotice(message: String) {
+        _notice.value = message
     }
 
     /** Puts a song's details back to whatever its own file says. */

@@ -3,8 +3,11 @@ package com.exo.musicplayer.ui.library
 import com.exo.musicplayer.data.NameSearch
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
@@ -91,6 +94,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -114,6 +118,7 @@ import com.exo.musicplayer.ui.common.ArtworkLarge
 import com.exo.musicplayer.ui.common.FastScrollBox
 import com.exo.musicplayer.ui.common.TrackRow
 import com.exo.musicplayer.ui.theme.FrostedFieldBox
+import com.exo.musicplayer.ui.theme.GlassCircleButton
 import com.exo.musicplayer.ui.theme.glassTextFieldColors
 import com.exo.musicplayer.ui.theme.liquidGlassSurface
 import com.exo.musicplayer.util.asDuration
@@ -251,21 +256,39 @@ fun LibraryScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 4.dp)
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
                         .liquidGlassSurface(shape = RoundedCornerShape(999.dp))
-                        .padding(3.dp),
-                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     LibraryView.entries.forEach { entry ->
                         val active = view == entry
+                        val bg by animateColorAsState(
+                            targetValue = if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else Color.Transparent,
+                            animationSpec = tween(180),
+                            label = "viewTabBg"
+                        )
+                        val fg by animateColorAsState(
+                            targetValue = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            animationSpec = tween(180),
+                            label = "viewTabFg"
+                        )
                         Box(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(34.dp)
                                 .clip(RoundedCornerShape(999.dp))
-                                .background(
-                                    if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.24f)
-                                    else Color.Transparent
+                                .background(bg)
+                                .then(
+                                    if (active) {
+                                        Modifier.border(
+                                            0.6.dp,
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.40f),
+                                            RoundedCornerShape(999.dp)
+                                        )
+                                    } else {
+                                        Modifier
+                                    }
                                 )
                                 .clickable { onViewChange(entry) },
                             contentAlignment = Alignment.Center
@@ -274,7 +297,7 @@ fun LibraryScreen(
                                 text = entry.label,
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                                color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = fg,
                                 maxLines = 1
                             )
                         }
@@ -382,17 +405,17 @@ private fun Header(
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(start = 18.dp, end = 6.dp, top = 6.dp, bottom = 2.dp),
+            .padding(start = 18.dp, end = 16.dp, top = 10.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Row(
             modifier = Modifier.weight(1f),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
                 text = "Library",
-                style = MaterialTheme.typography.headlineSmall,
+                style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold
             )
             if (!countLabel.isNullOrBlank()) {
@@ -402,21 +425,28 @@ private fun Header(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
                         .liquidGlassSurface(shape = RoundedCornerShape(999.dp))
-                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                        .padding(horizontal = 9.dp, vertical = 3.dp)
                 )
             }
         }
-        if (onSearch != null) {
-            IconButton(onClick = onSearch) {
-                Icon(
-                    imageVector = if (searchOpen) Icons.Default.Clear else Icons.Default.Search,
-                    contentDescription = if (searchOpen) "Close search" else "Search"
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (onSearch != null) {
+                GlassCircleButton(
+                    icon = if (searchOpen) Icons.Default.Clear else Icons.Default.Search,
+                    contentDescription = if (searchOpen) "Close search" else "Search",
+                    active = searchOpen,
+                    onClick = onSearch
                 )
             }
-        }
-        AddMenu(onAddFiles, onAddFolder, onScanDownloads, onScanAllAudio, onOpenDownload, onOpenTools)
-        IconButton(onClick = onOpenSettings) {
-            Icon(Icons.Default.Settings, contentDescription = "Settings")
+            AddMenu(onAddFiles, onAddFolder, onScanDownloads, onScanAllAudio, onOpenDownload, onOpenTools)
+            GlassCircleButton(
+                icon = Icons.Default.Settings,
+                contentDescription = "Settings",
+                onClick = onOpenSettings
+            )
         }
     }
 }
@@ -526,28 +556,60 @@ private fun SongsView(
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .padding(start = 12.dp, end = 16.dp, top = 4.dp, bottom = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(start = 16.dp, end = 20.dp, top = 6.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (!searching) {
-                        Button(
-                            onClick = { onShuffle(tracks) },
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
-                            modifier = Modifier.height(36.dp)
+                        val pillShape = RoundedCornerShape(999.dp)
+                        Row(
+                            modifier = Modifier
+                                .height(36.dp)
+                                .shadow(
+                                    elevation = 10.dp,
+                                    shape = pillShape,
+                                    ambientColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
+                                    spotColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                                )
+                                .clip(pillShape)
+                                .background(MaterialTheme.colorScheme.primary)
+                                .clickable { onShuffle(tracks) }
+                                .padding(horizontal = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Icon(Icons.Default.Shuffle, null, Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Shuffle", style = MaterialTheme.typography.labelLarge)
+                            Icon(
+                                Icons.Default.Shuffle,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                "Shuffle",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
                         }
-                        Spacer(Modifier.width(8.dp))
-                        FilledTonalButton(
-                            onClick = { onPlayFrom(tracks, 0) },
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
-                            modifier = Modifier.height(36.dp)
+                        Row(
+                            modifier = Modifier
+                                .height(36.dp)
+                                .liquidGlassSurface(shape = pillShape)
+                                .clickable { onPlayFrom(tracks, 0) }
+                                .padding(horizontal = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
-                            Icon(Icons.Default.PlayArrow, null, Modifier.size(17.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Play", style = MaterialTheme.typography.labelLarge)
+                            Icon(
+                                Icons.Default.PlayArrow,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(17.dp)
+                            )
+                            Text(
+                                "Play",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
                         }
                     } else {
                         Text(
@@ -557,7 +619,7 @@ private fun SongsView(
                             },
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(start = 4.dp)
+                            modifier = Modifier.padding(start = 2.dp)
                         )
                     }
                     Spacer(Modifier.weight(1f))
@@ -565,17 +627,14 @@ private fun SongsView(
                         SortChip(sort.label, LibrarySort.entries.map { it to it.label }, sort, onSortChange)
                     }
                     if (playingIndex >= 0) {
-                        IconButton(
-                            onClick = { scope.launch { listState.animateScrollToItem(playingIndex + headerItems) } },
-                            modifier = Modifier.size(36.dp)
-                        ) {
-                            Icon(
-                                Icons.Default.MyLocation,
-                                contentDescription = "Jump to playing song",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
+                        GlassCircleButton(
+                            icon = Icons.Default.MyLocation,
+                            contentDescription = "Jump to playing song",
+                            size = 36.dp,
+                            iconSize = 17.dp,
+                            active = true,
+                            onClick = { scope.launch { listState.animateScrollToItem(playingIndex + headerItems) } }
+                        )
                     }
                 }
             }
@@ -606,11 +665,29 @@ private fun <T> SortChip(
     onChange: (T) -> Unit
 ) {
     var open by remember { mutableStateOf(false) }
+    val chipShape = RoundedCornerShape(999.dp)
     Box {
-        TextButton(onClick = { open = true }) {
-            Icon(Icons.AutoMirrored.Filled.Sort, null, Modifier.size(18.dp))
-            Spacer(Modifier.width(6.dp))
-            Text(label, maxLines = 1)
+        Row(
+            modifier = Modifier
+                .height(36.dp)
+                .liquidGlassSurface(shape = chipShape)
+                .clickable { open = true }
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Icon(
+                Icons.AutoMirrored.Filled.Sort,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(16.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1
+            )
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             Text(
@@ -775,10 +852,10 @@ private fun GroupGrid(
     ) {
         items(groups, key = { it.key }) { group ->
             val picked = group.key in pickedKeys
+            val cardShape = RoundedCornerShape(16.dp)
             Column(
                 Modifier
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(if (picked) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else Color.Transparent)
+                    .liquidGlassSurface(shape = cardShape, selected = picked)
                     .combinedClickable(
                         onClick = {
                             if (pickedKeys.isNotEmpty()) {
@@ -791,15 +868,14 @@ private fun GroupGrid(
                             pickedKeys = if (picked) pickedKeys - group.key else pickedKeys + group.key
                         }
                     )
-                    .padding(6.dp),
+                    .padding(10.dp),
                 horizontalAlignment = if (isAlbum) Alignment.Start else Alignment.CenterHorizontally
             ) {
                 Box {
                     ArtworkLarge(
                         track = group.cover,
-                        modifier = Modifier
-                            .aspectRatio(1f)
-                            .then(if (isAlbum) Modifier else Modifier.clip(CircleShape))
+                        shape = if (isAlbum) RoundedCornerShape(12.dp) else CircleShape,
+                        modifier = Modifier.aspectRatio(1f)
                     )
                     if (picked) {
                         Box(
@@ -877,9 +953,12 @@ private fun AddMenu(
 ) {
     var open by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { open = true }) {
-            Icon(Icons.Default.Add, contentDescription = "Add or manage songs")
-        }
+        GlassCircleButton(
+            icon = Icons.Default.Add,
+            contentDescription = "Add or manage songs",
+            active = open,
+            onClick = { open = true }
+        )
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             DropdownMenuItem(
                 text = { Text("Download from a link…") },
@@ -1043,7 +1122,7 @@ private fun SelectionBar(
                             onClick = { more = false; actions.zip() }
                         )
                         DropdownMenuItem(
-                            text = { Text("Delete from library…") },
+                            text = { Text("Remove or delete…") },
                             leadingIcon = { Icon(Icons.Default.Delete, null) },
                             onClick = { more = false; actions.delete() }
                         )

@@ -40,6 +40,9 @@ class MusicApp : Application() {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     val library: LibraryRepository by lazy { LibraryRepository(this) }
+    val removedTracks: com.exo.musicplayer.data.ingest.RemovedTracksStore by lazy {
+        com.exo.musicplayer.data.ingest.RemovedTracksStore(this)
+    }
     val importer: TrackImporter by lazy { TrackImporter(this) }
     val watchedFolders: com.exo.musicplayer.data.ingest.WatchedFolders by lazy {
         com.exo.musicplayer.data.ingest.WatchedFolders(this)
