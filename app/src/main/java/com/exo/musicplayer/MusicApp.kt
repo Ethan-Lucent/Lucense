@@ -61,6 +61,16 @@ class MusicApp : Application() {
     val youtubeCookies: com.exo.musicplayer.data.download.YouTubeCookies by lazy {
         com.exo.musicplayer.data.download.YouTubeCookies(this)
     }
+    /** Shared across Download, Discover, and Identify so runtime init and caches are reused. */
+    val downloader: com.exo.musicplayer.data.download.YtDlpDownloader by lazy {
+        com.exo.musicplayer.data.download.YtDlpDownloader(this)
+    }
+    val piped: com.exo.musicplayer.data.youtube.PipedYouTubeBackend by lazy {
+        com.exo.musicplayer.data.youtube.PipedYouTubeBackend()
+    }
+    val youtubeBackend: com.exo.musicplayer.data.youtube.AndroidYouTubeBackend by lazy {
+        com.exo.musicplayer.data.youtube.AndroidYouTubeBackend(downloader, piped)
+    }
     val sleep: SleepTimer by lazy { SleepTimer() }
 
     /** The running player service, while there is one. */
@@ -106,6 +116,10 @@ class MusicApp : Application() {
         // Bound straight away, so the service is up - and has put back what
         // was playing last time - before anything on screen asks for it.
         playback.connect()
+        // Precompute the Kaiser-sinc window table off the playback & UI threads.
+        appScope.launch(Dispatchers.Default) {
+            com.exo.musicplayer.playback.MusicSpeedPitchProcessor.warmUp()
+        }
         appScope.launch {
             // Defer cold-start housekeeping so first frame & playback bind get full I/O priority.
             kotlinx.coroutines.delay(4_000L)
@@ -121,6 +135,14 @@ class MusicApp : Application() {
                     importer = importer,
                     downloadsOnly = true
                 )
+            }
+            // Pre-warm bundled Python/yt-dlp/FFmpeg off the UI thread so the first
+            // preview or download doesn't stall unpacking binaries, and refresh stale
+            // yt-dlp silently in the background instead of blocking a download.
+            launch(Dispatchers.IO) {
+                if (downloader.ensureReady() && downloader.stale) {
+                    downloader.updateIfStale()
+                }
             }
         }
     }

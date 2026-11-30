@@ -1,6 +1,7 @@
 package com.exo.musicplayer.ui.settings
 
 import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -15,6 +16,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -53,12 +56,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -74,6 +79,11 @@ import com.exo.musicplayer.data.download.DownloadProxy
 import com.exo.musicplayer.data.ingest.WatchedFolder
 import com.exo.musicplayer.data.lyrics.LyricsTerm
 import com.exo.musicplayer.ui.UpdateState
+import com.exo.musicplayer.ui.theme.FrostedFieldBox
+import com.exo.musicplayer.ui.theme.glassTextFieldColors
+import com.exo.musicplayer.ui.theme.liquidGlassSurface
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** The Settings page's tabs, matching desktop's grouping for mobile-applicable sections. */
 enum class SettingsTab(val label: String) {
@@ -223,27 +233,33 @@ fun SettingsScreen(values: SettingsValues, actions: SettingsActions, modifier: M
             Text(text = "Settings", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
         }
 
-        OutlinedTextField(
-            value = query,
-            onValueChange = {
-                query = it
-                pendingAdvanced = null
-            },
-            placeholder = { Text("Search settings") },
-            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-            trailingIcon = {
-                if (query.isNotEmpty()) {
-                    IconButton(onClick = { query = ""; pendingAdvanced = null }) {
-                        Icon(Icons.Default.Close, contentDescription = "Clear search")
-                    }
-                }
-            },
-            singleLine = true,
-            shape = MaterialTheme.shapes.large,
+        FrostedFieldBox(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 6.dp)
-        )
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+            shape = MaterialTheme.shapes.large
+        ) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = {
+                    query = it
+                    pendingAdvanced = null
+                },
+                placeholder = { Text("Search settings") },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (query.isNotEmpty()) {
+                        IconButton(onClick = { query = ""; pendingAdvanced = null }) {
+                            Icon(Icons.Default.Close, contentDescription = "Clear search")
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = MaterialTheme.shapes.large,
+                colors = glassTextFieldColors(),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
 
         pendingAdvanced?.let { entry ->
             Surface(
@@ -377,6 +393,7 @@ fun SettingsScreen(values: SettingsValues, actions: SettingsActions, modifier: M
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LibrarySettingsTab(values: SettingsValues, actions: SettingsActions) {
     Section("Downloads folder & device music")
@@ -468,14 +485,34 @@ private fun LibrarySettingsTab(values: SettingsValues, actions: SettingsActions)
             if (values.lyricsTerm == LyricsTerm.CUSTOM) {
                 Spacer(Modifier.height(8.dp))
                 var pattern by remember(values.lyricsPattern) { mutableStateOf(values.lyricsPattern) }
-                OutlinedTextField(
-                    value = pattern,
-                    onValueChange = { pattern = it; actions.onLyricsPattern(it) },
-                    label = { Text("Pattern") },
-                    supportingText = { Text("{artist}  {title}  {album}  {file}") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                val bringIntoView = remember { BringIntoViewRequester() }
+                val scope = rememberCoroutineScope()
+                FrostedFieldBox(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .bringIntoViewRequester(bringIntoView),
+                    shape = MaterialTheme.shapes.medium
+                ) {
+                    OutlinedTextField(
+                        value = pattern,
+                        onValueChange = { pattern = it; actions.onLyricsPattern(it) },
+                        label = { Text("Pattern") },
+                        supportingText = { Text("{artist}  {title}  {album}  {file}") },
+                        singleLine = true,
+                        shape = MaterialTheme.shapes.medium,
+                        colors = glassTextFieldColors(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onFocusChanged { state ->
+                                if (state.isFocused) {
+                                    scope.launch {
+                                        delay(220)
+                                        bringIntoView.bringIntoView()
+                                    }
+                                }
+                            }
+                    )
+                }
             }
         }
         Setting(
@@ -598,6 +635,7 @@ private fun AppearanceSettingsTab(values: SettingsValues, actions: SettingsActio
     )
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun DownloadsSettingsTab(values: SettingsValues, actions: SettingsActions) {
     LinkRow(
@@ -640,24 +678,44 @@ private fun DownloadsSettingsTab(values: SettingsValues, actions: SettingsAction
             // Seeded once: following the saved, trimmed value would fight the typing.
             var proxy by remember { mutableStateOf(values.downloadProxy) }
             val valid = proxy.isBlank() || DownloadProxy.normalize(proxy) != null
-            OutlinedTextField(
-                value = proxy,
-                onValueChange = { proxy = it; actions.onDownloadProxy(it.trim()) },
-                label = { Text("Proxy") },
-                placeholder = { Text("socks5://127.0.0.1:10808") },
-                supportingText = {
-                    Text(
-                        when {
-                            proxy.isBlank() -> "Empty: downloads go the way everything else does."
-                            valid -> "Downloads go through ${DownloadProxy.normalize(proxy)}"
-                            else -> "Not a proxy: socks5, socks4 or http, with host:port. Ignored until fixed."
+            val bringIntoView = remember { BringIntoViewRequester() }
+            val scope = rememberCoroutineScope()
+            FrostedFieldBox(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .bringIntoViewRequester(bringIntoView),
+                shape = MaterialTheme.shapes.medium
+            ) {
+                OutlinedTextField(
+                    value = proxy,
+                    onValueChange = { proxy = it; actions.onDownloadProxy(it.trim()) },
+                    label = { Text("Proxy") },
+                    placeholder = { Text("socks5://127.0.0.1:10808") },
+                    supportingText = {
+                        Text(
+                            when {
+                                proxy.isBlank() -> "Empty: downloads go the way everything else does."
+                                valid -> "Downloads go through ${DownloadProxy.normalize(proxy)}"
+                                else -> "Not a proxy: socks5, socks4 or http, with host:port. Ignored until fixed."
+                            }
+                        )
+                    },
+                    isError = !valid,
+                    singleLine = true,
+                    shape = MaterialTheme.shapes.medium,
+                    colors = glassTextFieldColors(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged { state ->
+                            if (state.isFocused) {
+                                scope.launch {
+                                    delay(220)
+                                    bringIntoView.bringIntoView()
+                                }
+                            }
                         }
-                    )
-                },
-                isError = !valid,
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
+                )
+            }
         }
     }
 }
@@ -818,7 +876,13 @@ private fun Section(title: String) {
 
 @Composable
 private fun Setting(title: String, note: String?, content: @Composable () -> Unit) {
-    Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 4.dp)
+            .liquidGlassSurface(shape = RoundedCornerShape(14.dp))
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+    ) {
         Text(title, style = MaterialTheme.typography.bodyLarge)
         note?.let {
             Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -833,8 +897,10 @@ private fun SwitchSetting(title: String, note: String, checked: Boolean, onChang
     Row(
         Modifier
             .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 4.dp)
+            .liquidGlassSurface(shape = RoundedCornerShape(14.dp))
             .clickable { onChange(!checked) }
-            .padding(horizontal = 20.dp, vertical = 10.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
@@ -877,8 +943,10 @@ private fun LinkRow(icon: ImageVector, title: String, subtitle: String, onClick:
     Row(
         Modifier
             .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 4.dp)
+            .liquidGlassSurface(shape = RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 14.dp),
+            .padding(horizontal = 14.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))

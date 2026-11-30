@@ -12,9 +12,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -57,6 +59,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import com.exo.musicplayer.ui.theme.FrostedFieldBox
+import com.exo.musicplayer.ui.theme.glassTextFieldColors
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -200,7 +204,7 @@ fun SearchEverythingScreen(
     Surface(
         modifier = modifier
             .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.systemBars),
+            .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.ime)),
         color = MaterialTheme.colorScheme.background,
         contentColor = MaterialTheme.colorScheme.onBackground
     ) {
@@ -214,28 +218,34 @@ fun SearchEverythingScreen(
                 IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                 }
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    placeholder = { Text("Songs, albums, pages, settings — or paste a link", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                    trailingIcon = if (text.isNotEmpty()) {
-                        {
-                            IconButton(onClick = { text = "" }) {
-                                Icon(Icons.Default.Close, contentDescription = "Clear search")
+                FrostedFieldBox(
+                    modifier = Modifier.weight(1f),
+                    shape = MaterialTheme.shapes.large
+                ) {
+                    OutlinedTextField(
+                        value = text,
+                        onValueChange = { text = it },
+                        placeholder = { Text("Songs, albums, pages, settings — or paste a link", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                        trailingIcon = if (text.isNotEmpty()) {
+                            {
+                                IconButton(onClick = { text = "" }) {
+                                    Icon(Icons.Default.Close, contentDescription = "Clear search")
+                                }
                             }
-                        }
-                    } else null,
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = {
-                        results.firstOrNull()?.let(::runAndClose)
-                    }),
-                    shape = MaterialTheme.shapes.large,
-                    modifier = Modifier
-                        .weight(1f)
-                        .focusRequester(focus)
-                )
+                        } else null,
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = {
+                            results.firstOrNull()?.let(::runAndClose)
+                        }),
+                        shape = MaterialTheme.shapes.large,
+                        colors = glassTextFieldColors(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(focus)
+                    )
+                }
             }
 
             if (text.isBlank() && clipboardUrl != null) {

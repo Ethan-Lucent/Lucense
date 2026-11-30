@@ -4,6 +4,8 @@ import androidx.media3.common.MimeTypes
 import android.content.Context
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -33,6 +35,7 @@ import kotlinx.coroutines.launch
  * One of these serves every page, so only one preview plays at a time and the
  * small player at the bottom of the screen can pause or close it from anywhere.
  */
+@androidx.annotation.OptIn(UnstableApi::class)
 class YouTubePreviewPlayer(
     private val context: Context,
     private val scope: CoroutineScope
@@ -110,7 +113,14 @@ class YouTubePreviewPlayer(
                 return@launch
             }
 
-            val active = player ?: ExoPlayer.Builder(context).build().also { built ->
+            val active = player ?: ExoPlayer.Builder(context)
+                .setLoadControl(
+                    // Start preview playback after 500 ms buffered instead of ExoPlayer's 2.5 s default.
+                    DefaultLoadControl.Builder()
+                        .setBufferDurationsMs(15_000, 30_000, 500, 1_000)
+                        .build()
+                )
+                .build().also { built ->
                 built.addListener(object : Player.Listener {
                     override fun onPlaybackStateChanged(playbackState: Int) {
                         if (playbackState != Player.STATE_ENDED) return

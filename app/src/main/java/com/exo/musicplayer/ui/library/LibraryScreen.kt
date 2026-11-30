@@ -113,6 +113,8 @@ import com.exo.musicplayer.ui.TrackGroup
 import com.exo.musicplayer.ui.common.ArtworkLarge
 import com.exo.musicplayer.ui.common.FastScrollBox
 import com.exo.musicplayer.ui.common.TrackRow
+import com.exo.musicplayer.ui.theme.FrostedFieldBox
+import com.exo.musicplayer.ui.theme.glassTextFieldColors
 import com.exo.musicplayer.util.asDuration
 import kotlinx.coroutines.launch
 
@@ -417,23 +419,30 @@ private fun SongsView(
 
     AnimatedVisibility(visible = searchOpen) {
         Column {
-            OutlinedTextField(
-                value = query,
-                onValueChange = onQueryChange,
-                placeholder = { Text("Songs, artists, albums, or artist:… genre:…") },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                trailingIcon = if (query.isNotEmpty()) {
-                    { IconButton(onClick = { onQueryChange("") }) { Icon(Icons.Default.Close, "Clear search") } }
-                } else null,
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { onRememberSearch() }),
-                shape = MaterialTheme.shapes.large,
+            FrostedFieldBox(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp)
-                    .focusRequester(focus)
-            )
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                shape = MaterialTheme.shapes.large
+            ) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    placeholder = { Text("Songs, artists, albums, or artist:… genre:…") },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    trailingIcon = if (query.isNotEmpty()) {
+                        { IconButton(onClick = { onQueryChange("") }) { Icon(Icons.Default.Close, "Clear search") } }
+                    } else null,
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { onRememberSearch() }),
+                    shape = MaterialTheme.shapes.large,
+                    colors = glassTextFieldColors(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(focus)
+                )
+            }
             if (query.isBlank()) {
                 if (recentSearches.isNotEmpty()) {
                     Row(
@@ -610,22 +619,29 @@ private fun GroupGrid(
     BackHandler(enabled = pickedKeys.isNotEmpty()) { pickedKeys = emptySet() }
 
     AnimatedVisibility(visible = searchOpen) {
-        OutlinedTextField(
-            value = query,
-            onValueChange = onQueryChange,
-            placeholder = { Text(if (isAlbum) "Albums, or who they're by" else "Artists") },
-            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-            trailingIcon = if (query.isNotEmpty()) {
-                { IconButton(onClick = { onQueryChange("") }) { Icon(Icons.Default.Close, "Clear search") } }
-            } else null,
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            shape = MaterialTheme.shapes.large,
+        FrostedFieldBox(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp)
-                .focusRequester(focus)
-        )
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            shape = MaterialTheme.shapes.large
+        ) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                placeholder = { Text(if (isAlbum) "Albums, or who they're by" else "Artists") },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                trailingIcon = if (query.isNotEmpty()) {
+                    { IconButton(onClick = { onQueryChange("") }) { Icon(Icons.Default.Close, "Clear search") } }
+                } else null,
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                shape = MaterialTheme.shapes.large,
+                colors = glassTextFieldColors(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(focus)
+            )
+        }
     }
     LaunchedEffect(searchOpen) { if (searchOpen) runCatching { focus.requestFocus() } }
     @Suppress("NAME_SHADOWING") val groups = shown

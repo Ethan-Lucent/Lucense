@@ -66,6 +66,7 @@ class ToneProcessor : BaseAudioProcessor() {
     private val a2 = DoubleArray(BANDS.size)
     private var z1 = DoubleArray(BANDS.size * 2)
     private var z2 = DoubleArray(BANDS.size * 2)
+    private var scratch = FloatArray(0)
 
     /** Called from any thread; heard from the next buffer on. */
     fun set(
@@ -136,29 +137,35 @@ class ToneProcessor : BaseAudioProcessor() {
         inputBuffer.order(ByteOrder.nativeOrder())
         if (encoding == C.ENCODING_PCM_FLOAT) {
             val count = bytes / 4
-            val samples = FloatArray(count) { inputBuffer.getFloat() }
-            process(samples)
-            samples.forEach { output.putFloat(it) }
+            if (scratch.size < count) scratch = FloatArray(count)
+            for (i in 0 until count) scratch[i] = inputBuffer.getFloat()
+            process(scratch, count)
+            for (i in 0 until count) output.putFloat(scratch[i])
         } else {
             val count = bytes / 2
-            val samples = FloatArray(count) { inputBuffer.getShort() / 32_768f }
-            process(samples)
-            samples.forEach {
-                output.putShort((it * 32_767f).coerceIn(-32_768f, 32_767f).toInt().toShort())
+            if (scratch.size < count) scratch = FloatArray(count)
+            for (i in 0 until count) scratch[i] = inputBuffer.getShort() / 32_768f
+            process(scratch, count)
+            for (i in 0 until count) {
+                output.putShort((scratch[i] * 32_767f).coerceIn(-32_768f, 32_767f).toInt().toShort())
             }
         }
         output.flip()
     }
 
-    private fun process(buffer: FloatArray) {
-        shape(buffer)
-        character.process(buffer, channels, sampleRate)
+    private fun process(buffer: FloatArray, count: Int) {
+        shape(buffer, count)
+        if (character.active) {
+            val slice = if (buffer.size == count) buffer else buffer.copyOf(count)
+            character.process(slice, channels, sampleRate)
+            if (slice !== buffer) System.arraycopy(slice, 0, buffer, 0, count)
+        }
     }
 
-    private fun shape(buffer: FloatArray) {
+    private fun shape(buffer: FloatArray, count: Int) {
         var raised = level > 1.001f
         if (abs(level - 1f) >= 0.001f) {
-            for (i in buffer.indices) buffer[i] *= level
+            for (i in 0 until count) buffer[i] *= level
         }
         if (enabled) {
             for (band in BANDS.indices) {
@@ -170,7 +177,7 @@ class ToneProcessor : BaseAudioProcessor() {
                 val d1 = a1[band]
                 val d2 = a2[band]
                 var i = 0
-                while (i + channels - 1 < buffer.size) {
+                while (i + channels - 1 < count) {
                     for (channel in 0 until channels) {
                         val k = band * channels + channel
                         val x = buffer[i + channel].toDouble()
@@ -184,7 +191,7 @@ class ToneProcessor : BaseAudioProcessor() {
             }
         }
         if (raised) {
-            for (i in buffer.indices) {
+            for (i in 0 until count) {
                 val x = buffer[i]
                 val magnitude = abs(x)
                 if (magnitude > KNEE) {

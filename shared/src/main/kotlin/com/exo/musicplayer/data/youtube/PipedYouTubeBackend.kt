@@ -1,9 +1,15 @@
 package com.exo.musicplayer.data.youtube
 
 import com.exo.musicplayer.data.net.Http
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.net.Proxy
 import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicReference
@@ -115,9 +121,112 @@ class PipedYouTubeBackend(
         out
     }.getOrNull()
 
+    /**
+     * Fast HTTP audio stream URL lookup via Piped `/streams/{videoId}`.
+     *
+     * Tries the preferred healthy instance first; if none is preferred or it
+     * fails, races all remaining healthy instances in parallel so previews start
+     * in ~300 ms instead of spawning a bundled Python yt-dlp process.
+     */
+    suspend fun audioStreamUrl(videoId: String, proxy: Proxy? = null): String? =
+        withContext(Dispatchers.IO) {
+            if (instances.isEmpty() || videoId.isBlank()) return@withContext null
+            val now = clock()
+            val candidates = orderedCandidates(now)
+            if (candidates.isEmpty()) return@withContext null
+
+            val pref = preferred.get()
+            if (pref != null && candidates.firstOrNull() == pref) {
+                val url = fetchStreamFrom(pref, videoId, proxy, now)
+                if (url != null) return@withContext url
+            }
+
+            val remaining = candidates.filter { it != pref }
+            if (remaining.isEmpty()) return@withContext null
+            if (remaining.size == 1) return@withContext fetchStreamFrom(remaining.first(), videoId, proxy, now)
+
+            coroutineScope {
+                val winner = Channel<String?>(Channel.UNLIMITED)
+                val jobs = remaining.map { instance ->
+                    launch(Dispatchers.IO) {
+                        val found = try {
+                            fetchStreamFrom(instance, videoId, proxy, now)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Throwable) {
+                            null
+                        }
+                        winner.trySend(found)
+                    }
+                }
+                var resolved: String? = null
+                repeat(remaining.size) {
+                    val candidate = winner.receive()
+                    if (candidate != null && resolved == null) {
+                        resolved = candidate
+                        jobs.forEach { it.cancel() }
+                        return@coroutineScope resolved
+                    }
+                }
+                resolved
+            }
+        }
+
+    private fun fetchStreamFrom(instance: String, videoId: String, proxy: Proxy?, now: Long): String? {
+        val body = Http.get(
+            "$instance/streams/$videoId",
+            mapOf("Accept" to "application/json"),
+            limits = STREAM_LIMITS,
+            proxy = proxy
+        )
+        if (body == null) {
+            deadUntil[instance] = now + cooldownMs
+            preferred.compareAndSet(instance, null)
+            return null
+        }
+        val url = parseBestAudioStream(body)
+        if (url == null) {
+            // Invalid JSON or Cloudflare page: cool down this instance.
+            if (!body.trimStart().startsWith("{")) {
+                deadUntil[instance] = now + cooldownMs
+                preferred.compareAndSet(instance, null)
+            }
+            return null
+        }
+        deadUntil.remove(instance)
+        preferred.set(instance)
+        return url
+    }
+
+    private fun parseBestAudioStream(body: String): String? = runCatching {
+        val streams = JSONObject(body).optJSONArray("audioStreams") ?: return null
+        var bestUrl: String? = null
+        var bestScore = Int.MIN_VALUE
+        for (i in 0 until streams.length()) {
+            val s = streams.optJSONObject(i) ?: continue
+            val url = s.optString("url").takeIf { it.startsWith("http") } ?: continue
+            val mime = s.optString("mimeType").lowercase()
+            val bitrate = s.optInt("bitrate", 0)
+            // Prefer Opus in WebM (opens in one HTTP request on ExoPlayer), capped around 160 kbps for fast preview startup.
+            val codecBonus = when {
+                "webm" in mime || "opus" in mime -> 200_000
+                "mp4" in mime || "m4a" in mime -> 100_000
+                else -> 0
+            }
+            val bitrateScore = if (bitrate in 1..170_000) bitrate else 170_000 - kotlin.math.abs(bitrate - 130_000)
+            val score = codecBonus + bitrateScore
+            if (score > bestScore) {
+                bestScore = score
+                bestUrl = url
+            }
+        }
+        bestUrl
+    }.getOrNull()
+
     private companion object {
         const val DEFAULT_COOLDOWN_MS = 10L * 60 * 1000
-        val LIMITS = Http.Limits(connectMs = 2_500, readMs = 4_000)
+        val LIMITS = Http.Limits(connectMs = 1_500, readMs = 2_400)
+        val STREAM_LIMITS = Http.Limits(connectMs = 1_500, readMs = 2_200)
 
         /**
          * Confirmed answering `search?filter=videos` with valid JSON;

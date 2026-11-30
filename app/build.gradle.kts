@@ -157,6 +157,8 @@ dependencies {
     implementation(libs.ytdlp.library)
     implementation(libs.ytdlp.ffmpeg)
 
+    testImplementation(kotlin("test-junit"))
+
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.ext.junit)
 }

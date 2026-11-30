@@ -29,6 +29,7 @@ class Deck(context: Context, sinks: List<TeeAudioProcessor.AudioBufferSink>) {
     @Volatile
     var live: Boolean = false
 
+    val speedPitch = MusicSpeedPitchProcessor()
     val tone = ToneProcessor()
 
     val player: ExoPlayer
@@ -58,11 +59,17 @@ class Deck(context: Context, sinks: List<TeeAudioProcessor.AudioBufferSink>) {
                 enableFloatOutput: Boolean,
                 enableAudioTrackPlaybackParams: Boolean
             ): AudioSink = DefaultAudioSink.Builder(context)
-                .setAudioProcessors(
-                    arrayOf<AudioProcessor>(tone) + gated.map { TeeAudioProcessor(it) }
+                .setAudioProcessorChain(
+                    MusicAudioProcessorChain(
+                        speedPitch = speedPitch,
+                        tone = tone,
+                        tees = gated.map { TeeAudioProcessor(it) }
+                    )
                 )
                 .setEnableFloatOutput(enableFloatOutput)
-                .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                // Always keep tempo/pitch inside MusicSpeedPitchProcessor instead
+                // of Android's speech-tuned AudioTrack/Sonic time-stretcher.
+                .setEnableAudioTrackPlaybackParams(false)
                 .build()
         }
         // Constant-bitrate seeking makes an MP3 with no header seekable and gives

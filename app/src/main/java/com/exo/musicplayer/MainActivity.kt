@@ -34,9 +34,11 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
@@ -1345,7 +1347,7 @@ private fun AppScaffold(
             ) {
                 Box(Modifier.fillMaxSize()) {
                     if (starry) ScreenBackdrop()
-                    Box(Modifier.windowInsetsPadding(WindowInsets.systemBars)) {
+                    Box(Modifier.windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.ime))) {
                         DownloadScreen(
                             state = dlState,
                             entries = dlEntries,
@@ -1385,7 +1387,7 @@ private fun AppScaffold(
             ) {
                 Box(Modifier.fillMaxSize()) {
                     if (starry) ScreenBackdrop()
-                    Box(Modifier.windowInsetsPadding(WindowInsets.systemBars)) {
+                    Box(Modifier.windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.ime))) {
                         when (settingsRoute) {
                             SettingsRoute.APPEARANCE -> AppearanceScreen(
                                 theme = theme,

@@ -81,13 +81,13 @@ data class DownloadRequest(
 
 class DownloadViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val downloader = YtDlpDownloader(application)
+    private val downloader = application.musicApp.downloader
     private val importer = application.musicApp.importer
     private val prefs = application.musicApp.prefs
     private val library = application.musicApp.library
     private val nextEntryId = AtomicLong(1L)
 
-    private val search = YouTubeSearch(listOf(PipedYouTubeBackend(), AndroidYouTubeBackend(downloader)))
+    private val search = YouTubeSearch(listOf(application.musicApp.piped, application.musicApp.youtubeBackend))
     private val finder = YouTubeLinkFinder(search)
     private val coverLookup = MetadataProviderChain(
         listOf(
@@ -478,9 +478,9 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
 
     private suspend fun ensureReady(): Boolean {
         if (downloader.ensureReady()) {
+            // Never stall the user's active download waiting on GitHub; refresh silently in the background.
             if (downloader.stale) {
-                _state.value = _state.value.copy(busy = true, stage = "Checking for a newer yt-dlp…")
-                downloader.updateIfStale()
+                viewModelScope.launch(Dispatchers.IO) { downloader.updateIfStale() }
             }
             return true
         }
@@ -513,11 +513,15 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
         entryId: Long? = null,
         coverUrlHint: String? = null
     ): ItemOutcome {
+        var directPeekUrl: String? = null
         val picked: Picked = if (downloader.looksLikeUrl(input)) {
             _state.value = _state.value.copy(stage = "Reading the link…")
             updateEntry(entryId) { it.copy(status = "Reading the link…") }
             when (val resolved = downloader.resolve(input)) {
-                is ResolvedLink.Direct -> Picked(resolved.url, downloader.peekTitle(resolved.url), null)
+                is ResolvedLink.Direct -> {
+                    directPeekUrl = resolved.url
+                    Picked(resolved.url, null, null)
+                }
 
                 is ResolvedLink.Search ->
                     when (val found = findLink(YouTubeLinkFinder.Wanted(title = resolved.query))) {
@@ -549,6 +553,17 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
         )
         updateEntry(entryId) { it.copy(title = picked.title ?: it.title, status = "Downloading…", note = picked.note, percent = 0f) }
 
+        // Resolve YouTube oEmbed title concurrently so it never delays download startup.
+        val peekJob = directPeekUrl?.let { targetUrl ->
+            viewModelScope.launch(Dispatchers.IO) {
+                val title = downloader.peekTitle(targetUrl) ?: return@launch
+                if (_state.value.busy && _state.value.title == null) {
+                    _state.value = _state.value.copy(title = title)
+                }
+                updateEntry(entryId) { if (!it.done) it.copy(title = title) else it }
+            }
+        }
+
         val progress: (Float, Long, String) -> Unit = { percent, eta, line ->
             val stage = if (line.contains("ExtractAudio", true) || line.contains("ffmpeg", true)) {
                 "Converting…"
@@ -559,7 +574,12 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
             _state.value = _state.value.copy(percent = pct, etaSeconds = eta, stage = stage)
             updateEntry(entryId) { it.copy(status = stage, percent = pct) }
         }
-        return when (val outcome = downloader.downloadAudio(picked.link, _quality.value, progress)) {
+        val downloadResult = try {
+            downloader.downloadAudio(picked.link, _quality.value, progress)
+        } finally {
+            peekJob?.cancel()
+        }
+        return when (val outcome = downloadResult) {
             is DownloadOutcome.Done -> {
                 _state.value = _state.value.copy(stage = "Adding to library…", percent = 100f)
                 updateEntry(entryId) { it.copy(status = "Adding to library…", percent = 100f) }
@@ -567,7 +587,18 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
                 withContext(Dispatchers.IO) { runCatching { outcome.file.parentFile?.deleteRecursively() } }
                 when (result) {
                     is ImportResult.Imported -> {
-                        val coverNote = autoCoverIfMissing(result.track, wanted?.query, coverUrlHint)
+                        val coverNote = when {
+                            !prefs.downloadEmbedArt.value -> null
+                            result.track.artPath != null -> "Cover added"
+                            else -> {
+                                // Run fallback cover lookup in the background so the downloaded track
+                                // finishes immediately instead of hanging at 100% on 6 external APIs.
+                                viewModelScope.launch(Dispatchers.IO) {
+                                    autoCoverIfMissing(result.track, wanted?.query, coverUrlHint)
+                                }
+                                null
+                            }
+                        }
                         ItemOutcome.Added(result.track.title, result.track.id, coverNote)
                     }
                     is ImportResult.Duplicate -> ItemOutcome.Duplicate(result.existing.id)
