@@ -420,8 +420,9 @@ class SpotifySoundCloudBulkTest {
         assertEquals(d1, d2)
         assertEquals(callsAfterFirst, fastCalls.get(), "memo must prevent duplicate provider calls")
 
-        // Repeated failures on deadProvider trip the breaker (wait for deadProvider to finish by putting it alone).
-        val solo = MetadataProviderChain(listOf(deadProvider), breaker = breaker)
+        // Repeated failures on deadProvider trip the breaker (fresh breaker so any
+        // failure already observed during the parallel call above doesn't pre-increment it).
+        val solo = MetadataProviderChain(listOf(deadProvider), breaker = ProviderBreaker(threshold = 2, pauseMs = 60_000L))
         deadCalls.set(0)
         repeat(5) { i ->
             val reach = HttpTally()
