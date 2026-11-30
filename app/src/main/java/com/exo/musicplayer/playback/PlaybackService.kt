@@ -381,10 +381,31 @@ class PlaybackService : MediaLibraryService(), PlayerHost {
 
     // ---- Effects, the equalizer and levelling ----------------------------------
 
-    private fun applyFx(deck: Deck) {
+    private var speedSyncJob: Job? = null
+
+    private fun applyFx(deck: Deck, immediateSpeedSync: Boolean = false) {
         val state = app.audioFx.state.value
-        deck.fx.apply(deck.player, state)
+        // Update speed, pitch, EQ, CharacterFX, and Freeverb immediately on the audio thread
+        // without tearing down or flushing the AudioProcessingPipeline.
+        deck.speedPitch.setParameters(state.speed, state.pitchRatio)
+        deck.chain.setLiveSpeed(state.speed)
         applyTone(deck)
+
+        // Media3's DefaultAudioSink only needs speed (for seekbar/clock scaling).
+        // Debounce rapid Speed slider drags so DefaultAudioSink doesn't repeatedly drain-to-EOS
+        // and flush the entire audio pipeline 60 times a second while dragging.
+        val targetSpeed = state.speed
+        if (kotlin.math.abs(deck.player.playbackParameters.speed - targetSpeed) >= 1e-4f) {
+            speedSyncJob?.cancel()
+            if (immediateSpeedSync) {
+                deck.fx.applySpeed(deck.player, targetSpeed)
+            } else {
+                speedSyncJob = serviceScope.launch {
+                    delay(160)
+                    deck.fx.applySpeed(deck.player, targetSpeed)
+                }
+            }
+        }
     }
 
     private fun applyTone(deck: Deck) {
@@ -470,7 +491,7 @@ class PlaybackService : MediaLibraryService(), PlayerHost {
         mediaSession?.player = to.player
         focus?.attach(to.player)
         outputs?.apply(to.player, app.audioOutputs.selectedDevices(), app.audioOutputs.mirrorEnabled.value)
-        applyFx(to)
+        applyFx(to, immediateSpeedSync = true)
         app.audioFx.onTrackChanged(to.player.currentMediaItem?.trackId())
         rememberSoon()
 

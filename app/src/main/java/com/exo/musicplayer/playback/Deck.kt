@@ -31,10 +31,11 @@ class Deck(context: Context, sinks: List<TeeAudioProcessor.AudioBufferSink>) {
 
     val speedPitch = MusicSpeedPitchProcessor()
     val tone = ToneProcessor()
+    val chain: MusicAudioProcessorChain
 
     val player: ExoPlayer
 
-    /** Effects that hang off the player's audio session, reverb chiefly. */
+    /** Effects that hang off the player's audio session. */
     val fx = AudioFxController()
 
     // Each part of the app that wants the music quieter owns one of these, and
@@ -53,22 +54,22 @@ class Deck(context: Context, sinks: List<TeeAudioProcessor.AudioBufferSink>) {
 
     init {
         val gated = sinks.map { sink -> GatedSink(sink) { live } }
+        chain = MusicAudioProcessorChain(
+            speedPitch = speedPitch,
+            tone = tone,
+            tees = gated.map { TeeAudioProcessor(it) }
+        )
         val renderers = object : DefaultRenderersFactory(context) {
             override fun buildAudioSink(
                 context: Context,
                 enableFloatOutput: Boolean,
                 enableAudioTrackPlaybackParams: Boolean
             ): AudioSink = DefaultAudioSink.Builder(context)
-                .setAudioProcessorChain(
-                    MusicAudioProcessorChain(
-                        speedPitch = speedPitch,
-                        tone = tone,
-                        tees = gated.map { TeeAudioProcessor(it) }
-                    )
-                )
-                // Keep 32-bit float PCM across speed/pitch, EQ, Freeverb, and character FX
-                // so intermediate stages never suffer repeated 16-bit re-quantization.
-                .setEnableFloatOutput(true)
+                .setAudioProcessorChain(chain)
+                // Keep DefaultAudioSink's AudioTrack in rock-solid 16-bit PCM (so Media3
+                // never bypasses our AudioProcessorChain on 24-bit/32-bit FLAC files!),
+                // while MusicSpeedPitchProcessor -> ToneProcessor runs in full 32-bit float.
+                .setEnableFloatOutput(false)
                 // Always keep tempo/pitch inside MusicSpeedPitchProcessor instead
                 // of Android's speech-tuned AudioTrack/Sonic time-stretcher.
                 .setEnableAudioTrackPlaybackParams(false)

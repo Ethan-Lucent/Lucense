@@ -44,11 +44,17 @@ class MusicAudioProcessorChain(
     @Volatile
     private var currentSpeed: Float = 1f
 
+    fun setLiveSpeed(speed: Float) {
+        currentSpeed = speed.coerceIn(0.25f, 4.0f)
+    }
+
     override fun getAudioProcessors(): Array<AudioProcessor> = processors
 
     override fun applyPlaybackParameters(playbackParameters: PlaybackParameters): PlaybackParameters {
         currentSpeed = playbackParameters.speed
-        speedPitch.setParameters(playbackParameters.speed, playbackParameters.pitch)
+        // Only update speed from Media3 — pitch is driven directly on speedPitch so
+        // pitch slider drags never force DefaultAudioSink to drain/flush AudioTrack.
+        speedPitch.setSpeed(playbackParameters.speed)
         return playbackParameters
     }
 
@@ -89,7 +95,10 @@ class MusicSpeedPitchProcessor : BaseAudioProcessor() {
 
     private var sampleRate: Int = 44_100
     private var channels: Int = 2
-    private var encoding: Int = C.ENCODING_PCM_16BIT
+    private var inputEncoding: Int = C.ENCODING_PCM_16BIT
+    private var stretcherRate: Int = 0
+    private var stretcherChannels: Int = 0
+    private var resamplerChannels: Int = 0
 
     private var stretcher: MusicTimeStretcher? = null
     private var resampler: MusicStreamingResampler? = null
@@ -102,6 +111,14 @@ class MusicSpeedPitchProcessor : BaseAudioProcessor() {
         targetPitch = pitch.coerceIn(0.25f, 4.0f)
     }
 
+    fun setSpeed(speed: Float) {
+        targetSpeed = speed.coerceIn(0.25f, 4.0f)
+    }
+
+    fun setPitch(pitch: Float) {
+        targetPitch = pitch.coerceIn(0.25f, 4.0f)
+    }
+
     override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT &&
             inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT
@@ -111,20 +128,44 @@ class MusicSpeedPitchProcessor : BaseAudioProcessor() {
         if (inputAudioFormat.channelCount <= 0) {
             throw UnhandledAudioFormatException(inputAudioFormat)
         }
-        return inputAudioFormat
+        // Always output 32-bit float into ToneProcessor so EQ, CharacterFX, and Freeverb
+        // operate in full float precision without intermediate 16-bit re-quantization,
+        // while ToneProcessor converts cleanly to 16-bit PCM for rock-solid AudioTrack output.
+        return AudioFormat(inputAudioFormat.sampleRate, inputAudioFormat.channelCount, C.ENCODING_PCM_FLOAT)
     }
 
     override fun onFlush() {
         sampleRate = inputAudioFormat.sampleRate.takeIf { it > 0 } ?: 44_100
         channels = inputAudioFormat.channelCount.coerceAtLeast(1)
-        encoding = inputAudioFormat.encoding
-        stretcher = if (channels <= 2) MusicTimeStretcher(sampleRate, channels) else null
-        resampler = MusicStreamingResampler(channels)
+        inputEncoding = inputAudioFormat.encoding
+        // Reuse existing DSP instances across flushes when format is unchanged so we
+        // never re-allocate buffers or recompute the 65,600-tap sinc kernel on the audio thread.
+        if (channels <= 2) {
+            if (stretcher == null || stretcherRate != sampleRate || stretcherChannels != channels) {
+                stretcher = MusicTimeStretcher(sampleRate, channels)
+                stretcherRate = sampleRate
+                stretcherChannels = channels
+            } else {
+                stretcher?.resetIfDirty()
+            }
+        } else {
+            stretcher = null
+            stretcherChannels = 0
+        }
+        if (resampler == null || resamplerChannels != channels) {
+            resampler = MusicStreamingResampler(channels)
+            resamplerChannels = channels
+        } else {
+            resampler?.resetIfDirty()
+        }
     }
 
     override fun onReset() {
         stretcher = null
         resampler = null
+        stretcherRate = 0
+        stretcherChannels = 0
+        resamplerChannels = 0
         inScratch = FloatArray(0)
         flushSilence = FloatArray(0)
     }
@@ -133,30 +174,45 @@ class MusicSpeedPitchProcessor : BaseAudioProcessor() {
         val bytes = inputBuffer.remaining()
         if (bytes == 0) return
 
-        val speed = targetSpeed
-        val pitch = targetPitch
-        val passthrough = abs(speed - 1f) < EPS && abs(pitch - 1f) < EPS
-        if (passthrough) {
-            stretcher?.resetIfDirty()
-            resampler?.resetIfDirty()
-            val out = replaceOutputBuffer(bytes)
-            out.put(inputBuffer)
-            out.flip()
+        val ch = channels
+        val bytesPerSample = if (inputEncoding == C.ENCODING_PCM_FLOAT) 4 else 2
+        val sampleCount = bytes / bytesPerSample
+        val frames = sampleCount / ch
+        if (frames <= 0) {
+            inputBuffer.position(inputBuffer.limit())
             return
         }
 
-        val ch = channels
-        val bytesPerSample = if (encoding == C.ENCODING_PCM_FLOAT) 4 else 2
-        val sampleCount = bytes / bytesPerSample
-        val frames = sampleCount / ch
-        if (frames <= 0) return
+        val speed = targetSpeed
+        val pitch = targetPitch
+        val passthrough = abs(speed - 1f) < EPS && abs(pitch - 1f) < EPS
+        inputBuffer.order(ByteOrder.nativeOrder())
+
+        if (passthrough) {
+            stretcher?.resetIfDirty()
+            resampler?.resetIfDirty()
+            if (inputEncoding == C.ENCODING_PCM_FLOAT) {
+                val out = replaceOutputBuffer(bytes)
+                out.put(inputBuffer)
+                out.flip()
+            } else {
+                val out = replaceOutputBuffer(sampleCount * 4)
+                for (i in 0 until sampleCount) {
+                    out.putFloat(inputBuffer.getShort() / 32_768f)
+                }
+                out.flip()
+            }
+            return
+        }
 
         if (inScratch.size < sampleCount) {
             inScratch = FloatArray(sampleCount)
         }
-        inputBuffer.order(ByteOrder.nativeOrder())
-        if (encoding == C.ENCODING_PCM_FLOAT) {
-            for (i in 0 until sampleCount) inScratch[i] = inputBuffer.getFloat()
+        if (inputEncoding == C.ENCODING_PCM_FLOAT) {
+            for (i in 0 until sampleCount) {
+                val v = inputBuffer.getFloat()
+                inScratch[i] = if (v.isFinite()) v else 0f
+            }
         } else {
             for (i in 0 until sampleCount) inScratch[i] = inputBuffer.getShort() / 32_768f
         }
@@ -170,9 +226,12 @@ class MusicSpeedPitchProcessor : BaseAudioProcessor() {
         val pitch = targetPitch
         val passthrough = abs(speed - 1f) < EPS && abs(pitch - 1f) < EPS
         if (passthrough) return
+        // Only drain if the stretcher/resampler actually holds buffered audio; never
+        // inject blank silence on empty flushes or mid-song parameter transitions.
+        val hasBuffered = (stretcher?.hasPending() == true) || (resampler?.isDirty() == true)
+        if (!hasBuffered) return
 
-        // Drain the WSOLA lookahead + sinc filter tail cleanly so the end of a track isn't clipped.
-        val tailFrames = (sampleRate * 0.09).toInt().coerceAtLeast(128)
+        val tailFrames = (sampleRate * 0.045).toInt().coerceAtLeast(64)
         val tailSamples = tailFrames * channels
         if (flushSilence.size < tailSamples) flushSilence = FloatArray(tailSamples)
         flushSilence.fill(0f, 0, tailSamples)
@@ -219,23 +278,17 @@ class MusicSpeedPitchProcessor : BaseAudioProcessor() {
 
     private fun writeFloatOutput(samples: FloatArray, sampleCount: Int) {
         if (sampleCount <= 0) return
-        val bytesPerSample = if (encoding == C.ENCODING_PCM_FLOAT) 4 else 2
-        val out = replaceOutputBuffer(sampleCount * bytesPerSample)
-        if (encoding == C.ENCODING_PCM_FLOAT) {
-            for (i in 0 until sampleCount) {
-                out.putFloat(softLimit(samples[i]))
-            }
-        } else {
-            for (i in 0 until sampleCount) {
-                val limited = softLimit(samples[i])
-                out.putShort((limited * 32_767f).coerceIn(-32_768f, 32_767f).toInt().toShort())
-            }
+        val out = replaceOutputBuffer(sampleCount * 4)
+        for (i in 0 until sampleCount) {
+            val s = samples[i]
+            out.putFloat(if (s.isFinite()) softLimit(s) else 0f)
         }
         out.flip()
     }
 
     /** Soft knee above 0.96 catches inter-sample sinc overshoots without altering normal levels. */
     private fun softLimit(x: Float): Float {
+        if (!x.isFinite()) return 0f
         val m = abs(x)
         if (m <= LIMIT_KNEE) return x
         return sign(x) * (LIMIT_KNEE + (1f - LIMIT_KNEE) * tanh((m - LIMIT_KNEE) / (1f - LIMIT_KNEE)))
@@ -289,6 +342,8 @@ internal class MusicTimeStretcher(
     /** Search window: 28 ms at 0.5x down to 18 ms at 2.0x. */
     private fun seekFrames(f: Float) =
         frames(28.0 - (f.coerceIn(0.5f, 2f) - 0.5) / 1.5 * 10.0).coerceAtLeast(8)
+
+    fun hasPending(): Boolean = primed || pendingSamples > 0
 
     fun resetIfDirty() {
         if (!primed && pendingSamples == 0) return
@@ -444,6 +499,8 @@ internal class MusicStreamingResampler(private val channels: Int) {
         dirty = false
     }
 
+    fun isDirty(): Boolean = dirty
+
     fun resetIfDirty() {
         if (dirty) reset()
     }
@@ -502,31 +559,11 @@ internal class MusicStreamingResampler(private val channels: Int) {
 
     private fun design(cutoff: Double) {
         kernelCutoff = cutoff
-        val window = WINDOW
-        val turn = PI * cutoff
-        val cosTurn = cos(turn)
-        val sinTurn = sin(turn)
-        for (row in 0..PHASES) {
-            val fraction = row.toDouble() / PHASES
-            val start = row * TAPS
-            val firstX = -(HALF - 1) - fraction
-            var s = sin(turn * firstX)
-            var c = cos(turn * firstX)
-            var sum = 0.0
-            for (k in 0 until TAPS) {
-                val x = firstX + k
-                val sinc = if (abs(x) < 1e-9) cutoff else s / (PI * x)
-                val value = sinc * window[start + k]
-                kernel[start + k] = value.toFloat()
-                sum += value
-                val next = s * cosTurn + c * sinTurn
-                c = c * cosTurn - s * sinTurn
-                s = next
-            }
-            if (sum != 0.0) {
-                for (k in 0 until TAPS) kernel[start + k] = (kernel[start + k] / sum).toFloat()
-            }
+        if (cutoff == 1.0) {
+            System.arraycopy(UNITY_KERNEL, 0, kernel, 0, kernel.size)
+            return
         }
+        buildKernel(cutoff, kernel)
     }
 
     companion object {
@@ -544,8 +581,40 @@ internal class MusicStreamingResampler(private val channels: Int) {
             }
         }
 
+        private val UNITY_KERNEL: FloatArray by lazy {
+            FloatArray((PHASES + 1) * TAPS).also { buildKernel(1.0, it) }
+        }
+
+        private fun buildKernel(cutoff: Double, dest: FloatArray) {
+            val window = WINDOW
+            val turn = PI * cutoff
+            val cosTurn = cos(turn)
+            val sinTurn = sin(turn)
+            for (row in 0..PHASES) {
+                val fraction = row.toDouble() / PHASES
+                val start = row * TAPS
+                val firstX = -(HALF - 1) - fraction
+                var s = sin(turn * firstX)
+                var c = cos(turn * firstX)
+                var sum = 0.0
+                for (k in 0 until TAPS) {
+                    val x = firstX + k
+                    val sinc = if (abs(x) < 1e-9) cutoff else s / (PI * x)
+                    val value = sinc * window[start + k]
+                    dest[start + k] = value.toFloat()
+                    sum += value
+                    val next = s * cosTurn + c * sinTurn
+                    c = c * cosTurn - s * sinTurn
+                    s = next
+                }
+                if (sum != 0.0) {
+                    for (k in 0 until TAPS) dest[start + k] = (dest[start + k] / sum).toFloat()
+                }
+            }
+        }
+
         fun warmUp() {
-            WINDOW.size
+            UNITY_KERNEL.size
         }
 
         private fun besselI0(x: Double): Double {

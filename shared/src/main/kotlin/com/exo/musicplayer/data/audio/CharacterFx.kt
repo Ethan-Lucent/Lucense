@@ -107,7 +107,11 @@ class CharacterFx {
         var i = from
         while (i + ch <= to) {
             if (holdCount <= 0) {
-                for (c in 0 until ch) held[c] = (buffer[i + c] * levels).roundToInt() / levels
+                for (c in 0 until ch) {
+                    val sample = buffer[i + c]
+                    val safe = if (sample.isFinite()) sample.coerceIn(-4f, 4f) else 0f
+                    held[c] = (safe * levels).roundToInt() / levels
+                }
                 holdCount = hold
             }
             holdCount--
@@ -140,10 +144,13 @@ class CharacterFx {
         val mix = amount * 0.55f
         for (i in from until to) {
             val past = echoLine[echoAt]
-            val x = buffer[i]
-            echoLine[echoAt] = x + past * feedback
+            val raw = buffer[i]
+            val x = if (raw.isFinite()) raw else 0f
+            val nextEcho = x + past * feedback
+            echoLine[echoAt] = if (nextEcho.isFinite()) nextEcho else 0f
             // The dry sound steps back a little as the echo comes in, so it doesn't just get louder.
-            buffer[i] = x * (1f - amount * 0.25f) + past * mix
+            val out = x * (1f - amount * 0.25f) + past * mix
+            buffer[i] = if (out.isFinite()) out else 0f
             echoAt++
             if (echoAt >= echoLine.size) echoAt = 0
         }
