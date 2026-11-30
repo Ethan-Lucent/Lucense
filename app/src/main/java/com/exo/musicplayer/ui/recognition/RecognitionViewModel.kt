@@ -30,6 +30,7 @@ import com.exo.musicplayer.data.youtube.PreviewLabel
 import com.exo.musicplayer.data.youtube.YouTubePreviewPlayer
 import com.exo.musicplayer.data.youtube.YouTubeSearch
 import com.exo.musicplayer.data.youtube.YouTubeVideo
+import com.exo.musicplayer.musicApp
 import com.exo.musicplayer.util.counted
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -56,7 +57,7 @@ class RecognitionViewModel(
      * Constructing it is cheap, but the first download unpacks a Python runtime,
      * and nobody who never pastes a link should pay for that.
      */
-    private val downloader by lazy { YtDlpDownloader(application) }
+    private val downloader get() = application.musicApp.downloader
     // Every keyless service, queried in parallel. YouTube last only in
     // declaration order; results are interleaved so each service shows up.
     private val search = MetadataProviderChain(
@@ -95,10 +96,10 @@ class RecognitionViewModel(
     // the fallback and always works, but on a phone it has to start a bundled
     // Python runtime first, so it is noticeably slower.
 
-    private val youtubeBackend by lazy { AndroidYouTubeBackend(downloader) }
+    private val youtubeBackend get() = application.musicApp.youtubeBackend
 
     private val youtube by lazy {
-        YouTubeSearch(listOf(PipedYouTubeBackend(), youtubeBackend))
+        YouTubeSearch(listOf(application.musicApp.piped, youtubeBackend))
     }
 
     val preview by lazy { YouTubePreviewPlayer(application, viewModelScope) }

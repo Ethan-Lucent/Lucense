@@ -55,6 +55,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import com.exo.musicplayer.ui.theme.FrostedFieldBox
+import com.exo.musicplayer.ui.theme.glassTextFieldColors
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -264,18 +266,25 @@ fun PlaylistsScreen(
                 "Genres and rules",
                 "Type a genre and get a list. A bare word is tried as a genre first, then as an ordinary search."
             )
-            OutlinedTextField(
-                value = prompt,
-                onValueChange = actions.setPrompt,
-                placeholder = { Text("A genre, an artist, or a rule like year:2020+") },
-                singleLine = true,
-                supportingText = if (prompt.isNotBlank()) {
-                    { Text(if (promptCount == 1) "1 song" else "$promptCount songs") }
-                } else null,
+            FrostedFieldBox(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-            )
+                    .padding(horizontal = 16.dp),
+                shape = MaterialTheme.shapes.medium
+            ) {
+                OutlinedTextField(
+                    value = prompt,
+                    onValueChange = actions.setPrompt,
+                    placeholder = { Text("A genre, an artist, or a rule like year:2020+") },
+                    singleLine = true,
+                    shape = MaterialTheme.shapes.medium,
+                    colors = glassTextFieldColors(),
+                    supportingText = if (prompt.isNotBlank()) {
+                        { Text(if (promptCount == 1) "1 song" else "$promptCount songs") }
+                    } else null,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
             if (genres.isNotEmpty() && prompt.isBlank()) {
                 FlowRow(
                     Modifier.padding(horizontal = 16.dp),

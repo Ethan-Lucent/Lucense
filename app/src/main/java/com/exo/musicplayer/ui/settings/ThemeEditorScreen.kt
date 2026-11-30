@@ -27,6 +27,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import com.exo.musicplayer.ui.theme.FrostedFieldBox
+import com.exo.musicplayer.ui.theme.glassTextFieldColors
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -375,23 +377,30 @@ private fun HsvPickerSection(
                     .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
             )
             Spacer(Modifier.width(12.dp))
-            OutlinedTextField(
-                value = hexText,
-                onValueChange = { typed ->
-                    hexText = typed
-                    ThemeSpecs.parseHex(typed)?.let { parsed ->
-                        val hsv = ThemeSpecs.rgbToHsv(parsed)
-                        hue = hsv[0]
-                        saturation = hsv[1]
-                        brightness = hsv[2]
-                        emit(parsed)
-                    }
-                },
-                label = { Text("Hex colour") },
-                placeholder = { Text("#RRGGBB") },
-                singleLine = true,
-                modifier = Modifier.width(170.dp)
-            )
+            FrostedFieldBox(
+                modifier = Modifier.width(170.dp),
+                shape = MaterialTheme.shapes.medium
+            ) {
+                OutlinedTextField(
+                    value = hexText,
+                    onValueChange = { typed ->
+                        hexText = typed
+                        ThemeSpecs.parseHex(typed)?.let { parsed ->
+                            val hsv = ThemeSpecs.rgbToHsv(parsed)
+                            hue = hsv[0]
+                            saturation = hsv[1]
+                            brightness = hsv[2]
+                            emit(parsed)
+                        }
+                    },
+                    label = { Text("Hex colour") },
+                    placeholder = { Text("#RRGGBB") },
+                    singleLine = true,
+                    shape = MaterialTheme.shapes.medium,
+                    colors = glassTextFieldColors(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         }
     }
 }

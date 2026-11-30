@@ -46,6 +46,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import com.exo.musicplayer.ui.theme.FrostedFieldBox
+import com.exo.musicplayer.ui.theme.glassTextFieldColors
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -476,26 +478,38 @@ private fun SearchInputs(
             // lets it reject a cover titled "Bohemian Rhapsody - Queen" by
             // somebody who is not Queen. Either box works on its own, which Go
             // lighting up for either one already says without a line of text.
-            OutlinedTextField(
-                value = artist,
-                onValueChange = onArtistChange,
-                placeholder = { Text("Artist name") },
-                leadingIcon = { Icon(Icons.Default.Person, contentDescription = null) },
-                singleLine = true,
-                shape = MaterialTheme.shapes.large,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            FrostedFieldBox(
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.large
+            ) {
                 OutlinedTextField(
-                    value = title,
-                    onValueChange = onTitleChange,
-                    placeholder = { Text("Song name") },
-                    leadingIcon = { Icon(Icons.Default.MusicNote, contentDescription = null) },
+                    value = artist,
+                    onValueChange = onArtistChange,
+                    placeholder = { Text("Artist name") },
+                    leadingIcon = { Icon(Icons.Default.Person, contentDescription = null) },
                     singleLine = true,
                     shape = MaterialTheme.shapes.large,
-                    modifier = Modifier.weight(1f)
+                    colors = glassTextFieldColors(),
+                    modifier = Modifier.fillMaxWidth()
                 )
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                FrostedFieldBox(
+                    modifier = Modifier.weight(1f),
+                    shape = MaterialTheme.shapes.large
+                ) {
+                    OutlinedTextField(
+                        value = title,
+                        onValueChange = onTitleChange,
+                        placeholder = { Text("Song name") },
+                        leadingIcon = { Icon(Icons.Default.MusicNote, contentDescription = null) },
+                        singleLine = true,
+                        shape = MaterialTheme.shapes.large,
+                        colors = glassTextFieldColors(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
                 Spacer(Modifier.width(8.dp))
                 Button(
                     onClick = onSearch,
@@ -504,15 +518,21 @@ private fun SearchInputs(
             }
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = onQueryChange,
-                    placeholder = { Text(mode.hint) },
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                    singleLine = true,
-                    shape = MaterialTheme.shapes.large,
-                    modifier = Modifier.weight(1f)
-                )
+                FrostedFieldBox(
+                    modifier = Modifier.weight(1f),
+                    shape = MaterialTheme.shapes.large
+                ) {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = onQueryChange,
+                        placeholder = { Text(mode.hint) },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                        singleLine = true,
+                        shape = MaterialTheme.shapes.large,
+                        colors = glassTextFieldColors(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
                 Spacer(Modifier.width(8.dp))
                 Button(onClick = onSearch, enabled = query.isNotBlank()) { Text("Go") }
             }

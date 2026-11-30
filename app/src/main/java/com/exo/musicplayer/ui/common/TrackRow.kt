@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.exo.musicplayer.data.db.Track
 import com.exo.musicplayer.data.library.GroupKeys
+import com.exo.musicplayer.ui.theme.liquidGlassSurface
 import com.exo.musicplayer.util.asDuration
 
 /**
@@ -120,17 +121,21 @@ fun TrackRow(
     val actions = LocalTrackActions.current
     var sheetOpen by remember { mutableStateOf(false) }
 
+    val rowShape = RoundedCornerShape(14.dp)
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .padding(horizontal = 10.dp, vertical = 3.dp)
+            .liquidGlassSurface(
+                shape = rowShape,
+                highlighted = isCurrent,
+                selected = isSelected
+            )
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = { if (onLongPress != null) onLongPress() else sheetOpen = true }
             )
-            .background(
-                if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else Color.Transparent
-            )
-            .padding(start = 16.dp, end = 4.dp, top = 7.dp, bottom = 7.dp),
+            .padding(start = 10.dp, end = 2.dp, top = 7.dp, bottom = 7.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (number != null) {

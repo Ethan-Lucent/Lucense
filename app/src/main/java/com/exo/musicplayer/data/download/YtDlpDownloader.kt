@@ -13,6 +13,8 @@ import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
@@ -39,6 +41,8 @@ sealed interface DownloadOutcome {
  */
 class YtDlpDownloader(private val context: Context) {
 
+    private val initMutex = Mutex()
+
     @Volatile
     private var ready = false
 
@@ -47,19 +51,50 @@ class YtDlpDownloader(private val context: Context) {
 
     val lastInitError: String? get() = initError
 
-    /** Unpacks the runtime. Safe to call repeatedly; only the first does work. */
+    private val infoCacheDir: File by lazy {
+        File(context.cacheDir, "yt-ahead").apply { mkdirs() }
+    }
+
+    /** Stores a yt-dlp `-j` info JSON for [videoId] so a follow-up download skips extraction. */
+    fun saveInfoJson(videoId: String, json: String) {
+        if (videoId.isBlank() || !json.trimStart().startsWith("{")) return
+        runCatching {
+            val safe = videoId.replace(Regex("[^A-Za-z0-9_-]"), "")
+            if (safe.isEmpty()) return
+            File(infoCacheDir, "$safe.info.json").writeText(json)
+        }
+    }
+
+    /** Returns a fresh cached info JSON file for a YouTube [url], or null if missing/expired. */
+    fun freshInfoJson(url: String): File? {
+        val videoId = extractYouTubeId(url) ?: return null
+        val safe = videoId.replace(Regex("[^A-Za-z0-9_-]"), "")
+        if (safe.isEmpty()) return null
+        val file = File(infoCacheDir, "$safe.info.json")
+        if (!file.isFile || file.length() == 0L) return null
+        if (System.currentTimeMillis() - file.lastModified() > INFO_CACHE_TTL_MS) {
+            runCatching { file.delete() }
+            return null
+        }
+        return file
+    }
+
+    /** Unpacks the runtime. Safe to call concurrently; only the first does work. */
     suspend fun ensureReady(): Boolean = withContext(Dispatchers.IO) {
         if (ready) return@withContext true
-        try {
-            YoutubeDL.getInstance().init(context)
-            FFmpeg.getInstance().init(context)
-            ready = true
-            initError = null
-            true
-        } catch (t: Throwable) {
-            Log.w(TAG, "yt-dlp init failed", t)
-            initError = t.message ?: "Could not start yt-dlp on this device."
-            false
+        initMutex.withLock {
+            if (ready) return@withLock true
+            try {
+                YoutubeDL.getInstance().init(context)
+                FFmpeg.getInstance().init(context)
+                ready = true
+                initError = null
+                true
+            } catch (t: Throwable) {
+                Log.w(TAG, "yt-dlp init failed", t)
+                initError = t.message ?: "Could not start yt-dlp on this device."
+                false
+            }
         }
     }
 
@@ -127,20 +162,13 @@ class YtDlpDownloader(private val context: Context) {
         if (LinkResolver.isYouTube(url)) {
             return@withContext YouTubeTrouble.title(url, lookupProxy)
         }
-        if (!ensureReady()) return@withContext null
-        runCatching {
-            val request = newRequest(url).apply {
-                addOption("--print", "title")
-                addOption("--skip-download")
-                addOption("--no-playlist")
-                addOption("--no-warnings")
-            }
-            YoutubeDL.getInstance().execute(request).out.lineSequence().firstOrNull { it.isNotBlank() }?.trim()
-        }.getOrNull()
+        // Skip spawning a separate Python yt-dlp process just for a preview title;
+        // the download itself reports the real title as soon as it finishes.
+        null
     }
 
     /**
-     * Downloads [url] as an mp3 into the app cache and hands back the file.
+     * Downloads [url] into the app cache and hands back the file.
      * The caller imports it through the normal pipeline so it is hashed,
      * deduplicated and tagged like any other track.
      */
@@ -152,12 +180,33 @@ class YtDlpDownloader(private val context: Context) {
         if (!ensureReady()) {
             return@withContext DownloadOutcome.NotReady
         }
+        val cachedInfo = freshInfoJson(url)
+        val first = runDownloadAudio(url, cachedInfo, quality, onProgress)
+        if (first is DownloadOutcome.Failed && cachedInfo != null) {
+            // Cached info JSON may have expired or used a different proxy; retry fresh once.
+            runCatching { cachedInfo.delete() }
+            return@withContext runDownloadAudio(url, null, quality, onProgress)
+        }
+        first
+    }
 
+    private suspend fun runDownloadAudio(
+        url: String,
+        cachedInfo: File?,
+        quality: DownloadQuality,
+        onProgress: (percent: Float, etaSeconds: Long, line: String) -> Unit
+    ): DownloadOutcome {
         val workDir = File(context.cacheDir, "ytdlp/${UUID.randomUUID()}").apply { mkdirs() }
-        return@withContext try {
+        return try {
             val prefs = context.musicApp.prefs
             val format = DownloadFormat.fromName(prefs.downloadFormat.value)
-            val request = newRequest(url).apply {
+            val request = if (cachedInfo != null) {
+                newRequest(emptyList()).apply {
+                    addOption("--load-info-json", cachedInfo.absolutePath)
+                }
+            } else {
+                newRequest(url)
+            }.apply {
                 addOption("-x")                              // audio only
                 addOption("--audio-format", format.ytDlp)
                 if (format.lossy) addOption("--audio-quality", quality.audioQuality)
@@ -171,6 +220,12 @@ class YtDlpDownloader(private val context: Context) {
                 addOption("--add-metadata")                  // title/artist tags
                 addCommands(YtDlpTidy.TAGS)
                 if (prefs.cutNonMusic.value) addCommands(YtDlpTidy.NON_MUSIC_CUT)
+                addOption("-N", "4")                         // parallel fragment download
+                addOption("--no-part")
+                addOption("--socket-timeout", "15")
+                addOption("--retries", "3")
+                addOption("--no-warnings")
+                addOption("--ignore-config")
                 addOption("--no-playlist")                   // a link inside a playlist
                 addOption("--no-mtime")
                 addOption("-o", "${workDir.absolutePath}/%(title)s.%(ext)s")
@@ -197,15 +252,15 @@ class YtDlpDownloader(private val context: Context) {
             val saved = workDir.listFiles()
                 ?.filter { it.isFile && it.length() > 0 && it.extension.lowercase() in AUDIO_EXTENSIONS }
                 ?.maxByOrNull { it.length() }
-            if (saved != null) return@withContext DownloadOutcome.Done(saved, saved.nameWithoutExtension)
+            if (saved != null) return DownloadOutcome.Done(saved, saved.nameWithoutExtension)
             workDir.deleteRecursively()
             // A 403 on the audio is what an out-of-date yt-dlp gets. Once a
             // run, that is answered by looking for a newer one and trying the
             // song again, rather than by reporting a failure an update fixes.
             val message = t.message.orEmpty()
-            if (!updatedAfterFailure && OUTDATED_SIGNS.any { message.contains(it, ignoreCase = true) }) {
+            if (cachedInfo == null && !updatedAfterFailure && OUTDATED_SIGNS.any { message.contains(it, ignoreCase = true) }) {
                 updatedAfterFailure = true
-                if (updateNow()) return@withContext downloadAudio(url, quality, onProgress)
+                if (updateNow()) return runDownloadAudio(url, null, quality, onProgress)
             }
             DownloadOutcome.Failed(friendly(t.message), YouTubeTrouble.refused(t.message))
         }
@@ -220,8 +275,10 @@ class YtDlpDownloader(private val context: Context) {
         get() = DownloadProxy.javaProxy(context.musicApp.prefs.downloadProxy.value)
 
     /** Every yt-dlp call starts here, so a download proxy applies to all of them. */
-    fun newRequest(target: String): YoutubeDLRequest =
-        YoutubeDLRequest(target).apply {
+    fun newRequest(target: String): YoutubeDLRequest = newRequest(listOf(target))
+
+    fun newRequest(targets: List<String>): YoutubeDLRequest =
+        YoutubeDLRequest(targets).apply {
             proxy?.let { addOption("--proxy", it) }
             // Signed in to YouTube, when the user chose to: YouTube then
             // judges the account rather than the VPN's address.
@@ -332,5 +389,15 @@ class YtDlpDownloader(private val context: Context) {
 
         /** What yt-dlp says when the trouble is its own age. */
         val OUTDATED_SIGNS = listOf("HTTP Error 403", "older than 90 days")
+
+        /** How long a cached `-j` info JSON stays valid (YouTube URLs last ~6 h). */
+        const val INFO_CACHE_TTL_MS = 45L * 60 * 1000
+
+        private val YOUTUBE_ID_REGEX = Regex(
+            """(?:youtube\.com/(?:watch\?.*v=|shorts/|embed/|live/)|youtu\.be/)([A-Za-z0-9_-]{11})"""
+        )
+
+        fun extractYouTubeId(url: String): String? =
+            YOUTUBE_ID_REGEX.find(url)?.groupValues?.getOrNull(1)
     }
 }

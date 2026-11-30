@@ -54,6 +54,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.exo.musicplayer.data.download.DownloadFormat
 import com.exo.musicplayer.data.download.DownloadQuality
+import com.exo.musicplayer.ui.theme.FrostedFieldBox
+import com.exo.musicplayer.ui.theme.glassTextFieldColors
+import com.exo.musicplayer.ui.theme.liquidGlassSurface
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -133,15 +136,21 @@ fun DownloadScreen(
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            OutlinedTextField(
-                value = url,
-                onValueChange = onUrlChange,
-                placeholder = { Text("Link, or artist and song name") },
-                singleLine = true,
-                enabled = !state.busy,
-                shape = MaterialTheme.shapes.large,
-                modifier = Modifier.weight(1f)
-            )
+            FrostedFieldBox(
+                modifier = Modifier.weight(1f),
+                shape = MaterialTheme.shapes.large
+            ) {
+                OutlinedTextField(
+                    value = url,
+                    onValueChange = onUrlChange,
+                    placeholder = { Text("Link, or artist and song name") },
+                    singleLine = true,
+                    enabled = !state.busy,
+                    shape = MaterialTheme.shapes.large,
+                    colors = glassTextFieldColors(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
             Spacer(Modifier.width(8.dp))
             IconButton(
                 onClick = { clipboard.getText()?.text?.let(onUrlChange) },
@@ -175,10 +184,10 @@ fun DownloadScreen(
             }
 
             Spacer(Modifier.height(10.dp))
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                modifier = Modifier.fillMaxWidth()
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .liquidGlassSurface(shape = RoundedCornerShape(14.dp))
             ) {
                 Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
                     Row(

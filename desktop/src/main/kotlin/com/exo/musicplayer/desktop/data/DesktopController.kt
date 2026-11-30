@@ -318,6 +318,7 @@ class DesktopController(parent: CoroutineScope) {
                 applyFxFor(started)
                 tellDiscord()
                 refreshUpNext()
+                rememberPlace()
             }
         }
     }
@@ -1006,6 +1007,7 @@ class DesktopController(parent: CoroutineScope) {
         order = list
         if (queue.isEmpty()) queue = list
         refreshUpNext()
+        rememberQueueAsync()
     }
 
     /** Drops copies of [items] that are already waiting, so nothing queues twice. */
@@ -1111,6 +1113,7 @@ class DesktopController(parent: CoroutineScope) {
             // off puts the rest of the list back in its own order.
             order = orderFrom(engine.status.value.track, queue)
             refreshUpNext()
+            rememberQueueAsync()
         }
 
     private val repeatState = mutableStateOf(RepeatMode.fromName(settings.repeat))
@@ -1639,6 +1642,7 @@ class DesktopController(parent: CoroutineScope) {
         queue = from
         order = orderFrom(track, from)
         start(track)
+        rememberPlace()
     }
 
     /** Plays [track] without disturbing the order the queue is already in. */
@@ -1672,7 +1676,19 @@ class DesktopController(parent: CoroutineScope) {
     }
 
     fun togglePlay() {
+        val wasIdle = !engine.status.value.playing
         engine.togglePlay()
+        if (wasIdle && engine.status.value.playing) {
+            engine.status.value.track?.let { current ->
+                if (queue.isEmpty() && tracks.isNotEmpty()) {
+                    queue = visibleTracks.ifEmpty { tracks }
+                    order = orderFrom(current, queue)
+                }
+                engine.trackGain = gainFor(current)
+                refreshUpNext()
+                if (openPlay == null) openListenEvent(current)
+            }
+        }
         tellDiscord()
         // Saved on the way to paused, so closing the app from there comes back
         // to the same spot.
@@ -1692,27 +1708,65 @@ class DesktopController(parent: CoroutineScope) {
     // ---- Where playback left off ---------------------------------------------
 
     private var restored = false
+    private var queueSaveJob: Job? = null
 
-    private fun rememberPlace() {
+    private fun rememberQueueAsync() {
+        val qPaths = queue.map { it.file.absolutePath }
+        val oPaths = order.map { it.file.absolutePath }
+        if (qPaths.isEmpty() && oPaths.isEmpty()) return
+        queueSaveJob?.cancel()
+        queueSaveJob = scope.launch {
+            io { DesktopQueueMemory.save(qPaths, oPaths) }
+        }
+    }
+
+    private fun rememberPlace(syncQueue: Boolean = false) {
         val status = engine.status.value
         val track = status.track ?: return
         settings.lastTrack = track.file.absolutePath
         settings.lastPosition = status.positionMs
+        val qPaths = queue.map { it.file.absolutePath }
+        val oPaths = order.map { it.file.absolutePath }
+        if (qPaths.isNotEmpty() || oPaths.isNotEmpty()) {
+            if (syncQueue) {
+                queueSaveJob?.cancel()
+                DesktopQueueMemory.save(qPaths, oPaths)
+            } else {
+                rememberQueueAsync()
+            }
+        }
     }
 
     /**
      * Comes back to whatever was playing when the app was last closed, paused
-     * where it stopped. Only once, and only if that file is still in the
-     * library, so a rescan later on doesn't drag the queue backwards.
+     * where it stopped — along with its queue and up-next track so playback
+     * keeps rolling into the next song instead of stopping isolated.
      */
     private fun restorePlace() {
         if (restored) return
         restored = true
         val path = settings.lastTrack.takeIf { it.isNotBlank() } ?: return
         val track = tracks.firstOrNull { it.file.absolutePath == path } ?: return
+        val byPath = tracks.associateBy { it.file.absolutePath }
+        val saved = DesktopQueueMemory.load()
+        val restoredQueue = saved?.queuePaths?.mapNotNull { byPath[it] }.orEmpty()
+        val restoredOrder = saved?.orderPaths?.mapNotNull { byPath[it] }.orEmpty()
+        if (restoredQueue.any { it.file == track.file }) {
+            queue = restoredQueue
+            order = if (restoredOrder.any { it.file == track.file }) restoredOrder else orderFrom(track, restoredQueue)
+        } else {
+            // Upgrade or missing queue file: place the restored track back in the library list.
+            val fallback = visibleTracks.ifEmpty { tracks }
+            queue = fallback
+            order = orderFrom(track, fallback)
+        }
+        engine.trackGain = gainFor(track)
         engine.prepare(track, settings.lastPosition)
         loadLyricsFor(track)
         followCover(track)
+        applyFxFor(track)
+        refreshUpNext()
+        tellDesktopPlayer()
     }
 
     // ---- Sleep timer ----------------------------------------------------------
@@ -5724,7 +5778,7 @@ class DesktopController(parent: CoroutineScope) {
         downloader.stopAll()
         YouTubeAhead.clear()
         ProxyRelay.stop()
-        rememberPlace()
+        rememberPlace(syncQueue = true)
         mediaKeys.unbind()
         windowsSmtc?.stop()
         hotkey.unbind()
