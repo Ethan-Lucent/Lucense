@@ -66,7 +66,9 @@ class Deck(context: Context, sinks: List<TeeAudioProcessor.AudioBufferSink>) {
                         tees = gated.map { TeeAudioProcessor(it) }
                     )
                 )
-                .setEnableFloatOutput(enableFloatOutput)
+                // Keep 32-bit float PCM across speed/pitch, EQ, Freeverb, and character FX
+                // so intermediate stages never suffer repeated 16-bit re-quantization.
+                .setEnableFloatOutput(true)
                 // Always keep tempo/pitch inside MusicSpeedPitchProcessor instead
                 // of Android's speech-tuned AudioTrack/Sonic time-stretcher.
                 .setEnableAudioTrackPlaybackParams(false)

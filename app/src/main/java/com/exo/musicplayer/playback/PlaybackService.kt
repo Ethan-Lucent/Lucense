@@ -391,7 +391,19 @@ class PlaybackService : MediaLibraryService(), PlayerHost {
         val state = app.audioFx.state.value
         val id = deck.player.currentMediaItem?.trackId()
         val gain = if (app.prefs.levelling.value) levelGain(library[id]) else 1f
-        deck.tone.set(state.eqEnabled, state.eqGains, gain, state.drive, state.lofi, state.tremolo, state.rotate, state.echo)
+        deck.tone.set(
+            eqEnabled = state.eqEnabled,
+            eqGains = state.eqGains,
+            levelGain = gain,
+            distortion = state.drive,
+            lofi = state.lofi,
+            tremolo = state.tremolo,
+            rotate = state.rotate,
+            echo = state.echo,
+            reverbOn = state.reverbEnabled,
+            reverbRoom = state.reverbRoom,
+            reverbMix = state.reverbAmount
+        )
     }
 
     /**

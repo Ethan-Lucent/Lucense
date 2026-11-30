@@ -5,6 +5,7 @@ import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.util.Log
+import androidx.media3.common.C
 import androidx.media3.exoplayer.audio.TeeAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import java.nio.ByteBuffer
@@ -94,7 +95,12 @@ class MultiDeviceTap : TeeAudioProcessor.AudioBufferSink {
             6 -> AudioFormat.CHANNEL_OUT_5POINT1
             else -> AudioFormat.CHANNEL_OUT_STEREO
         }
-        val minBytes = AudioTrack.getMinBufferSize(sampleRate, channelMask, encoding)
+        val androidEncoding = when (encoding) {
+            C.ENCODING_PCM_FLOAT -> AudioFormat.ENCODING_PCM_FLOAT
+            C.ENCODING_PCM_16BIT -> AudioFormat.ENCODING_PCM_16BIT
+            else -> encoding
+        }
+        val minBytes = AudioTrack.getMinBufferSize(sampleRate, channelMask, androidEncoding)
         if (minBytes <= 0) return@runCatching null
 
         AudioTrack.Builder()
@@ -106,7 +112,7 @@ class MultiDeviceTap : TeeAudioProcessor.AudioBufferSink {
             )
             .setAudioFormat(
                 AudioFormat.Builder()
-                    .setEncoding(encoding)
+                    .setEncoding(androidEncoding)
                     .setSampleRate(sampleRate)
                     .setChannelMask(channelMask)
                     .build()

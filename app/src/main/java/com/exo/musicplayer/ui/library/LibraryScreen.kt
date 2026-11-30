@@ -115,6 +115,7 @@ import com.exo.musicplayer.ui.common.FastScrollBox
 import com.exo.musicplayer.ui.common.TrackRow
 import com.exo.musicplayer.ui.theme.FrostedFieldBox
 import com.exo.musicplayer.ui.theme.glassTextFieldColors
+import com.exo.musicplayer.ui.theme.liquidGlassSurface
 import com.exo.musicplayer.util.asDuration
 import kotlinx.coroutines.launch
 
@@ -225,6 +226,11 @@ fun LibraryScreen(
             if (openGroupPage == null) Column(Modifier.onSizeChanged { headerHeight = it.height }) {
                 Header(
                     // Opens full-screen Search Everything when provided (Ctrl+K equivalent); falls back to inline filter.
+                    countLabel = when (view) {
+                        LibraryView.SONGS -> "${tracks.size}"
+                        LibraryView.ALBUMS -> "${albums.size}"
+                        LibraryView.ARTISTS -> "${artists.size}"
+                    },
                     onSearch = {
                         if (onOpenSearchEverything != null && !searchOpen && query.isBlank()) {
                             onOpenSearchEverything()
@@ -242,18 +248,34 @@ fun LibraryScreen(
                     onOpenTools = onOpenTools,
                     onOpenSettings = onOpenSettings
                 )
-                run {
-                    SingleChoiceSegmentedButtonRow(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 4.dp)
-                    ) {
-                        LibraryView.entries.forEachIndexed { index, entry ->
-                            SegmentedButton(
-                                selected = view == entry,
-                                onClick = { onViewChange(entry) },
-                                shape = SegmentedButtonDefaults.itemShape(index, LibraryView.entries.size),
-                                label = { Text(entry.label) }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 4.dp)
+                        .liquidGlassSurface(shape = RoundedCornerShape(999.dp))
+                        .padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    LibraryView.entries.forEach { entry ->
+                        val active = view == entry
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(34.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(
+                                    if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.24f)
+                                    else Color.Transparent
+                                )
+                                .clickable { onViewChange(entry) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = entry.label,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1
                             )
                         }
                     }
@@ -346,6 +368,7 @@ fun LibraryScreen(
 
 @Composable
 private fun Header(
+    countLabel: String? = null,
     onSearch: (() -> Unit)?,
     searchOpen: Boolean = false,
     onAddFiles: () -> Unit,
@@ -359,15 +382,30 @@ private fun Header(
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(start = 20.dp, end = 4.dp, top = 8.dp, bottom = 2.dp),
+            .padding(start = 18.dp, end = 6.dp, top = 6.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            text = "Library",
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.weight(1f)
-        )
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "Library",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold
+            )
+            if (!countLabel.isNullOrBlank()) {
+                Text(
+                    text = countLabel,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .liquidGlassSurface(shape = RoundedCornerShape(999.dp))
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                )
+            }
+        }
         if (onSearch != null) {
             IconButton(onClick = onSearch) {
                 Icon(
@@ -376,14 +414,7 @@ private fun Header(
                 )
             }
         }
-        // Downloads, one tap from the library, rather than inside the add menu.
-        IconButton(onClick = onOpenDownload) {
-            Icon(Icons.Default.Download, contentDescription = "Downloads")
-        }
-        AddMenu(onAddFiles, onAddFolder, onScanDownloads, onScanAllAudio, onOpenDownload)
-        IconButton(onClick = onOpenTools) {
-            Icon(Icons.Default.Build, contentDescription = "Library tools")
-        }
+        AddMenu(onAddFiles, onAddFolder, onScanDownloads, onScanAllAudio, onOpenDownload, onOpenTools)
         IconButton(onClick = onOpenSettings) {
             Icon(Icons.Default.Settings, contentDescription = "Settings")
         }
@@ -474,59 +505,13 @@ private fun SongsView(
     }
     LaunchedEffect(searchOpen) { if (searchOpen) runCatching { focus.requestFocus() } }
 
-    if (!searching) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 2.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Button(onClick = { onPlayFrom(tracks, 0) }, contentPadding = PaddingValues(horizontal = 16.dp)) {
-                Icon(Icons.Default.PlayArrow, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Play")
-            }
-            Spacer(Modifier.width(8.dp))
-            OutlinedButton(onClick = { onShuffle(tracks) }, contentPadding = PaddingValues(horizontal = 16.dp)) {
-                Icon(Icons.Default.Shuffle, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Shuffle")
-            }
-            Spacer(Modifier.weight(1f))
-            SortChip(sort.label, LibrarySort.entries.map { it to it.label }, sort, onSortChange)
-        }
-    }
-
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(start = 20.dp, end = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = when {
-                searching && shown.isEmpty() -> "No matches for \"$query\""
-                searching -> "${shown.size} ${if (shown.size == 1) "match" else "matches"}"
-                else -> "${tracks.size} ${if (tracks.size == 1) "song" else "songs"}"
-            },
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f)
-        )
-        // Jump to the song playing, as J does on Windows.
-        if (playingIndex >= 0) {
-            TextButton(onClick = { scope.launch { listState.animateScrollToItem(playingIndex) } }) {
-                Icon(Icons.Default.MyLocation, null, Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Playing")
-            }
-        }
-    }
-
+    // Scroll-away controls live inside LazyColumn so browsing songs uses the full viewport.
+    val headerItems = 1
     FastScrollBox(
         listState = listState,
         labelForIndex = { idx ->
-            val t = shown.getOrNull(idx) ?: return@FastScrollBox null
+            val trackIdx = (idx - headerItems).coerceAtLeast(0)
+            val t = shown.getOrNull(trackIdx) ?: return@FastScrollBox null
             val key = when (sort) {
                 LibrarySort.ARTIST -> t.artist.orEmpty()
                 LibrarySort.ALBUM -> t.album.orEmpty()
@@ -537,6 +522,63 @@ private fun SongsView(
         }
     ) {
         LazyColumn(Modifier.fillMaxSize(), state = listState) {
+            item(key = "songs_toolbar") {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(start = 12.dp, end = 16.dp, top = 4.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (!searching) {
+                        Button(
+                            onClick = { onShuffle(tracks) },
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
+                            modifier = Modifier.height(36.dp)
+                        ) {
+                            Icon(Icons.Default.Shuffle, null, Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Shuffle", style = MaterialTheme.typography.labelLarge)
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        FilledTonalButton(
+                            onClick = { onPlayFrom(tracks, 0) },
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                            modifier = Modifier.height(36.dp)
+                        ) {
+                            Icon(Icons.Default.PlayArrow, null, Modifier.size(17.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Play", style = MaterialTheme.typography.labelLarge)
+                        }
+                    } else {
+                        Text(
+                            text = when {
+                                shown.isEmpty() -> "No matches for \"$query\""
+                                else -> "${shown.size} ${if (shown.size == 1) "match" else "matches"}"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 4.dp)
+                        )
+                    }
+                    Spacer(Modifier.weight(1f))
+                    if (!searching) {
+                        SortChip(sort.label, LibrarySort.entries.map { it to it.label }, sort, onSortChange)
+                    }
+                    if (playingIndex >= 0) {
+                        IconButton(
+                            onClick = { scope.launch { listState.animateScrollToItem(playingIndex + headerItems) } },
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.MyLocation,
+                                contentDescription = "Jump to playing song",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            }
             itemsIndexed(shown, key = { _, track -> track.id }) { index, track ->
                 TrackRow(
                     track = track,
@@ -830,17 +872,23 @@ private fun AddMenu(
     onAddFolder: () -> Unit,
     onScanDownloads: () -> Unit,
     onScanAllAudio: () -> Unit,
-    onOpenDownload: () -> Unit
+    onOpenDownload: () -> Unit,
+    onOpenTools: () -> Unit
 ) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }) {
-            Icon(Icons.Default.Add, contentDescription = "Add songs")
+            Icon(Icons.Default.Add, contentDescription = "Add or manage songs")
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             DropdownMenuItem(
-                text = { Text("Scan Downloads folder") },
+                text = { Text("Download from a link…") },
                 leadingIcon = { Icon(Icons.Default.Download, null) },
+                onClick = { open = false; onOpenDownload() }
+            )
+            DropdownMenuItem(
+                text = { Text("Scan Downloads folder") },
+                leadingIcon = { Icon(Icons.Default.FolderOpen, null) },
                 onClick = { open = false; onScanDownloads() }
             )
             DropdownMenuItem(
@@ -859,9 +907,9 @@ private fun AddMenu(
                 onClick = { open = false; onAddFolder() }
             )
             DropdownMenuItem(
-                text = { Text("Download from a link…") },
-                leadingIcon = { Icon(Icons.Default.Download, null) },
-                onClick = { open = false; onOpenDownload() }
+                text = { Text("Library tools…") },
+                leadingIcon = { Icon(Icons.Default.Build, null) },
+                onClick = { open = false; onOpenTools() }
             )
         }
     }

@@ -172,7 +172,7 @@ class MusicSpeedPitchProcessor : BaseAudioProcessor() {
         if (passthrough) return
 
         // Drain the WSOLA lookahead + sinc filter tail cleanly so the end of a track isn't clipped.
-        val tailFrames = (sampleRate * 0.06).toInt().coerceAtLeast(128)
+        val tailFrames = (sampleRate * 0.09).toInt().coerceAtLeast(128)
         val tailSamples = tailFrames * channels
         if (flushSilence.size < tailSamples) flushSilence = FloatArray(tailSamples)
         flushSilence.fill(0f, 0, tailSamples)
@@ -263,7 +263,9 @@ internal class MusicTimeStretcher(
 ) {
     var factor: Float = 1f
 
-    private val overlap = frames(12.0).coerceAtLeast(16)
+    // 18 ms overlap + 28 ms search window spans full 35–60 Hz 808 sub-bass cycles
+    // so phase-matched joins never cancel bass or warble on slowed trap/hyperpop.
+    private val overlap = frames(18.0).coerceAtLeast(16)
     private val previous = FloatArray(overlap * channels)
     private var pending = FloatArray(0)
     private var pendingSamples = 0
@@ -280,13 +282,13 @@ internal class MusicTimeStretcher(
 
     private fun frames(ms: Double) = (sampleRate * ms / 1000.0).toInt()
 
-    /** 100 ms sequences at 0.5x down to 45 ms at 2.0x. */
+    /** 112 ms sequences at 0.5x down to 54 ms at 2.0x. */
     private fun sequenceFrames(f: Float) =
-        frames(100.0 - (f.coerceIn(0.5f, 2f) - 0.5) / 1.5 * 55.0).coerceAtLeast(overlap * 2 + 8)
+        frames(112.0 - (f.coerceIn(0.5f, 2f) - 0.5) / 1.5 * 58.0).coerceAtLeast(overlap * 2 + 8)
 
-    /** Search window: 22 ms at 0.5x down to 15 ms at 2.0x. */
+    /** Search window: 28 ms at 0.5x down to 18 ms at 2.0x. */
     private fun seekFrames(f: Float) =
-        frames(22.0 - (f.coerceIn(0.5f, 2f) - 0.5) / 1.5 * 7.0).coerceAtLeast(8)
+        frames(28.0 - (f.coerceIn(0.5f, 2f) - 0.5) / 1.5 * 10.0).coerceAtLeast(8)
 
     fun resetIfDirty() {
         if (!primed && pendingSamples == 0) return

@@ -4,7 +4,6 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -116,11 +115,11 @@ fun FastScrollThumb(
         label = "fastScrollAlpha"
     )
     val thumbWidth by animateDpAsState(
-        targetValue = if (dragging) 8.dp else 5.dp,
+        targetValue = if (dragging) 6.dp else 4.dp,
         animationSpec = tween(120),
         label = "fastScrollWidth"
     )
-    val thumbHeightDp = 48.dp
+    val thumbHeightDp = 44.dp
     val thumbHeightPx = with(density) { thumbHeightDp.roundToPx() }
     val usablePx = (trackHeightPx - thumbHeightPx).coerceAtLeast(1)
     val thumbOffsetY = (fraction * usablePx).roundToInt()
@@ -140,20 +139,14 @@ fun FastScrollThumb(
         labelForIndex(idx)?.takeIf { it.isNotBlank() }
     } else null
 
+    // Narrow 20dp right-edge drag-only rail: never steals taps from row 3-dot menus.
     Box(
         modifier = modifier
             .fillMaxHeight()
-            .width(48.dp)
+            .width(20.dp)
             .padding(vertical = 8.dp)
             .onSizeChanged { trackHeightPx = it.height }
             .semantics { contentDescription = "Fast scroll" }
-            .pointerInput(totalItems, trackHeightPx) {
-                detectTapGestures { offset ->
-                    dragging = true
-                    jumpToY(offset.y)
-                    dragging = false
-                }
-            }
             .pointerInput(totalItems, trackHeightPx) {
                 detectVerticalDragGestures(
                     onDragStart = { offset ->
@@ -174,14 +167,14 @@ fun FastScrollThumb(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .offset { IntOffset(0, thumbOffsetY) }
-                    .padding(end = 4.dp)
+                    .padding(end = 3.dp)
                     .width(thumbWidth)
                     .height(thumbHeightDp)
                     .alpha(alpha)
                     .clip(RoundedCornerShape(999.dp))
                     .background(
                         if (dragging) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                        else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.62f)
                     )
             )
         }
@@ -193,7 +186,7 @@ fun FastScrollThumb(
                 shadowElevation = 4.dp,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .offset { IntOffset(-with(density) { 44.dp.roundToPx() }, thumbOffsetY) }
+                    .offset { IntOffset(-with(density) { 30.dp.roundToPx() }, thumbOffsetY) }
             ) {
                 Text(
                     text = bubbleText,

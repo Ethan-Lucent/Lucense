@@ -63,13 +63,16 @@ class SpectrumTap(val analyser: SpectrumAnalyser) : TeeAudioProcessor.AudioBuffe
         // Nothing is looking, so nothing is computed. The UI sets this from
         // whether the panel showing the meter is open.
         if (!analyser.enabled) return
-        if (encoding != C.ENCODING_PCM_16BIT) return
+        val isFloat = encoding == C.ENCODING_PCM_FLOAT
+        if (!isFloat && encoding != C.ENCODING_PCM_16BIT) return
 
         runCatching {
             // A read-only duplicate: consuming the caller's buffer would leave
             // the audio sink with nothing to play.
-            val view = buffer.duplicate().order(ByteOrder.nativeOrder()).asShortBuffer()
-            val samples = view.remaining()
+            val dup = buffer.duplicate().order(ByteOrder.nativeOrder())
+            val floatView = if (isFloat) dup.asFloatBuffer() else null
+            val shortView = if (!isFloat) dup.asShortBuffer() else null
+            val samples = floatView?.remaining() ?: shortView!!.remaining()
             if (samples <= 0) return
 
             val frames = samples / channelCount
@@ -82,8 +85,20 @@ class SpectrumTap(val analyser: SpectrumAnalyser) : TeeAudioProcessor.AudioBuffe
                 // anything wider keeps its first two channels, which is what
                 // the desktop decoder does when folding to stereo.
                 val base = frame * channelCount
-                val left = view.get(base) / 32768f
-                val right = if (channelCount > 1) view.get(base + 1) / 32768f else left
+                val left = if (floatView != null) {
+                    floatView.get(base).coerceIn(-1f, 1f)
+                } else {
+                    shortView!!.get(base) / 32768f
+                }
+                val right = if (channelCount > 1) {
+                    if (floatView != null) {
+                        floatView.get(base + 1).coerceIn(-1f, 1f)
+                    } else {
+                        shortView!!.get(base + 1) / 32768f
+                    }
+                } else {
+                    left
+                }
                 window[filled * 2] = left
                 window[filled * 2 + 1] = right
                 filled++
