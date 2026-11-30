@@ -82,9 +82,9 @@ object DeviceAudioScanner {
         var duplicates = 0
         var failed = 0
         for (item in items) {
-            when (importer.import(item.uri, sourceApp = sourceApp)) {
+            when (importer.import(item.uri, sourceApp = sourceApp, respectExclusions = true)) {
                 is ImportResult.Imported -> added++
-                is ImportResult.Duplicate -> duplicates++
+                is ImportResult.Duplicate, is ImportResult.SkippedExcluded -> duplicates++
                 else -> failed++
             }
         }

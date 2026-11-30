@@ -159,6 +159,11 @@ fun LineSlider(
             val xb = xOf(b)
             drawLine(accent, Offset(xb, y - 8.dp.toPx()), Offset(xb, y + 8.dp.toPx()), 2.dp.toPx(), StrokeCap.Round)
         }
-        if (enabled) drawCircle(accent, handle.toPx(), Offset(x, y))
+        if (enabled) {
+            if (held) {
+                drawCircle(accent.copy(alpha = 0.24f), (handle + 5.dp).toPx(), Offset(x, y))
+            }
+            drawCircle(accent, handle.toPx(), Offset(x, y))
+        }
     }
 }

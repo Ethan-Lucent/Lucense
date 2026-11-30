@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -56,7 +57,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import com.exo.musicplayer.ui.theme.FrostedFieldBox
+import com.exo.musicplayer.ui.theme.GlassCircleButton
 import com.exo.musicplayer.ui.theme.glassTextFieldColors
+import com.exo.musicplayer.ui.theme.liquidGlassRow
+import com.exo.musicplayer.ui.theme.liquidGlassSurface
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -151,25 +156,37 @@ fun PlaylistsScreen(
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
+                    .padding(start = 18.dp, end = 16.dp, top = 10.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     "Playlists",
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f)
                 )
-                // Playlists travel as plain text, so two people can end up with
-                // the same list without either uploading anything anywhere.
-                IconButton(onClick = actions.importLink) {
-                    Icon(Icons.Default.Link, contentDescription = "Bring in a playlist from a link")
-                }
-                IconButton(onClick = actions.import) {
-                    Icon(Icons.Default.FileDownload, contentDescription = "Import a playlist file")
-                }
-                IconButton(onClick = { creating = true }) {
-                    Icon(Icons.Default.Add, contentDescription = "New playlist")
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // Playlists travel as plain text, so two people can end up with
+                    // the same list without either uploading anything anywhere.
+                    GlassCircleButton(
+                        icon = Icons.Default.Link,
+                        contentDescription = "Bring in a playlist from a link",
+                        onClick = actions.importLink
+                    )
+                    GlassCircleButton(
+                        icon = Icons.Default.FileDownload,
+                        contentDescription = "Import a playlist file",
+                        onClick = actions.import
+                    )
+                    GlassCircleButton(
+                        icon = Icons.Default.Add,
+                        contentDescription = "New playlist",
+                        active = true,
+                        onClick = { creating = true }
+                    )
                 }
             }
         }
@@ -383,30 +400,45 @@ private fun SectionTitle(title: String, note: String?) {
 
 @Composable
 private fun AutoCard(kind: AutoPlaylist, songs: List<Track>, onOpen: () -> Unit, onPlay: () -> Unit) {
+    val cardShape = RoundedCornerShape(18.dp)
     Column(
         Modifier
-            .width(150.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .width(156.dp)
+            .liquidGlassSurface(shape = cardShape)
             .clickable(enabled = songs.isNotEmpty(), onClick = onOpen)
-            .padding(12.dp)
+            .padding(10.dp)
     ) {
         Box {
-            ArtworkLarge(track = songs.firstOrNull { it.artPath != null }, modifier = Modifier.aspectRatio(1f))
-            Icon(
-                kind.icon(),
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimary,
+            ArtworkLarge(
+                track = songs.firstOrNull { it.artPath != null },
+                shape = RoundedCornerShape(13.dp),
+                modifier = Modifier.aspectRatio(1f)
+            )
+            Box(
                 modifier = Modifier
                     .padding(8.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(MaterialTheme.colorScheme.primary)
-                    .padding(6.dp)
-                    .size(16.dp)
-            )
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.92f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    kind.icon(),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(15.dp)
+                )
+            }
         }
-        Spacer(Modifier.height(8.dp))
-        Text(kind.label, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.height(10.dp))
+        Text(
+            kind.label,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(Modifier.height(2.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 if (songs.size == 1) "1 song" else "${songs.size} songs",
@@ -414,9 +446,15 @@ private fun AutoCard(kind: AutoPlaylist, songs: List<Track>, onOpen: () -> Unit,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f)
             )
-            FilledTonalIconButton(onClick = onPlay, enabled = songs.isNotEmpty(), modifier = Modifier.size(32.dp)) {
-                Icon(Icons.Default.PlayArrow, "Play ${kind.label}", Modifier.size(18.dp))
-            }
+            GlassCircleButton(
+                icon = Icons.Default.PlayArrow,
+                contentDescription = "Play ${kind.label}",
+                size = 32.dp,
+                iconSize = 18.dp,
+                active = songs.isNotEmpty(),
+                enabled = songs.isNotEmpty(),
+                onClick = onPlay
+            )
         }
     }
 }
@@ -426,25 +464,47 @@ private fun PlaylistRow(playlist: PlaylistSummary, actions: PlaylistActions) {
     var menuOpen by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    val scheme = MaterialTheme.colorScheme
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 2.dp)
+            .liquidGlassRow(shape = RoundedCornerShape(14.dp))
             .clickable { actions.openPlaylist(playlist) }
-            .padding(start = 20.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+            .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             Modifier
-                .size(44.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(MaterialTheme.colorScheme.primaryContainer),
+                .size(48.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(
+                    Brush.linearGradient(
+                        listOf(
+                            scheme.primary.copy(alpha = 0.28f),
+                            scheme.primaryContainer.copy(alpha = 0.72f)
+                        )
+                    )
+                ),
             contentAlignment = Alignment.Center
         ) {
-            Icon(Icons.AutoMirrored.Filled.QueueMusic, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+            Icon(
+                Icons.AutoMirrored.Filled.QueueMusic,
+                contentDescription = null,
+                tint = scheme.primary,
+                modifier = Modifier.size(22.dp)
+            )
         }
-        Spacer(Modifier.width(14.dp))
+        Spacer(Modifier.width(13.dp))
         Column(Modifier.weight(1f)) {
-            Text(playlist.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                playlist.name,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(1.dp))
             Text(
                 text = buildString {
                     append(playlist.trackCount)
@@ -455,15 +515,23 @@ private fun PlaylistRow(playlist: PlaylistSummary, actions: PlaylistActions) {
                     }
                 },
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = scheme.onSurfaceVariant.copy(alpha = 0.85f)
             )
         }
         IconButton(onClick = { actions.playPlaylist(playlist) }, enabled = playlist.trackCount > 0) {
-            Icon(Icons.Default.PlayArrow, contentDescription = "Play ${playlist.name}")
+            Icon(
+                Icons.Default.PlayArrow,
+                contentDescription = "Play ${playlist.name}",
+                tint = if (playlist.trackCount > 0) scheme.primary else scheme.onSurfaceVariant.copy(alpha = 0.35f)
+            )
         }
         Box {
             IconButton(onClick = { menuOpen = true }) {
-                Icon(Icons.Default.MoreVert, contentDescription = "More for ${playlist.name}")
+                Icon(
+                    Icons.Default.MoreVert,
+                    contentDescription = "More for ${playlist.name}",
+                    tint = scheme.onSurfaceVariant.copy(alpha = 0.68f)
+                )
             }
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                 DropdownMenuItem(

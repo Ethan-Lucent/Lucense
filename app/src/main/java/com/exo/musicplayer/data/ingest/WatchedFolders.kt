@@ -90,12 +90,12 @@ class WatchedFolders(private val context: Context) {
                     skipped++
                     continue
                 }
-                when (importer.import(docUri, sourceApp = "watched-folder", mimeHint = mime)) {
+                when (importer.import(docUri, sourceApp = "watched-folder", mimeHint = mime, respectExclusions = true)) {
                     is ImportResult.Imported -> {
                         added++
                         seen.add(key)
                     }
-                    is ImportResult.Duplicate -> {
+                    is ImportResult.Duplicate, is ImportResult.SkippedExcluded -> {
                         skipped++
                         seen.add(key)
                     }

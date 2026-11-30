@@ -3,13 +3,18 @@ package com.exo.musicplayer.ui.theme
 import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.BlurredEdgeTreatment
@@ -20,18 +25,19 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * Android liquid-glass surface styling for library song tiles, settings cards,
- * and frosted input fields.
+ * Android liquid-glass surface styling for cards, capsules, floating bars,
+ * and controls.
  *
- * Keeps text razor sharp while giving rows and fields strong visual separation
- * over animated backdrops (stars, waves, aurora, reactive shaders) and custom
- * wallpapers without stalling LazyColumn scroll performance.
+ * Uses precision 0.6dp specular rim highlights and softly layered translucent
+ * fills so surfaces feel crafted and weightless rather than boxy.
  */
 fun Modifier.liquidGlassSurface(
-    shape: Shape = RoundedCornerShape(14.dp),
+    shape: Shape = RoundedCornerShape(16.dp),
     highlighted: Boolean = false,
     selected: Boolean = false
 ): Modifier = composed {
@@ -40,54 +46,54 @@ fun Modifier.liquidGlassSurface(
     val backdropActive = LocalStarfieldActive.current
 
     val baseFill = when {
-        selected -> scheme.primary.copy(alpha = if (isDark) 0.28f else 0.20f)
-        highlighted -> scheme.surfaceContainerLow.copy(
+        selected -> scheme.primary.copy(alpha = if (isDark) 0.24f else 0.18f)
+        highlighted -> scheme.surfaceContainerHigh.copy(
             alpha = when {
-                backdropActive && isDark -> 0.88f
-                backdropActive -> 0.92f
-                isDark -> 0.82f
-                else -> 0.88f
+                backdropActive && isDark -> 0.84f
+                backdropActive -> 0.90f
+                isDark -> 0.86f
+                else -> 0.92f
             }
         )
         else -> scheme.surfaceContainerLow.copy(
             alpha = when {
-                backdropActive && isDark -> 0.82f
-                backdropActive -> 0.88f
-                isDark -> 0.64f
-                else -> 0.78f
+                backdropActive && isDark -> 0.72f
+                backdropActive -> 0.84f
+                isDark -> 0.72f
+                else -> 0.84f
             }
         )
     }
 
     val topSheen = when {
-        selected -> scheme.primary.copy(alpha = if (isDark) 0.20f else 0.14f)
-        highlighted -> scheme.primary.copy(alpha = if (isDark) 0.18f else 0.12f)
-        isDark -> Color.White.copy(alpha = if (backdropActive) 0.12f else 0.08f)
-        else -> Color.White.copy(alpha = if (backdropActive) 0.52f else 0.38f)
+        selected -> scheme.primary.copy(alpha = if (isDark) 0.18f else 0.12f)
+        highlighted -> scheme.primary.copy(alpha = if (isDark) 0.16f else 0.10f)
+        isDark -> Color.White.copy(alpha = if (backdropActive) 0.08f else 0.055f)
+        else -> Color.White.copy(alpha = if (backdropActive) 0.48f else 0.36f)
     }
     val bottomShade = when {
-        highlighted -> scheme.primary.copy(alpha = if (isDark) 0.08f else 0.05f)
-        isDark -> Color.Black.copy(alpha = if (backdropActive) 0.22f else 0.10f)
-        else -> scheme.surfaceVariant.copy(alpha = 0.16f)
+        highlighted -> scheme.primary.copy(alpha = if (isDark) 0.07f else 0.04f)
+        isDark -> Color.Black.copy(alpha = if (backdropActive) 0.16f else 0.08f)
+        else -> scheme.surfaceVariant.copy(alpha = 0.12f)
     }
 
     val borderBrush = when {
         selected -> Brush.verticalGradient(
-            listOf(scheme.primary.copy(alpha = 0.85f), scheme.primary.copy(alpha = 0.42f))
+            listOf(scheme.primary.copy(alpha = 0.72f), scheme.primary.copy(alpha = 0.28f))
         )
         highlighted -> Brush.verticalGradient(
-            listOf(scheme.primary.copy(alpha = 0.68f), scheme.primary.copy(alpha = 0.22f))
+            listOf(scheme.primary.copy(alpha = 0.52f), Color.White.copy(alpha = if (isDark) 0.06f else 0.16f))
         )
         isDark -> Brush.verticalGradient(
             listOf(
-                Color.White.copy(alpha = if (backdropActive) 0.24f else 0.16f),
-                Color.White.copy(alpha = if (backdropActive) 0.07f else 0.05f)
+                Color.White.copy(alpha = if (backdropActive) 0.14f else 0.10f),
+                Color.White.copy(alpha = if (backdropActive) 0.03f else 0.025f)
             )
         )
         else -> Brush.verticalGradient(
             listOf(
-                Color.White.copy(alpha = 0.75f),
-                scheme.outlineVariant.copy(alpha = 0.45f)
+                Color.White.copy(alpha = 0.70f),
+                scheme.outlineVariant.copy(alpha = 0.32f)
             )
         )
     }
@@ -96,17 +102,80 @@ fun Modifier.liquidGlassSurface(
         .clip(shape)
         .background(baseFill, shape)
         .drawWithContent {
-            // Soft directional specular glass sheen behind content.
             drawRect(
                 Brush.verticalGradient(
                     0f to topSheen,
-                    0.42f to Color.Transparent,
+                    0.38f to Color.Transparent,
                     1f to bottomShade
                 )
             )
             drawContent()
         }
-        .border(width = if (highlighted || selected) 1.dp else 0.75.dp, brush = borderBrush, shape = shape)
+        .border(width = if (highlighted || selected) 0.85.dp else 0.6.dp, brush = borderBrush, shape = shape)
+}
+
+/**
+ * Airy, borderless-feel row styling for long song lists:
+ *  - Normal rows avoid heavy boxed borders so artwork and typography breathe
+ *    (adding only a quiet frosted veil when an animated backdrop/wallpaper is on).
+ *  - Playing (`highlighted`) and `selected` rows elevate into luminous Liquid Glass pills.
+ */
+fun Modifier.liquidGlassRow(
+    shape: Shape = RoundedCornerShape(14.dp),
+    highlighted: Boolean = false,
+    selected: Boolean = false
+): Modifier = composed {
+    if (highlighted || selected) {
+        return@composed liquidGlassSurface(shape = shape, highlighted = highlighted, selected = selected)
+    }
+    val scheme = MaterialTheme.colorScheme
+    val isDark = scheme.surface.luminance() < 0.5f
+    val backdropActive = LocalStarfieldActive.current
+    if (!backdropActive) {
+        return@composed this.clip(shape)
+    }
+    val veil = scheme.surfaceContainerLowest.copy(alpha = if (isDark) 0.54f else 0.72f)
+    val rim = if (isDark) {
+        Color.White.copy(alpha = 0.06f)
+    } else {
+        scheme.outlineVariant.copy(alpha = 0.22f)
+    }
+    this
+        .clip(shape)
+        .background(veil, shape)
+        .border(width = 0.5.dp, color = rim, shape = shape)
+}
+
+/**
+ * Sleek circular frosted icon button used in top bars (Library, Playlists, Player)
+ * for a cohesive, custom-crafted glass aesthetic.
+ */
+@Composable
+fun GlassCircleButton(
+    icon: ImageVector,
+    contentDescription: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = 38.dp,
+    iconSize: Dp = 20.dp,
+    active: Boolean = false,
+    enabled: Boolean = true,
+    tint: Color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+) {
+    Box(
+        modifier = modifier
+            .size(size)
+            .liquidGlassSurface(shape = CircleShape, highlighted = active)
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = if (enabled) tint else tint.copy(alpha = 0.38f),
+            modifier = Modifier.size(iconSize)
+        )
+    }
 }
 
 /**

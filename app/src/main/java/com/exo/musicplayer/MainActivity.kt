@@ -6,6 +6,8 @@ import androidx.compose.material3.OutlinedTextField
 import com.exo.musicplayer.ui.trim.TrimScreen
 import com.exo.musicplayer.data.trim.TrackTrimmer
 import android.Manifest
+import android.app.Activity
+import android.app.RecoverableSecurityException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -13,33 +15,46 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.MediaStore
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.BarChart
@@ -63,19 +78,26 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.exo.musicplayer.playback.BackgroundPlay
 import com.exo.musicplayer.data.db.Track
 import com.exo.musicplayer.data.discover.DiscoverBrowser
@@ -373,6 +395,130 @@ private fun AppScaffold(
     }
     var pendingDelete by remember { mutableStateOf<List<Track>>(emptyList()) }
     var deleteSelection by remember { mutableStateOf(false) }
+    val deleteScope = rememberCoroutineScope()
+    var pendingOsDelete by remember { mutableStateOf<PendingOsFileDelete?>(null) }
+    var pendingLegacyDelete by remember { mutableStateOf<PendingOsFileDelete?>(null) }
+    val deleteFilesLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        val req = pendingOsDelete
+        pendingOsDelete = null
+        if (req == null) return@rememberLauncherForActivityResult
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            if (result.resultCode == Activity.RESULT_OK) {
+                viewModel.finalizeDeleteFromFiles(
+                    tracks = req.tracks,
+                    safUris = req.safUris,
+                    externalDeletedCount = req.mediaStoreUris.size,
+                    clearSelection = req.clearSelection
+                )
+            } else {
+                viewModel.showNotice("Cancelled — files were not deleted.")
+            }
+        } else {
+            if (result.resultCode == Activity.RESULT_OK && req.activeUri != null) {
+                deleteScope.launch {
+                    val rows = withContext(Dispatchers.IO) {
+                        runCatching { context.contentResolver.delete(req.activeUri, null, null) }.getOrDefault(0)
+                    }
+                    pendingLegacyDelete = req.copy(
+                        activeUri = null,
+                        deletedMediaCount = req.deletedMediaCount + if (rows > 0) 1 else 0
+                    )
+                }
+            } else {
+                viewModel.showNotice("Cancelled — files were not deleted.")
+            }
+        }
+    }
+    LaunchedEffect(pendingLegacyDelete) {
+        val req = pendingLegacyDelete ?: return@LaunchedEffect
+        pendingLegacyDelete = null
+        var deleted = req.deletedMediaCount
+        val remaining = req.remainingMediaStoreUris.toMutableList()
+        while (remaining.isNotEmpty()) {
+            val uri = remaining.removeAt(0)
+            var recoverableSender: android.content.IntentSender? = null
+            val rows = withContext(Dispatchers.IO) {
+                try {
+                    context.contentResolver.delete(uri, null, null)
+                } catch (sec: SecurityException) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && sec is RecoverableSecurityException) {
+                        recoverableSender = sec.userAction.actionIntent.intentSender
+                    }
+                    0
+                } catch (_: Throwable) {
+                    0
+                }
+            }
+            val sender = recoverableSender
+            if (sender != null) {
+                pendingOsDelete = PendingOsFileDelete(
+                    tracks = req.tracks,
+                    activeUri = uri,
+                    remainingMediaStoreUris = remaining.toList(),
+                    safUris = req.safUris,
+                    deletedMediaCount = deleted,
+                    clearSelection = req.clearSelection
+                )
+                deleteFilesLauncher.launch(IntentSenderRequest.Builder(sender).build())
+                return@LaunchedEffect
+            }
+            if (rows > 0) deleted++
+        }
+        viewModel.finalizeDeleteFromFiles(
+            tracks = req.tracks,
+            safUris = req.safUris,
+            externalDeletedCount = deleted,
+            clearSelection = req.clearSelection
+        )
+    }
+    val startDeleteFromFiles: (List<Track>, Boolean) -> Unit = { targets, clearSel ->
+        deleteScope.launch {
+            val external = context.musicApp.removedTracks.resolveExternalUrisForDelete(targets)
+            when {
+                external.mediaStoreUris.isEmpty() -> {
+                    viewModel.finalizeDeleteFromFiles(
+                        tracks = targets,
+                        safUris = external.safDocumentUris,
+                        externalDeletedCount = 0,
+                        clearSelection = clearSel
+                    )
+                }
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> {
+                    val pendingIntent = runCatching {
+                        MediaStore.createDeleteRequest(context.contentResolver, external.mediaStoreUris)
+                    }.getOrNull()
+                    if (pendingIntent != null) {
+                        pendingOsDelete = PendingOsFileDelete(
+                            tracks = targets,
+                            mediaStoreUris = external.mediaStoreUris,
+                            safUris = external.safDocumentUris,
+                            clearSelection = clearSel
+                        )
+                        deleteFilesLauncher.launch(
+                            IntentSenderRequest.Builder(pendingIntent.intentSender).build()
+                        )
+                    } else {
+                        viewModel.finalizeDeleteFromFiles(
+                            tracks = targets,
+                            safUris = external.safDocumentUris,
+                            externalDeletedCount = 0,
+                            clearSelection = clearSel
+                        )
+                    }
+                }
+                else -> {
+                    pendingLegacyDelete = PendingOsFileDelete(
+                        tracks = targets,
+                        remainingMediaStoreUris = external.mediaStoreUris,
+                        safUris = external.safDocumentUris,
+                        clearSelection = clearSel
+                    )
+                }
+            }
+        }
+    }
     var showTools by remember { mutableStateOf(false) }
     var showDuplicates by remember { mutableStateOf(false) }
     var searchEverythingOpen by rememberSaveable { mutableStateOf(false) }
@@ -661,7 +807,10 @@ private fun AppScaffold(
             trim = { trimming = it },
             revert = { viewModel.revertTrackToFile(it) },
             share = { share(listOf(it)) },
-            delete = { pendingDelete = listOf(it) },
+            delete = {
+                deleteSelection = false
+                pendingDelete = listOf(it)
+            },
             goToAlbum = { track ->
                 if (viewModel.openAlbumFor(track)) {
                     playerOpen = false
@@ -742,45 +891,23 @@ private fun AppScaffold(
                         onTogglePlayPause = viewModel::togglePlayPause,
                         onNext = { viewModel.next() }
                     )
-                    NavigationBar(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(
-                            alpha = if (starry) 0.92f else 1f
-                        ),
-                        tonalElevation = 0.dp
-                    ) {
-                        Tab.entries.forEach { entry ->
-                            NavigationBarItem(
-                                selected = tab == entry,
-                                alwaysShowLabel = false,
-                                onClick = {
-                                    // Tapping the tab you're on goes back to its top.
-                                    if (tab == entry) {
-                                        if (entry == Tab.PLAYLISTS) {
-                                            viewModel.showPlaylist(null)
-                                            openAuto = null
-                                        }
-                                        if (entry == Tab.LIBRARY) viewModel.clearGroups()
-                                        if (entry == Tab.DISCOVER) discover.browser.home()
-                                    }
-                                    returnToDiscover = false
-                                    tab = entry
-                                },
-                                icon = { Icon(entry.icon, contentDescription = entry.label) },
-                                label = {
-                                    Text(
-                                        entry.label,
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontSize = 11.sp,
-                                            letterSpacing = 0.sp
-                                        ),
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                    LucenseBottomDock(
+                        activeTab = tab,
+                        translucent = starry,
+                        onSelect = { entry ->
+                            // Tapping the tab you're on goes back to its top.
+                            if (tab == entry) {
+                                if (entry == Tab.PLAYLISTS) {
+                                    viewModel.showPlaylist(null)
+                                    openAuto = null
                                 }
-                            )
+                                if (entry == Tab.LIBRARY) viewModel.clearGroups()
+                                if (entry == Tab.DISCOVER) discover.browser.home()
+                            }
+                            returnToDiscover = false
+                            tab = entry
                         }
-                    }
+                    )
                 }
             }
         ) { padding ->
@@ -1749,13 +1876,19 @@ private fun AppScaffold(
         }
 
         if (pendingDelete.isNotEmpty()) {
+            val targets = pendingDelete
+            val clearSel = deleteSelection
             ConfirmDeleteDialog(
-                tracks = pendingDelete,
-                onConfirm = {
-                    if (deleteSelection) viewModel.deleteSelected(visibleTracks)
-                    else pendingDelete.forEach { viewModel.deleteTrack(it) }
+                tracks = targets,
+                onRemoveKeepFile = {
+                    viewModel.removeFromLibraryExcluding(targets, clearSelection = clearSel)
                     pendingDelete = emptyList()
                     deleteSelection = false
+                },
+                onDeleteFromFiles = {
+                    pendingDelete = emptyList()
+                    deleteSelection = false
+                    startDeleteFromFiles(targets, clearSel)
                 },
                 onDismiss = {
                     pendingDelete = emptyList()
@@ -1964,6 +2097,124 @@ private fun AppScaffold(
     }
     BackHandler(enabled = showDownload) { showDownload = false }
 }
+
+@Composable
+private fun LucenseBottomDock(
+    activeTab: Tab,
+    translucent: Boolean,
+    onSelect: (Tab) -> Unit
+) {
+    val scheme = MaterialTheme.colorScheme
+    val isDark = scheme.surface.luminance() < 0.5f
+    val container = scheme.surfaceContainerLowest.copy(
+        alpha = when {
+            translucent && isDark -> 0.86f
+            translucent -> 0.92f
+            isDark -> 0.96f
+            else -> 0.98f
+        }
+    )
+    val topHairline = if (isDark) Color.White.copy(alpha = 0.08f) else scheme.outlineVariant.copy(alpha = 0.35f)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(container)
+            .windowInsetsPadding(WindowInsets.navigationBars)
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(0.6.dp)
+                .background(topHairline)
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(60.dp)
+                .padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Tab.entries.forEach { entry ->
+                val selected = activeTab == entry
+                val pillBg by animateColorAsState(
+                    targetValue = if (selected) scheme.primary.copy(alpha = if (isDark) 0.20f else 0.14f) else Color.Transparent,
+                    animationSpec = tween(180),
+                    label = "dockPill"
+                )
+                val contentColor by animateColorAsState(
+                    targetValue = if (selected) scheme.primary else scheme.onSurfaceVariant.copy(alpha = 0.72f),
+                    animationSpec = tween(180),
+                    label = "dockFg"
+                )
+                val interaction = remember { MutableInteractionSource() }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable(
+                            interactionSource = interaction,
+                            indication = null,
+                            onClick = { onSelect(entry) }
+                        )
+                        .padding(vertical = 5.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(42.dp)
+                            .height(28.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(pillBg)
+                            .then(
+                                if (selected) {
+                                    Modifier.border(
+                                        0.6.dp,
+                                        scheme.primary.copy(alpha = 0.38f),
+                                        RoundedCornerShape(999.dp)
+                                    )
+                                } else {
+                                    Modifier
+                                }
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = entry.icon,
+                            contentDescription = entry.label,
+                            tint = contentColor,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = entry.label,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            lineHeight = 12.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            letterSpacing = 0.sp
+                        ),
+                        color = contentColor,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+private data class PendingOsFileDelete(
+    val tracks: List<Track>,
+    val activeUri: Uri? = null,
+    val mediaStoreUris: List<Uri> = emptyList(),
+    val remainingMediaStoreUris: List<Uri> = emptyList(),
+    val safUris: List<Uri> = emptyList(),
+    val deletedMediaCount: Int = 0,
+    val clearSelection: Boolean = false
+)
 
 private fun copyToClipboard(context: Context, text: String) {
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager

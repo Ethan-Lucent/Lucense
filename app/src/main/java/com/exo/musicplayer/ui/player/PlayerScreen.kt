@@ -1,7 +1,12 @@
 package com.exo.musicplayer.ui.player
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,6 +26,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Article
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
@@ -69,7 +75,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -77,6 +88,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
 import com.exo.musicplayer.data.db.Lyrics
 import com.exo.musicplayer.data.db.Track
@@ -92,8 +104,10 @@ import com.exo.musicplayer.ui.common.Artwork
 import com.exo.musicplayer.ui.common.ArtworkLarge
 import com.exo.musicplayer.ui.common.LineSlider
 import com.exo.musicplayer.ui.common.LocalTrackActions
+import com.exo.musicplayer.ui.theme.GlassCircleButton
 import com.exo.musicplayer.ui.theme.LocalStarfieldActive
 import com.exo.musicplayer.ui.theme.ScreenBackdrop
+import com.exo.musicplayer.ui.theme.liquidGlassSurface
 import com.exo.musicplayer.util.asDuration
 import kotlinx.coroutines.delay
 
@@ -173,13 +187,33 @@ fun PlayerScreen(
     // Back closes the open panel first, and only then the player.
     BackHandler(enabled = panel != null) { panel = null }
 
+    val scheme = MaterialTheme.colorScheme
+    val isDark = scheme.surface.luminance() < 0.5f
+    val artScale by animateFloatAsState(
+        targetValue = if (state.isPlaying) 1f else 0.92f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 260f),
+        label = "artScale"
+    )
+
     Surface(
         modifier = Modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.background,
-        contentColor = MaterialTheme.colorScheme.onBackground
+        color = scheme.background,
+        contentColor = scheme.onBackground
     ) {
         Box(Modifier.fillMaxSize()) {
             if (LocalStarfieldActive.current) ScreenBackdrop()
+            // Subtle cover-accented atmospheric glow behind the artwork for flagship depth.
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0f to scheme.primary.copy(alpha = if (isDark) 0.22f else 0.14f),
+                            0.42f to scheme.primary.copy(alpha = if (isDark) 0.08f else 0.04f),
+                            1f to Color.Transparent
+                        )
+                    )
+            )
             Column(
                 Modifier
                     .fillMaxSize()
@@ -187,8 +221,22 @@ fun PlayerScreen(
                     // padding from it: without this the header slides under the
                     // status bar and the controls under the gesture bar.
                     .windowInsetsPadding(WindowInsets.systemBars)
-                    .padding(horizontal = 20.dp)
+                    .padding(horizontal = 22.dp)
             ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp, bottom = 2.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        Modifier
+                            .width(36.dp)
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(scheme.onSurfaceVariant.copy(alpha = 0.30f))
+                    )
+                }
                 TopBar(
                     track = track,
                     title = panel?.label ?: "Now playing",
@@ -229,25 +277,32 @@ fun PlayerScreen(
                         null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             ArtworkLarge(
                                 track = track,
+                                shape = RoundedCornerShape(24.dp),
+                                elevated = true,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .aspectRatio(1f)
-                                    .padding(top = 8.dp)
+                                    .padding(horizontal = 4.dp, vertical = 10.dp)
+                                    .graphicsLayer {
+                                        scaleX = artScale
+                                        scaleY = artScale
+                                    }
                             )
                         }
                     }
                 }
 
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(10.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(
                             text = track?.title ?: "Nothing playing",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.SemiBold,
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                        Spacer(Modifier.height(2.dp))
                         val playerActions = LocalTrackActions.current
                         val hasArtist = !track?.artist.isNullOrBlank()
                         val hasAlbum = !track?.album.isNullOrBlank()
@@ -255,7 +310,7 @@ fun PlayerScreen(
                             Text(
                                 text = track?.artist?.takeIf { it.isNotBlank() } ?: "Unknown artist",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = scheme.onSurfaceVariant.copy(alpha = 0.88f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier
@@ -273,12 +328,12 @@ fun PlayerScreen(
                                 Text(
                                     text = "  ·  ",
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = scheme.onSurfaceVariant.copy(alpha = 0.7f)
                                 )
                                 Text(
                                     text = track.album.orEmpty(),
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = scheme.onSurfaceVariant.copy(alpha = 0.82f),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier
@@ -291,47 +346,120 @@ fun PlayerScreen(
                             }
                         }
                     }
-                    IconButton(onClick = onToggleFavorite, enabled = track != null) {
-                        Icon(
-                            imageVector = if (track?.isFavorite == true) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                            contentDescription = if (track?.isFavorite == true) "Remove favourite" else "Favourite",
-                            tint = if (track?.isFavorite == true) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    Spacer(Modifier.width(10.dp))
+                    GlassCircleButton(
+                        icon = if (track?.isFavorite == true) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                        contentDescription = if (track?.isFavorite == true) "Remove favourite" else "Favourite",
+                        size = 42.dp,
+                        iconSize = 21.dp,
+                        active = track?.isFavorite == true,
+                        enabled = track != null,
+                        tint = if (track?.isFavorite == true) scheme.primary else scheme.onSurfaceVariant,
+                        onClick = onToggleFavorite
+                    )
+                }
+                if (track != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Stars(rating = track.rating, onRate = onRate)
+                        val abOn = state.abStartMs != null
+                        val abText = when {
+                            state.abEndMs != null -> "A-B Loop"
+                            state.abStartMs != null -> "A… set B"
+                            else -> "A-B"
+                        }
+                        val abDescription = when {
+                            state.abEndMs != null -> "A-B loop active, tap to turn off"
+                            state.abStartMs != null -> "A set, tap to set B"
+                            else -> "A-B loop off, tap to set A"
+                        }
+                        Box(
+                            modifier = Modifier
+                                .liquidGlassSurface(shape = RoundedCornerShape(999.dp), highlighted = abOn)
+                                .clickable(enabled = state.durationMs > 0L, onClick = onCycleAbLoop)
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                                .semantics { contentDescription = abDescription }
+                        ) {
+                            Text(
+                                text = abText,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = if (abOn) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (abOn) scheme.primary else scheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
-                if (track != null) Stars(rating = track.rating, onRate = onRate)
 
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(6.dp))
                 Scrubber(state = state, onSeek = onSeek)
+                Spacer(Modifier.height(6.dp))
                 Controls(
                     state = state,
                     onTogglePlayPause = onTogglePlayPause,
                     onNext = onNext,
                     onPrevious = onPrevious,
                     onToggleShuffle = onToggleShuffle,
-                    onCycleRepeat = onCycleRepeat,
-                    onCycleAbLoop = onCycleAbLoop
+                    onCycleRepeat = onCycleRepeat
                 )
-                Spacer(Modifier.height(6.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                Spacer(Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .liquidGlassSurface(shape = RoundedCornerShape(999.dp))
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                     Panel.entries.forEach { entry ->
                         val on = panel == entry
                         val active = on || (entry == Panel.EFFECTS && !fx.isDefault)
-                        TextButton(onClick = { panel = if (on) null else entry }) {
+                        val pillBg by animateColorAsState(
+                            targetValue = if (on) scheme.primary.copy(alpha = 0.22f) else Color.Transparent,
+                            animationSpec = tween(180),
+                            label = "panelPill"
+                        )
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(36.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(pillBg)
+                                .then(
+                                    if (on) {
+                                        Modifier.border(
+                                            0.6.dp,
+                                            scheme.primary.copy(alpha = 0.40f),
+                                            RoundedCornerShape(999.dp)
+                                        )
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                                .clickable { panel = if (on) null else entry },
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             Icon(
-                                entry.icon, null, Modifier.size(18.dp),
-                                tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                entry.icon,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                                tint = if (active) scheme.primary else scheme.onSurfaceVariant
                             )
                             Spacer(Modifier.width(6.dp))
                             Text(
                                 entry.label,
-                                color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (on) scheme.primary else scheme.onSurfaceVariant,
+                                fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
+                                maxLines = 1
                             )
                         }
                     }
                 }
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(8.dp))
             }
             if (fullscreenLyrics) {
                 FullscreenLyrics(
@@ -365,26 +493,40 @@ private fun TopBar(
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(top = 4.dp),
+            .padding(top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        IconButton(onClick = onCollapse) {
-            Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Close player")
-        }
+        GlassCircleButton(
+            icon = Icons.Default.KeyboardArrowDown,
+            contentDescription = "Close player",
+            size = 38.dp,
+            iconSize = 22.dp,
+            onClick = onCollapse
+        )
         Text(
-            text = title,
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            text = title.uppercase(),
+            style = MaterialTheme.typography.labelSmall.copy(
+                letterSpacing = 1.6.sp,
+                fontWeight = FontWeight.SemiBold
+            ),
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
             textAlign = TextAlign.Center,
             modifier = Modifier.weight(1f)
         )
         Box {
-            TextButton(onClick = { sleepMenu = true }) {
+            Row(
+                modifier = Modifier
+                    .height(38.dp)
+                    .liquidGlassSurface(shape = RoundedCornerShape(999.dp), highlighted = sleep != Sleep.Off)
+                    .clickable { sleepMenu = true }
+                    .padding(horizontal = if (sleep == Sleep.Off) 10.dp else 11.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Icon(
                     if (sleep == Sleep.Off) Icons.Default.BedtimeOff else Icons.Default.Bedtime,
                     contentDescription = "Sleep timer",
                     tint = if (sleep == Sleep.Off) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(18.dp)
                 )
                 SleepCountdown(sleep)
             }
@@ -438,10 +580,16 @@ private fun TopBar(
                 }
             }
         }
+        Spacer(Modifier.width(8.dp))
         Box {
-            IconButton(onClick = { more = true }, enabled = track != null) {
-                Icon(Icons.Default.MoreVert, contentDescription = "More for this song")
-            }
+            GlassCircleButton(
+                icon = Icons.Default.MoreVert,
+                contentDescription = "More for this song",
+                size = 38.dp,
+                iconSize = 20.dp,
+                enabled = track != null,
+                onClick = { more = true }
+            )
             DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
                 if (track != null) {
                     if (!track.album.isNullOrBlank()) {
@@ -606,43 +754,50 @@ private fun Controls(
     onNext: () -> Unit,
     onPrevious: () -> Unit,
     onToggleShuffle: () -> Unit,
-    onCycleRepeat: () -> Unit,
-    onCycleAbLoop: () -> Unit
+    onCycleRepeat: () -> Unit
 ) {
+    val scheme = MaterialTheme.colorScheme
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceEvenly,
+        horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        IconButton(onClick = onToggleShuffle) {
+        IconButton(onClick = onToggleShuffle, modifier = Modifier.size(44.dp)) {
             Icon(
                 imageVector = Icons.Default.Shuffle,
                 contentDescription = if (state.shuffleEnabled) "Shuffle on" else "Shuffle off",
-                tint = if (state.shuffleEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                tint = if (state.shuffleEnabled) scheme.primary else scheme.onSurfaceVariant.copy(alpha = 0.78f),
+                modifier = Modifier.size(22.dp)
             )
         }
-        IconButton(onClick = onPrevious, modifier = Modifier.size(56.dp)) {
-            Icon(Icons.Default.SkipPrevious, contentDescription = "Previous", modifier = Modifier.size(36.dp))
+        IconButton(onClick = onPrevious, modifier = Modifier.size(54.dp)) {
+            Icon(Icons.Default.SkipPrevious, contentDescription = "Previous", modifier = Modifier.size(34.dp))
         }
         Box(
             modifier = Modifier
                 .size(68.dp)
+                .shadow(
+                    elevation = 18.dp,
+                    shape = CircleShape,
+                    ambientColor = scheme.primary.copy(alpha = 0.50f),
+                    spotColor = scheme.primary.copy(alpha = 0.65f)
+                )
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primary)
+                .background(scheme.primary)
                 .clickable(onClick = onTogglePlayPause),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                 contentDescription = if (state.isPlaying) "Pause" else "Play",
-                tint = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier.size(36.dp)
+                tint = scheme.onPrimary,
+                modifier = Modifier.size(34.dp)
             )
         }
-        IconButton(onClick = onNext, enabled = state.hasNext, modifier = Modifier.size(56.dp)) {
-            Icon(Icons.Default.SkipNext, contentDescription = "Next", modifier = Modifier.size(36.dp))
+        IconButton(onClick = onNext, enabled = state.hasNext, modifier = Modifier.size(54.dp)) {
+            Icon(Icons.Default.SkipNext, contentDescription = "Next", modifier = Modifier.size(34.dp))
         }
-        IconButton(onClick = onCycleRepeat) {
+        IconButton(onClick = onCycleRepeat, modifier = Modifier.size(44.dp)) {
             Icon(
                 imageVector = if (state.repeatMode == Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
                 contentDescription = when (state.repeatMode) {
@@ -650,27 +805,8 @@ private fun Controls(
                     Player.REPEAT_MODE_ALL -> "Repeat all"
                     else -> "Repeat off"
                 },
-                tint = if (state.repeatMode == Player.REPEAT_MODE_OFF) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary
-            )
-        }
-        val abOn = state.abStartMs != null
-        val abText = when {
-            state.abEndMs != null -> "A-B"
-            state.abStartMs != null -> "A…"
-            else -> "A-B"
-        }
-        val abDescription = when {
-            state.abEndMs != null -> "A-B loop active, tap to turn off"
-            state.abStartMs != null -> "A set, tap to set B"
-            else -> "A-B loop off, tap to set A"
-        }
-        IconButton(onClick = onCycleAbLoop, enabled = state.durationMs > 0L) {
-            Text(
-                text = abText,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = if (abOn) FontWeight.Bold else FontWeight.Medium,
-                color = if (abOn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.semantics { contentDescription = abDescription }
+                tint = if (state.repeatMode == Player.REPEAT_MODE_OFF) scheme.onSurfaceVariant.copy(alpha = 0.78f) else scheme.primary,
+                modifier = Modifier.size(22.dp)
             )
         }
     }
