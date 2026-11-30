@@ -742,10 +742,16 @@ private fun AppScaffold(
                         onTogglePlayPause = viewModel::togglePlayPause,
                         onNext = { viewModel.next() }
                     )
-                    NavigationBar {
+                    NavigationBar(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(
+                            alpha = if (starry) 0.92f else 1f
+                        ),
+                        tonalElevation = 0.dp
+                    ) {
                         Tab.entries.forEach { entry ->
                             NavigationBarItem(
                                 selected = tab == entry,
+                                alwaysShowLabel = false,
                                 onClick = {
                                     // Tapping the tab you're on goes back to its top.
                                     if (tab == entry) {
@@ -760,12 +766,10 @@ private fun AppScaffold(
                                     tab = entry
                                 },
                                 icon = { Icon(entry.icon, contentDescription = entry.label) },
-                                // Six tabs on a narrow phone leave each about 60dp:
-                                // at the usual size "Playlists" wrapped onto two lines.
                                 label = {
                                     Text(
                                         entry.label,
-                                        style = MaterialTheme.typography.labelMedium.copy(
+                                        style = MaterialTheme.typography.labelSmall.copy(
                                             fontSize = 11.sp,
                                             letterSpacing = 0.sp
                                         ),

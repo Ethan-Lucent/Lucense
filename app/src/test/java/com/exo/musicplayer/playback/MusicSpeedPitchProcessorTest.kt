@@ -141,4 +141,44 @@ class MusicSpeedPitchProcessorTest {
         chain.applyPlaybackParameters(PlaybackParameters.DEFAULT)
         assertEquals(1_000_000L, chain.getMediaDuration(1_000_000L))
     }
+
+    @Test
+    fun toneProcessorFreeverbProducesCleanFloatTailWithoutClipping() {
+        val tone = ToneProcessor()
+        tone.set(
+            eqEnabled = false,
+            eqGains = List(10) { 0f },
+            levelGain = 1f,
+            reverbOn = true,
+            reverbRoom = ReverbRoom.HALL,
+            reverbMix = 0.55f
+        )
+        tone.configure(AudioFormat(48_000, 2, C.ENCODING_PCM_FLOAT))
+        tone.flush()
+
+        // Feed a 200 ms burst followed by 300 ms of silence; reverb must produce a smooth tail <= 1.0.
+        val frames = 24_000
+        val buf = ByteBuffer.allocateDirect(frames * 2 * 4).order(ByteOrder.nativeOrder())
+        for (i in 0 until frames) {
+            val v = if (i < 9_600) (sin(2.0 * PI * 440.0 * i / 48_000.0) * 0.7).toFloat() else 0f
+            buf.putFloat(v)
+            buf.putFloat(v)
+        }
+        buf.flip()
+        tone.queueInput(buf)
+        val out = tone.output.order(ByteOrder.nativeOrder())
+        var maxAbs = 0f
+        var tailEnergy = 0.0
+        var idx = 0
+        while (out.remaining() >= 4) {
+            val s = out.float
+            assertTrue("Reverb sample must be finite", s.isFinite())
+            val a = abs(s)
+            if (a > maxAbs) maxAbs = a
+            if (idx >= 12_000 * 2) tailEnergy += s * s
+            idx++
+        }
+        assertTrue("Soft limiter must cap peaks <= 1.0 (got $maxAbs)", maxAbs <= 1.0f)
+        assertTrue("Reverb must produce audible decay tail", tailEnergy > 0.1)
+    }
 }

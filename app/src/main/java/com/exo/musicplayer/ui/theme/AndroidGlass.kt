@@ -40,35 +40,35 @@ fun Modifier.liquidGlassSurface(
     val backdropActive = LocalStarfieldActive.current
 
     val baseFill = when {
-        selected -> scheme.primary.copy(alpha = if (isDark) 0.24f else 0.18f)
-        highlighted -> scheme.surfaceContainerHigh.copy(
+        selected -> scheme.primary.copy(alpha = if (isDark) 0.28f else 0.20f)
+        highlighted -> scheme.surfaceContainerLow.copy(
             alpha = when {
-                backdropActive && isDark -> 0.78f
-                backdropActive -> 0.86f
-                isDark -> 0.72f
-                else -> 0.84f
+                backdropActive && isDark -> 0.88f
+                backdropActive -> 0.92f
+                isDark -> 0.82f
+                else -> 0.88f
             }
         )
-        else -> scheme.surfaceContainerHigh.copy(
+        else -> scheme.surfaceContainerLow.copy(
             alpha = when {
-                backdropActive && isDark -> 0.64f
-                backdropActive -> 0.78f
-                isDark -> 0.46f
-                else -> 0.66f
+                backdropActive && isDark -> 0.82f
+                backdropActive -> 0.88f
+                isDark -> 0.64f
+                else -> 0.78f
             }
         )
     }
 
     val topSheen = when {
-        selected -> scheme.primary.copy(alpha = if (isDark) 0.18f else 0.12f)
-        highlighted -> scheme.primary.copy(alpha = if (isDark) 0.16f else 0.10f)
-        isDark -> Color.White.copy(alpha = if (backdropActive) 0.11f else 0.08f)
-        else -> Color.White.copy(alpha = if (backdropActive) 0.48f else 0.36f)
+        selected -> scheme.primary.copy(alpha = if (isDark) 0.20f else 0.14f)
+        highlighted -> scheme.primary.copy(alpha = if (isDark) 0.18f else 0.12f)
+        isDark -> Color.White.copy(alpha = if (backdropActive) 0.12f else 0.08f)
+        else -> Color.White.copy(alpha = if (backdropActive) 0.52f else 0.38f)
     }
     val bottomShade = when {
-        highlighted -> scheme.primary.copy(alpha = if (isDark) 0.06f else 0.04f)
-        isDark -> Color.Black.copy(alpha = if (backdropActive) 0.16f else 0.08f)
-        else -> scheme.surfaceVariant.copy(alpha = 0.14f)
+        highlighted -> scheme.primary.copy(alpha = if (isDark) 0.08f else 0.05f)
+        isDark -> Color.Black.copy(alpha = if (backdropActive) 0.22f else 0.10f)
+        else -> scheme.surfaceVariant.copy(alpha = 0.16f)
     }
 
     val borderBrush = when {
@@ -119,20 +119,20 @@ fun glassTextFieldColors(): TextFieldColors {
     val isDark = scheme.surface.luminance() < 0.5f
     val backdropActive = LocalStarfieldActive.current
 
-    val unfocusedContainer = scheme.surfaceContainerHigh.copy(
+    val unfocusedContainer = scheme.surfaceContainerLow.copy(
         alpha = when {
-            backdropActive && isDark -> 0.72f
-            backdropActive -> 0.84f
-            isDark -> 0.58f
-            else -> 0.76f
+            backdropActive && isDark -> 0.82f
+            backdropActive -> 0.90f
+            isDark -> 0.70f
+            else -> 0.82f
         }
     )
-    val focusedContainer = scheme.surfaceContainerHigh.copy(
+    val focusedContainer = scheme.surfaceContainerLow.copy(
         alpha = when {
-            backdropActive && isDark -> 0.86f
-            backdropActive -> 0.94f
-            isDark -> 0.76f
-            else -> 0.90f
+            backdropActive && isDark -> 0.92f
+            backdropActive -> 0.96f
+            isDark -> 0.84f
+            else -> 0.94f
         }
     )
     val unfocusedBorder = if (isDark) {

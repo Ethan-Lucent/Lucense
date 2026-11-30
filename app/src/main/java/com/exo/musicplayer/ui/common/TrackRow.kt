@@ -114,7 +114,7 @@ fun TrackRow(
     removeLabel: String = "Remove from playlist",
     /** Leading position number, for album and playlist views. */
     number: Int? = null,
-    artSize: Dp = 52.dp,
+    artSize: Dp = 48.dp,
     /** When true (on an artist page), shows the song's album name in the subtitle. */
     subtitleAlbum: Boolean = false
 ) {
@@ -125,7 +125,8 @@ fun TrackRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 3.dp)
+            // Right margin keeps the 3-dot menu completely clear of the right-edge drag scrollbar.
+            .padding(start = 12.dp, end = 20.dp, top = 3.dp, bottom = 3.dp)
             .liquidGlassSurface(
                 shape = rowShape,
                 highlighted = isCurrent,
@@ -135,43 +136,53 @@ fun TrackRow(
                 onClick = onClick,
                 onLongClick = { if (onLongPress != null) onLongPress() else sheetOpen = true }
             )
-            .padding(start = 10.dp, end = 2.dp, top = 7.dp, bottom = 7.dp),
+            .padding(start = 10.dp, end = 2.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        if (isCurrent) {
+            Box(
+                Modifier
+                    .padding(end = 8.dp)
+                    .width(3.dp)
+                    .height(26.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(MaterialTheme.colorScheme.primary)
+            )
+        }
         if (number != null) {
             Text(
                 text = number.toString(),
                 style = MaterialTheme.typography.labelMedium,
                 color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.width(26.dp)
+                modifier = Modifier.width(24.dp)
             )
         }
         Box {
-            Artwork(track = track, size = artSize)
+            Artwork(track = track, size = artSize, cornerRadius = 10.dp)
             if (isSelected) {
                 Box(
                     Modifier
                         .matchParentSize()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)),
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.78f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Default.Check,
                         contentDescription = "Selected",
                         tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(26.dp)
+                        modifier = Modifier.size(24.dp)
                     )
                 }
             }
         }
-        Spacer(Modifier.width(14.dp))
+        Spacer(Modifier.width(12.dp))
 
         Column(Modifier.weight(1f)) {
             Text(
                 text = track.title,
                 style = MaterialTheme.typography.bodyLarge,
-                fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+                fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Medium,
                 color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -186,7 +197,7 @@ fun TrackRow(
                         }
                         append(lead)
                         if (track.durationMs > 0) {
-                            append("  ·  ")
+                            append(" · ")
                             append(track.durationMs.asDuration())
                         }
                     }
@@ -194,7 +205,7 @@ fun TrackRow(
                 Text(
                     text = secondary,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.88f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)

@@ -12,26 +12,25 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlin.math.sign
 import kotlin.math.sin
 import kotlin.math.tanh
 
 /**
- * The ten-band equalizer and the levelling gain, inside the player.
+ * Ten-band equalizer, loudness levelling, character FX, and Jezar's Freeverb
+ * reverb inside the Android player.
  *
- * The same filters as Windows - RBJ peaking bands an octave apart from 31 Hz
- * to 16 kHz, +-12 dB, Q 1.41 - so a setting sounds the same on both. Done here
- * rather than through Android's Equalizer effect because that one has however
- * many bands the phone's maker chose, usually five, at frequencies that differ
- * from phone to phone.
- *
- * Levelling is here too because it has to be able to raise a quiet song, and
- * the player's own volume only goes down. Anything pushed past the knee eases
- * into a soft ceiling instead of clipping, as on Windows.
+ * Uses the exact same RBJ peaking EQ filters and studio-grade Freeverb
+ * (20 ms pre-delay, 180 Hz bass high-pass, four Dattorro input diffusers,
+ * eight stereo damped combs, four all-passes, 20 ms parameter glide) as
+ * Desktop Lucense — replacing Android's hardware EnvironmentalReverb, which
+ * varies wildly across OEMs and sounds metallic/hollow on bass-heavy music.
  *
  * Settings arrive from the main thread and are picked up at the start of the
- * next buffer; the filters keep their memory, so moving a band doesn't click.
+ * next buffer; filter & reverb state is preserved so dragging sliders never clicks.
  */
 @UnstableApi
 class ToneProcessor : BaseAudioProcessor() {
@@ -44,16 +43,25 @@ class ToneProcessor : BaseAudioProcessor() {
         val lofi: Float,
         val tremolo: Float,
         val rotate: Float,
-        val echo: Float
+        val echo: Float,
+        val reverbEnabled: Boolean,
+        val reverbDecay: Float,
+        val reverbAmount: Float
     )
 
-    private val incoming = AtomicReference<Settings?>(Settings(false, FloatArray(BANDS.size), 1f, 0f, 0f, 0f, 0f, 0f))
+    private val incoming = AtomicReference<Settings?>(
+        Settings(false, FloatArray(BANDS.size), 1f, 0f, 0f, 0f, 0f, 0f, false, 0.83f, 0.4f)
+    )
     private var enabled = false
     private var gains = FloatArray(BANDS.size)
     private var level = 1f
+    private var reverbEnabled = false
+    private var reverbDecay = 0.83f
+    private var reverbAmount = 0.4f
 
     /** Distortion, lo-fi, tremolo, 8D and echo, with what each remembers between buffers. */
     private val character = CharacterFx()
+    private var reverb: AndroidFreeverb? = null
 
     private var sampleRate = 44_100
     private var channels = 2
@@ -77,8 +85,17 @@ class ToneProcessor : BaseAudioProcessor() {
         lofi: Float = 0f,
         tremolo: Float = 0f,
         rotate: Float = 0f,
-        echo: Float = 0f
+        echo: Float = 0f,
+        reverbOn: Boolean = false,
+        reverbRoom: ReverbRoom = ReverbRoom.HALL,
+        reverbMix: Float = 0.4f
     ) {
+        val decay = when (reverbRoom) {
+            ReverbRoom.ROOM -> 0.55f
+            ReverbRoom.PLATE -> 0.72f
+            ReverbRoom.HALL -> 0.83f
+            ReverbRoom.CATHEDRAL -> 0.92f
+        }
         incoming.set(
             Settings(
                 eqEnabled,
@@ -88,7 +105,10 @@ class ToneProcessor : BaseAudioProcessor() {
                 lofi.coerceIn(0f, 1f),
                 tremolo.coerceIn(0f, 1f),
                 rotate.coerceIn(0f, 1f),
-                echo.coerceIn(0f, 1f)
+                echo.coerceIn(0f, 1f),
+                reverbOn,
+                decay,
+                reverbMix.coerceIn(0f, 1f)
             )
         )
     }
@@ -109,6 +129,11 @@ class ToneProcessor : BaseAudioProcessor() {
         z1 = DoubleArray(BANDS.size * channels)
         z2 = DoubleArray(BANDS.size * channels)
         character.reset()
+        reverb = AndroidFreeverb(sampleRate).also {
+            it.enabled = reverbEnabled
+            it.decay = reverbDecay
+            it.mix = reverbAmount
+        }
         design()
     }
 
@@ -122,13 +147,23 @@ class ToneProcessor : BaseAudioProcessor() {
             character.tremolo = it.tremolo
             character.rotate = it.rotate
             character.echo = it.echo
+            reverbEnabled = it.reverbEnabled
+            reverbDecay = it.reverbDecay
+            reverbAmount = it.reverbAmount
+            reverb?.let { rv ->
+                rv.enabled = reverbEnabled
+                rv.decay = reverbDecay
+                rv.mix = reverbAmount
+            }
             design()
         }
         val bytes = inputBuffer.remaining()
         if (bytes == 0) return
         val output = replaceOutputBuffer(bytes)
-        val untouched = !enabled && abs(level - 1f) < 0.001f && !character.active
+        val reverbActive = reverbEnabled && reverbAmount > 0.001f
+        val untouched = !enabled && abs(level - 1f) < 0.001f && !character.active && !reverbActive
         if (untouched) {
+            reverb?.markOff()
             output.put(inputBuffer)
             output.flip()
             return
@@ -154,15 +189,35 @@ class ToneProcessor : BaseAudioProcessor() {
     }
 
     private fun process(buffer: FloatArray, count: Int) {
-        shape(buffer, count)
+        var raised = shape(buffer, count)
         if (character.active) {
             val slice = if (buffer.size == count) buffer else buffer.copyOf(count)
             character.process(slice, channels, sampleRate)
             if (slice !== buffer) System.arraycopy(slice, 0, buffer, 0, count)
+            raised = true
+        }
+        if (reverbEnabled && reverbAmount > 0.001f) {
+            val rv = reverb ?: AndroidFreeverb(sampleRate).also { reverb = it }
+            rv.enabled = true
+            rv.decay = reverbDecay
+            rv.mix = reverbAmount
+            rv.process(buffer, count, channels)
+            raised = true
+        } else {
+            reverb?.markOff()
+        }
+        if (raised) {
+            for (i in 0 until count) {
+                val x = buffer[i]
+                val magnitude = abs(x)
+                if (magnitude > KNEE) {
+                    buffer[i] = sign(x) * (KNEE + (1f - KNEE) * tanh((magnitude - KNEE) / (1f - KNEE)))
+                }
+            }
         }
     }
 
-    private fun shape(buffer: FloatArray, count: Int) {
+    private fun shape(buffer: FloatArray, count: Int): Boolean {
         var raised = level > 1.001f
         if (abs(level - 1f) >= 0.001f) {
             for (i in 0 until count) buffer[i] *= level
@@ -190,15 +245,7 @@ class ToneProcessor : BaseAudioProcessor() {
                 }
             }
         }
-        if (raised) {
-            for (i in 0 until count) {
-                val x = buffer[i]
-                val magnitude = abs(x)
-                if (magnitude > KNEE) {
-                    buffer[i] = sign(x) * (KNEE + (1f - KNEE) * tanh((magnitude - KNEE) / (1f - KNEE)))
-                }
-            }
-        }
+        return raised
     }
 
     /** RBJ cookbook peaking filters, as on Windows. */
@@ -222,12 +269,192 @@ class ToneProcessor : BaseAudioProcessor() {
     override fun onReset() {
         z1.fill(0.0)
         z2.fill(0.0)
+        reverb?.reset()
     }
 
     companion object {
         val BANDS = doubleArrayOf(31.0, 62.0, 125.0, 250.0, 500.0, 1_000.0, 2_000.0, 4_000.0, 8_000.0, 16_000.0)
         val LABELS = listOf("31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k")
         private const val Q = 1.41
-        private const val KNEE = 0.9f
+        private const val KNEE = 0.92f
+    }
+}
+
+/**
+ * Jezar's Freeverb with 20 ms pre-delay, 180 Hz input high-pass (keeps 808
+ * sub-bass clean and tight), and four Dattorro input diffusers — identical to
+ * Desktop Lucense's `Reverb`, with zero per-buffer allocations.
+ */
+internal class AndroidFreeverb(sampleRate: Int = 44_100) {
+
+    var enabled: Boolean = false
+    var mix: Float = 0.35f
+    var decay: Float = 0.83f
+
+    private val scale = sampleRate / 44_100.0
+    private fun tuned(samples: Int) = (samples * scale).roundToInt().coerceAtLeast(1)
+
+    private val combLeft = Array(COMBS.size) { FloatArray(tuned(COMBS[it])) }
+    private val combRight = Array(COMBS.size) { FloatArray(tuned(COMBS[it] + SPREAD)) }
+    private val combAtLeft = IntArray(COMBS.size)
+    private val combAtRight = IntArray(COMBS.size)
+    private val combLowLeft = FloatArray(COMBS.size)
+    private val combLowRight = FloatArray(COMBS.size)
+
+    private val passLeft = Array(PASSES.size) { FloatArray(tuned(PASSES[it])) }
+    private val passRight = Array(PASSES.size) { FloatArray(tuned(PASSES[it] + SPREAD)) }
+    private val passAtLeft = IntArray(PASSES.size)
+    private val passAtRight = IntArray(PASSES.size)
+
+    private val preDelay = FloatArray(tuned(PRE_DELAY_SAMPLES))
+    private var preDelayAt = 0
+
+    private val diffusers = Array(DIFFUSERS.size) { FloatArray(tuned(DIFFUSERS[it])) }
+    private val diffuserAt = IntArray(DIFFUSERS.size)
+
+    private val highPass = (1.0 / (1.0 + 2.0 * PI * HIGH_PASS_HZ / sampleRate)).toFloat()
+    private var highPassIn = 0f
+    private var highPassOut = 0f
+
+    private val glide = (1.0 - exp(-1.0 / (GLIDE_SECONDS * sampleRate))).toFloat()
+    private var feedback = 0f
+    private var wet = 0f
+    private var dry = 1f
+    private var settled = false
+    private var wasOn = false
+
+    fun markOff() {
+        wasOn = false
+    }
+
+    fun reset() {
+        combLeft.forEach { it.fill(0f) }
+        combRight.forEach { it.fill(0f) }
+        passLeft.forEach { it.fill(0f) }
+        passRight.forEach { it.fill(0f) }
+        preDelay.fill(0f)
+        diffusers.forEach { it.fill(0f) }
+        diffuserAt.fill(0)
+        combAtLeft.fill(0); combAtRight.fill(0)
+        combLowLeft.fill(0f); combLowRight.fill(0f)
+        passAtLeft.fill(0); passAtRight.fill(0)
+        preDelayAt = 0
+        highPassIn = 0f
+        highPassOut = 0f
+        settled = false
+    }
+
+    fun process(buffer: FloatArray, count: Int, channels: Int) {
+        if (!enabled || mix <= 0.001f || channels <= 0) {
+            wasOn = false
+            return
+        }
+        if (!wasOn) {
+            reset()
+            wasOn = true
+        }
+        val amount = mix.coerceIn(0f, 1f)
+        val targetFeedback = feedbackFor(decay)
+        val targetWet = amount * WET_SCALE
+        val targetDry = 1f - DRY_DIP * amount
+        if (!settled) {
+            feedback = targetFeedback
+            wet = targetWet
+            dry = targetDry
+            settled = true
+        }
+
+        var i = 0
+        while (i + channels - 1 < count) {
+            feedback += (targetFeedback - feedback) * glide
+            wet += (targetWet - wet) * glide
+            dry += (targetDry - dry) * glide
+
+            val left = buffer[i]
+            val right = if (channels > 1) buffer[i + 1] else left
+
+            val mono = (left + right) * INPUT_GAIN
+            highPassOut = highPass * (highPassOut + mono - highPassIn)
+            highPassIn = mono
+            if (highPassOut > -DENORMAL && highPassOut < DENORMAL) highPassOut = 0f
+
+            var delayed = preDelay[preDelayAt]
+            preDelay[preDelayAt] = highPassOut
+            preDelayAt = if (preDelayAt + 1 == preDelay.size) 0 else preDelayAt + 1
+            for (d in DIFFUSERS.indices) delayed = diffuse(diffusers[d], diffuserAt, d, delayed, DIFFUSION[d])
+
+            var roomLeft = 0f
+            var roomRight = 0f
+            for (c in COMBS.indices) {
+                roomLeft += comb(combLeft[c], combAtLeft, combLowLeft, c, delayed, feedback)
+                roomRight += comb(combRight[c], combAtRight, combLowRight, c, delayed, feedback)
+            }
+            for (p in PASSES.indices) {
+                roomLeft = allPass(passLeft[p], passAtLeft, p, roomLeft)
+                roomRight = allPass(passRight[p], passAtRight, p, roomRight)
+            }
+
+            if (channels == 1) {
+                buffer[i] = left * dry + (roomLeft + roomRight) * 0.5f * wet
+            } else {
+                buffer[i] = left * dry + roomLeft * wet
+                buffer[i + 1] = right * dry + roomRight * wet
+            }
+            i += channels
+        }
+    }
+
+    private fun comb(line: FloatArray, at: IntArray, low: FloatArray, c: Int, input: Float, feedback: Float): Float {
+        val index = at[c]
+        val out = line[index]
+        var damped = out * (1f - DAMPING) + low[c] * DAMPING
+        if (damped > -DENORMAL && damped < DENORMAL) damped = 0f
+        low[c] = damped
+        line[index] = input + damped * feedback
+        at[c] = if (index + 1 == line.size) 0 else index + 1
+        return out
+    }
+
+    private fun diffuse(line: FloatArray, at: IntArray, d: Int, input: Float, gain: Float): Float {
+        val index = at[d]
+        val held = line[index]
+        var v = input + gain * held
+        if (v > -DENORMAL && v < DENORMAL) v = 0f
+        line[index] = v
+        at[d] = if (index + 1 == line.size) 0 else index + 1
+        return held - gain * v
+    }
+
+    private fun allPass(line: FloatArray, at: IntArray, p: Int, input: Float): Float {
+        val index = at[p]
+        val held = line[index]
+        var next = input + held * PASS_FEEDBACK
+        if (next > -DENORMAL && next < DENORMAL) next = 0f
+        line[index] = next
+        at[p] = if (index + 1 == line.size) 0 else index + 1
+        return held - input
+    }
+
+    private companion object {
+        val COMBS = intArrayOf(1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617)
+        val PASSES = intArrayOf(556, 441, 341, 225)
+        const val SPREAD = 23
+        val DIFFUSERS = intArrayOf(210, 159, 562, 410)
+        val DIFFUSION = floatArrayOf(0.75f, 0.75f, 0.625f, 0.625f)
+        const val PASS_FEEDBACK = 0.5f
+        const val INPUT_GAIN = 0.015f
+        const val DAMPING = 0.24f
+        const val PRE_DELAY_SAMPLES = 882
+        const val HIGH_PASS_HZ = 180.0
+        const val GLIDE_SECONDS = 0.02
+        const val WET_SCALE = 1.0f
+        const val DRY_DIP = 0.5f
+        const val DENORMAL = 1e-15f
+
+        fun feedbackFor(decay: Float): Float {
+            val along = ((decay - 0.40f) / 0.54f).coerceIn(0f, 1f)
+            val room = 0.20f + along * 0.75f
+            return room * 0.28f + 0.70f
+        }
     }
 }
