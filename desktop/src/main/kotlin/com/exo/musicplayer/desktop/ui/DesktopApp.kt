@@ -249,6 +249,7 @@ fun DesktopApp(
                         graph = controller.songGraph,
                         beat = controller.engine.beat,
                         reactiveMode = controller.reactiveMode,
+                        reactiveIntensity = controller.reactiveIntensity,
                         ballCover = rememberBallCover(status.track, controller.ballCover),
                         modifier = Modifier.matchParentSize()
                     )

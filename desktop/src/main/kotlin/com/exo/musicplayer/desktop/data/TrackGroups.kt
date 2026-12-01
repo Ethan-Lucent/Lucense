@@ -167,7 +167,9 @@ object TrackGroups {
             compareByDescending<TrackGroup> { group -> group.tracks.maxOf { it.year ?: 0 } }.thenBy { caseKey(it.name) }
         )
         GroupSort.ADDED -> {
-            val added = groups.associate { group -> group.key to group.tracks.maxOf { it.file.lastModified() } }
+            val added = groups.associate { group ->
+                group.key to group.tracks.maxOf { it.lastModifiedMs.takeIf { ts -> ts > 0L } ?: it.file.lastModified() }
+            }
             groups.sortedByDescending { added[it.key] }
         }
     }

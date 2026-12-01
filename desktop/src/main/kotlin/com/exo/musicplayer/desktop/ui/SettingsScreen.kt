@@ -151,7 +151,8 @@ internal val settingsIndex: List<SettingEntry> = buildList {
     add(SettingEntry("Show notes when hovering", "tooltips, help text", look))
     add(SettingEntry("Show advanced options", "expert extra controls", look))
     add(SettingEntry("Edit colours", "custom theme, lyrics colours", look, true) { it.coloursChanged() })
-    add(SettingEntry("Background", "stars, effect behind the window", look))
+    add(SettingEntry("Background", "stars, effect behind the window, reactive, enso, eclipse, hex grid, neon horizon", look))
+    add(SettingEntry("Reactive intensity", "reactivity subtle balanced vivid glow sensitivity visualizer", look))
     add(SettingEntry("Animate background when unfocused", "keep moving background unfocused visible second monitor power saving", look))
     add(SettingEntry("Song cover in the ball", "round album art in the middle of the reactive ball", look))
     add(SettingEntry("Wallpaper", "a picture of your own behind everything", look))
@@ -573,6 +574,17 @@ private fun AppearanceSettings(controller: DesktopController) {
                 label = { it.label },
                 onSelect = { controller.reactiveMode = it }
             )
+            Spacer(Modifier.height(8.dp))
+            Text("Reactive intensity", style = MaterialTheme.typography.titleSmall, color = Palette.Text)
+            Spacer(Modifier.height(6.dp))
+            SegmentedRow(
+                options = ReactiveIntensity.entries,
+                selected = controller.reactiveIntensity,
+                label = { it.label },
+                onSelect = { controller.reactiveIntensity = it }
+            )
+            Spacer(Modifier.height(4.dp))
+            Hint(controller.reactiveIntensity.note)
             if (controller.reactiveMode == ReactiveMode.BALL) {
                 Spacer(Modifier.height(6.dp))
                 CheckRow(
@@ -1326,7 +1338,7 @@ private fun SystemHealthSection(controller: DesktopController) {
         ) {
             report.checks.forEach { item ->
                 val dotColor = when (item.status) {
-                    HealthStatus.OK -> Palette.Accent
+                    HealthStatus.OK -> Color(0xFF4CD964)
                     HealthStatus.WARNING -> Color(0xFFE5A93B)
                     HealthStatus.UNAVAILABLE -> Color(0xFFE05A5A)
                 }

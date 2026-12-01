@@ -1313,7 +1313,11 @@ private fun AppScaffold(
                     note = lyricsTranslationNote,
                     onNudge = viewModel::nudgeLyrics,
                     onResetOffset = viewModel::resetLyricsOffset,
-                    onTranslate = viewModel::translateLyrics
+                    onTranslate = viewModel::translateLyrics,
+                    onTryAnotherSource = viewModel::tryAnotherLyricsSource,
+                    onSearchCustom = viewModel::searchLyricsCustom,
+                    initialSearchTitle = currentTrack?.title.orEmpty(),
+                    initialSearchArtist = currentTrack?.artist.orEmpty()
                 ),
                 fxControls = FxControls(
                     onPreset = viewModel::applyFxPreset,
@@ -1529,6 +1533,7 @@ private fun AppScaffold(
                                 onCoverColours = themeSettings::setCoverColours,
                                 onBackdrop = themeSettings::setBackdrop,
                                 onReactiveMode = themeSettings::setReactiveMode,
+                                onReactiveIntensity = themeSettings::setReactiveIntensity,
                                 onWallpaper = themeSettings::setWallpaper,
                                 onClearWallpaper = themeSettings::clearWallpaper,
                                 onWallpaperDim = themeSettings::setWallpaperDim,

@@ -25,8 +25,8 @@ val SYSTEM_LYRICS_CLOCK: LyricsClock = { System.nanoTime() / 1_000_000 }
  * failure opens it for another pause.
  */
 class ProviderBreaker(
-    val threshold: Int = 3,
-    val pauseMs: Long = 45_000,
+    val threshold: Int = 5,
+    val pauseMs: Long = 15_000,
     private val clock: LyricsClock = SYSTEM_LYRICS_CLOCK
 ) {
     private class State(var failures: Int = 0, var openedAt: Long = 0)
@@ -124,23 +124,25 @@ class ProviderPacer(
          * it gets the most room; NetEase and Genius are touchy about scraping.
          */
         val DEFAULT_SPACING_MS: Map<String, Long> = mapOf(
-            "LRCLIB" to 150L,
-            "NetEase" to 300L,
-            "lyrics.ovh" to 250L,
-            "Genius" to 300L
+            "LRCLIB" to 250L,
+            "KuGou" to 250L,
+            "NetEase" to 350L,
+            "Musixmatch" to 1_200L,
+            "lyrics.ovh" to 300L,
+            "Genius" to 400L
         )
 
         /**
-         * Lookups out at once per service. The old bulk tool had five songs going,
-         * each asking one service at a time, so five was the most any service saw;
-         * these stay around that. lyrics.ovh takes five seconds or so to say
-         * "not found", so it may have one more waiting on it.
+         * Lookups out at once per service. Kept modest so bulk runs through a proxy
+         * or VPN do not saturate the tunnel or trigger server-side stalls/timeouts.
          */
         val DEFAULT_CONCURRENCY: Map<String, Int> = mapOf(
-            "LRCLIB" to 6,
-            "NetEase" to 4,
-            "lyrics.ovh" to 6,
-            "Genius" to 4
+            "LRCLIB" to 3,
+            "KuGou" to 3,
+            "NetEase" to 3,
+            "Musixmatch" to 1,
+            "lyrics.ovh" to 3,
+            "Genius" to 2
         )
     }
 }

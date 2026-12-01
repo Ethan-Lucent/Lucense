@@ -30,7 +30,9 @@ data class DesktopTrack(
      * Often several at once - "Rock; Alternative" - so anything counting or
      * matching genres goes through [Genres.split] rather than taking it whole.
      */
-    val genre: String? = null
+    val genre: String? = null,
+    /** Cached file modification timestamp (ms since epoch) so UI sorting/filtering avoids disk stat calls. */
+    val lastModifiedMs: Long = 0L
 ) {
     val displayArtist: String get() = artist?.takeIf { it.isNotBlank() } ?: "Unknown artist"
     val displayAlbum: String get() = album?.takeIf { it.isNotBlank() } ?: "—"
@@ -92,7 +94,8 @@ object FolderLibrary {
             val entry = if (before != null && before.size == size && before.modified == modified) {
                 before
             } else {
-                Cached(size, modified, reader(file))
+                val track = reader(file)?.let { if (it.lastModifiedMs == 0L) it.copy(lastModifiedMs = modified) else it }
+                Cached(size, modified, track)
             }
             kept[path] = entry
             entry.track
@@ -255,7 +258,8 @@ object FolderLibrary {
             year = field(FieldKey.YEAR)?.take(4)?.toIntOrNull(),
             sizeBytes = file.length(),
             albumArtist = field(FieldKey.ALBUM_ARTIST),
-            genre = field(FieldKey.GENRE)
+            genre = field(FieldKey.GENRE),
+            lastModifiedMs = file.lastModified()
         )
     }.getOrElse {
         // A file jaudiotagger cannot parse is still probably playable, so it is
@@ -268,7 +272,8 @@ object FolderLibrary {
             durationMs = measure(file),
             trackNumber = null,
             year = null,
-            sizeBytes = file.length()
+            sizeBytes = file.length(),
+            lastModifiedMs = file.lastModified()
         )
     }
 }

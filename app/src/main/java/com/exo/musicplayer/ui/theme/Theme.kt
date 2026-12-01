@@ -228,6 +228,7 @@ fun MusicPlayerTheme(
                 color = theme.backdropColor?.let { Color(it) }
                     ?: if (style == BackdropStyle.STARS) starTint(colorScheme.primary) else colorScheme.primary,
                 reactiveMode = theme.reactiveMode,
+                reactiveIntensity = theme.reactiveIntensity,
                 song = song
             ),
             LocalLyricsColors provides LyricsColors(
@@ -292,6 +293,7 @@ fun ScreenBackdrop() {
                 color = spec.color,
                 spectrum = Spectrum.analyser,
                 reactiveMode = spec.reactiveMode,
+                reactiveIntensity = spec.reactiveIntensity,
                 song = spec.song,
                 modifier = Modifier.fillMaxSize()
             )
@@ -304,6 +306,7 @@ data class BackdropSpec(
     val style: BackdropStyle,
     val color: Color,
     val reactiveMode: ReactiveMode,
+    val reactiveIntensity: ReactiveIntensity = ReactiveIntensity.BALANCED,
     val song: SongShape?
 )
 

@@ -5,9 +5,10 @@ import com.exo.musicplayer.data.db.Lyrics
 import com.exo.musicplayer.data.db.MusicDatabase
 import com.exo.musicplayer.data.db.Track
 import com.exo.musicplayer.data.lyrics.GeniusLyricsProvider
+import com.exo.musicplayer.data.lyrics.KuGouLyricsProvider
 import com.exo.musicplayer.data.lyrics.LrcLibProvider
-import com.exo.musicplayer.data.lyrics.LyricsOvhProvider
 import com.exo.musicplayer.data.lyrics.LyricsProviderChain
+import com.exo.musicplayer.data.lyrics.MusixmatchLyricsProvider
 import com.exo.musicplayer.data.lyrics.NeteaseLyricsProvider
 import com.exo.musicplayer.data.lyrics.LyricsFetch
 import com.exo.musicplayer.data.prefs.AppPrefs
@@ -16,17 +17,14 @@ import kotlinx.coroutines.flow.Flow
 class LyricsRepository(context: Context, private val prefs: AppPrefs) {
 
     private val dao = MusicDatabase.get(context.applicationContext).lyricsDao()
-    // Ordered by what they return: LRCLIB has the most timed LRC, NetEase
-    // often does and reaches non-Western catalogue, lyrics.ovh is plain text
-    // with broad mainstream coverage.
-    // Tiers 1-3 can return timed LRC, which drives the line highlighting.
-    // Genius is tier 4 and plain text only, so it is consulted last: reaching
-    // it means having words without timings rather than no words at all.
+    // Ordered by synced LRC quality and reliability:
+    // LRCLIB -> KuGou -> NetEase -> Musixmatch -> Genius (plain-text fallback).
     private val chain = LyricsProviderChain(
         listOf(
             LrcLibProvider(),
+            KuGouLyricsProvider(),
             NeteaseLyricsProvider(),
-            LyricsOvhProvider(),
+            MusixmatchLyricsProvider(),
             GeniusLyricsProvider()
         ),
         isOn = { label -> label !in prefs.lyricsProvidersOff.value }
@@ -47,26 +45,39 @@ class LyricsRepository(context: Context, private val prefs: AppPrefs) {
      * silently overwriting them would undo deliberate work. [force] still won't
      * clobber a manual entry — deleting it is the explicit way to start over.
      */
-    suspend fun fetch(track: Track, force: Boolean = false): LyricsFetch {
+    suspend fun fetch(
+        track: Track,
+        force: Boolean = false,
+        excludeProviders: Set<String> = emptySet(),
+        customTitle: String? = null,
+        customArtist: String? = null
+    ): LyricsFetch {
         val existing = dao.find(track.id)
-        if (existing != null && existing.isManual) {
+        val explicitCustom = !customTitle.isNullOrBlank()
+        if (existing != null && existing.isManual && !explicitCustom) {
             return LyricsFetch.Found(existing.plainText, existing.syncedText)
         }
-        if (existing != null && !force) {
+        if (existing != null && !force && !explicitCustom && excludeProviders.isEmpty()) {
             return LyricsFetch.Found(existing.plainText, existing.syncedText)
         }
 
         // What gets searched for follows the setting - the tags as they are,
-        // a tidied title, the file name, or a pattern - as it does on Windows.
-        val fileName = (track.originalName ?: track.title).substringBeforeLast('.')
-        val (title, artist) = prefs.lyricsTerm.value.query(
-            track.artist, track.title, track.album, fileName, prefs.lyricsPattern.value
-        )
+        // a tidied title, the file name, or a pattern - unless the user supplied
+        // a custom title/artist override in the Lyrics panel.
+        val (title, artist) = if (explicitCustom) {
+            customTitle!!.trim() to customArtist?.trim()?.takeIf { it.isNotEmpty() }
+        } else {
+            val fileName = (track.originalName ?: track.title).substringBeforeLast('.')
+            prefs.lyricsTerm.value.query(
+                track.artist, track.title, track.album, fileName, prefs.lyricsPattern.value
+            )
+        }
         val (result, provider) = chain.fetch(
             title = title,
             artist = artist,
-            album = track.album,
-            durationMs = track.durationMs
+            album = if (explicitCustom) null else track.album,
+            durationMs = track.durationMs,
+            excludeProviders = excludeProviders
         )
         if (result is LyricsFetch.Found) {
             dao.upsert(

@@ -49,12 +49,13 @@ import com.exo.musicplayer.data.download.LinkResolver
 import com.exo.musicplayer.data.download.ResolvedLink
 import com.exo.musicplayer.data.library.TelegramName
 import com.exo.musicplayer.data.lyrics.GeniusLyricsProvider
+import com.exo.musicplayer.data.lyrics.KuGouLyricsProvider
 import com.exo.musicplayer.data.lyrics.LrcLibProvider
 import com.exo.musicplayer.data.lyrics.LyricsFetch
-import com.exo.musicplayer.data.lyrics.LyricsOvhProvider
 import com.exo.musicplayer.data.lyrics.LyricsProviderChain
 import com.exo.musicplayer.data.lyrics.LyricsRunMemo
 import com.exo.musicplayer.data.lyrics.LyricsTerm
+import com.exo.musicplayer.data.lyrics.MusixmatchLyricsProvider
 import com.exo.musicplayer.data.lyrics.NeteaseLyricsProvider
 import com.exo.musicplayer.data.lyrics.tidyLyrics
 import com.exo.musicplayer.data.net.Http
@@ -133,6 +134,7 @@ import com.exo.musicplayer.desktop.ui.Modals
 import com.exo.musicplayer.desktop.ui.MouseButtonsMode
 import com.exo.musicplayer.desktop.ui.NavHistory
 import com.exo.musicplayer.desktop.ui.NavPlace
+import com.exo.musicplayer.desktop.ui.ReactiveIntensity
 import com.exo.musicplayer.desktop.ui.ReactiveMode
 import com.exo.musicplayer.desktop.ui.SidePanelKind
 import com.exo.musicplayer.desktop.ui.ThemeColors
@@ -263,8 +265,9 @@ class DesktopController(parent: CoroutineScope) {
     private val lyricsChain = LyricsProviderChain(
         listOf(
             LrcLibProvider(),
+            KuGouLyricsProvider(),
             NeteaseLyricsProvider(),
-            LyricsOvhProvider(),
+            MusixmatchLyricsProvider(),
             GeniusLyricsProvider()
         ),
         isOn = { label -> lyricsProviderOn(label) }
@@ -342,8 +345,12 @@ class DesktopController(parent: CoroutineScope) {
         // changes; after a moment, so that a scan's run of changes starts it once
         // and the first screen's covers come first.
         scope.launch {
+            var lastWarmedPaths: Set<String> = emptySet()
             snapshotFlow { tracks }.collectLatest { library ->
                 delay(800)
+                val paths = library.mapTo(HashSet(library.size)) { it.file.absolutePath }
+                if (paths == lastWarmedPaths) return@collectLatest
+                lastWarmedPaths = paths
                 Covers.warm(library)
             }
         }
@@ -567,7 +574,11 @@ class DesktopController(parent: CoroutineScope) {
         year = track.year,
         // Asked of the disk only when the rule has an added: term. This runs for
         // every song on every keystroke in the search box, on the UI thread.
-        addedAt = if (query.addedWithinDays != null) track.file.lastModified() else 0L,
+        addedAt = if (query.addedWithinDays != null) {
+            track.lastModifiedMs.takeIf { it > 0L } ?: track.file.lastModified()
+        } else {
+            0L
+        },
         genre = track.genre
     )
 
@@ -750,7 +761,7 @@ class DesktopController(parent: CoroutineScope) {
                     scanned = count
                     scanningName = name
                 })
-                tracks = found
+                if (tracks != found) tracks = found
                 scanning = false
                 io {
                     runCatching { store.saveLibraryCache(kept) }
@@ -1360,12 +1371,31 @@ class DesktopController(parent: CoroutineScope) {
 
     private val reactiveModeState = mutableStateOf(ReactiveMode.fromName(settings.reactiveMode))
 
-    /** Which of Reactive's two looks is shown. */
+    /** Which of Reactive's looks is shown. */
     var reactiveMode: ReactiveMode
         get() = reactiveModeState.value
         set(value) {
             reactiveModeState.value = value
             settings.reactiveMode = value.name
+        }
+
+    /** Cycles to the next Reactive visual style (enabling Reactive backdrop if needed). */
+    fun cycleReactiveMode(): ReactiveMode {
+        val entries = ReactiveMode.entries
+        val next = entries[(entries.indexOf(reactiveMode) + 1) % entries.size]
+        if (backdrop != BackdropStyle.REACTIVE) backdrop = BackdropStyle.REACTIVE
+        reactiveMode = next
+        return next
+    }
+
+    private val reactiveIntensityState = mutableStateOf(ReactiveIntensity.fromName(settings.reactiveIntensity))
+
+    /** How pronounced the Reactive backdrop's brightness and audio response are. */
+    var reactiveIntensity: ReactiveIntensity
+        get() = reactiveIntensityState.value
+        set(value) {
+            reactiveIntensityState.value = value
+            settings.reactiveIntensity = value.name
         }
 
     private val ballCoverState = mutableStateOf(settings.ballCover)
@@ -2526,7 +2556,21 @@ class DesktopController(parent: CoroutineScope) {
         }
     }
 
+    /** Providers already shown or tried for the current track so "Try another source" skips them. */
+    private var triedLyricsTrackPath: String? = null
+    private var triedLyricsSources by mutableStateOf<Set<String>>(emptySet())
+
+    /** True when another enabled lyrics provider is available to try for the current track. */
+    val canTryAnotherLyricsSource: Boolean
+        get() {
+            val current = lyricsSource?.takeIf { it in lyricsChain.labels } ?: return false
+            val excluded = triedLyricsSources + current
+            return lyricsChain.labels.any { lyricsProviderOn(it) && it !in excluded }
+        }
+
     private fun loadLyricsFor(track: DesktopTrack) {
+        triedLyricsTrackPath = track.file.absolutePath
+        triedLyricsSources = emptySet()
         lyricsPlain = null
         lyricsSynced = null
         lyricsSource = null
@@ -2576,24 +2620,64 @@ class DesktopController(parent: CoroutineScope) {
         lyricsTerm.query(track.artist, track.title, track.album, track.file.nameWithoutExtension, lyricsTermCustom)
 
     fun fetchLyrics(track: DesktopTrack) {
+        val (title, artist) = lyricsQueryFor(track)
+        triedLyricsTrackPath = track.file.absolutePath
+        triedLyricsSources = emptySet()
+        runLyricsLookup(track, title, artist, album = track.album, exclude = emptySet(), keepExistingOnMiss = false)
+    }
+
+    /**
+     * Skips the current (and any previously tried) lyrics provider for [track]
+     * and asks the remaining enabled services. Keeps the current lyrics intact
+     * if no other provider has a match.
+     */
+    fun tryAnotherLyricsSource(track: DesktopTrack) {
+        val path = track.file.absolutePath
+        if (triedLyricsTrackPath != path) {
+            triedLyricsTrackPath = path
+            triedLyricsSources = emptySet()
+        }
+        val current = lyricsSource?.takeIf { it in lyricsChain.labels }
+        val excluded = if (current != null) triedLyricsSources + current else triedLyricsSources
+        triedLyricsSources = excluded
+        val (title, artist) = lyricsQueryFor(track)
+        runLyricsLookup(track, title, artist, album = track.album, exclude = excluded, keepExistingOnMiss = true)
+    }
+
+    /**
+     * Searches lyrics using a user-supplied [title] and optional [artist] without
+     * modifying the audio file's tags, then saves any match to the lyrics cache.
+     */
+    fun searchLyricsCustom(track: DesktopTrack, title: String, artist: String?) {
+        val cleanTitle = title.trim()
+        if (cleanTitle.isEmpty()) return
+        val cleanArtist = artist?.trim()?.takeIf { it.isNotEmpty() }
+        triedLyricsTrackPath = track.file.absolutePath
+        triedLyricsSources = emptySet()
+        runLyricsLookup(track, cleanTitle, cleanArtist, album = null, exclude = emptySet(), keepExistingOnMiss = true)
+    }
+
+    private fun runLyricsLookup(
+        track: DesktopTrack,
+        title: String,
+        artist: String?,
+        album: String?,
+        exclude: Set<String>,
+        keepExistingOnMiss: Boolean
+    ) {
         lyricsLoading = true
         lyricsNote = null
         scope.launch {
-            val (title, artist) = lyricsQueryFor(track)
             val (result, provider) = lyricsChain.fetch(
-                title,
-                artist,
-                track.album,
-                track.durationMs
+                title = title,
+                artist = artist,
+                album = album,
+                durationMs = track.durationMs,
+                excludeProviders = exclude
             )
+            val stillCurrent = engine.status.value.track?.file == track.file
             when (result) {
                 is LyricsFetch.Found -> {
-                    lyricsPlain = result.plain
-                    lyricsSynced = result.synced
-                    lyricsSource = provider
-                    lyricsTranslation = null
-                    lyricsTranslationNote = null
-                    restoreTranslation(track)
                     io {
                         store.saveLyrics(
                             track.file.absolutePath,
@@ -2602,17 +2686,40 @@ class DesktopController(parent: CoroutineScope) {
                             provider ?: "unknown"
                         )
                     }
+                    if (stillCurrent) {
+                        lyricsPlain = result.plain
+                        lyricsSynced = result.synced
+                        lyricsSource = provider
+                        if (provider != null) triedLyricsSources = triedLyricsSources + provider
+                        lyricsTranslation = null
+                        lyricsTranslationNote = null
+                        restoreTranslation(track)
+                    }
                 }
-                LyricsFetch.Instrumental -> lyricsNote =
-                    "Every service reports this as an instrumental."
-                is LyricsFetch.Error -> lyricsNote = result.message
-                LyricsFetch.NotFound -> lyricsNote =
-                    "None of the four services had lyrics for this. You can paste them in yourself."
+                LyricsFetch.Instrumental -> if (stillCurrent) {
+                    lyricsNote = if (keepExistingOnMiss) {
+                        "Other services reported this as instrumental — kept what you had."
+                    } else {
+                        "Every service reports this as an instrumental."
+                    }
+                }
+                is LyricsFetch.Error -> if (stillCurrent) lyricsNote = result.message
+                LyricsFetch.NotFound -> if (stillCurrent) {
+                    lyricsNote = if (keepExistingOnMiss && exclude.isNotEmpty()) {
+                        "No other lyrics service had a match — kept what you had."
+                    } else if (keepExistingOnMiss) {
+                        "No lyrics found for \"$title\"."
+                    } else {
+                        "None of the lyrics services had lyrics for this. You can paste them in or search under another name."
+                    }
+                }
             }
             // Only an answer counts as checked; a failed lookup would otherwise hide
             // the song from every later Lyrics run.
-            if (result !is LyricsFetch.Error) io { store.mark(track.file.absolutePath, "lyricsCheckedAt") }
-            lyricsLoading = false
+            if (result !is LyricsFetch.Error && exclude.isEmpty()) {
+                io { store.mark(track.file.absolutePath, "lyricsCheckedAt") }
+            }
+            if (stillCurrent) lyricsLoading = false
         }
     }
 
@@ -3461,6 +3568,13 @@ class DesktopController(parent: CoroutineScope) {
     /** True when the run that just ended was stopped and can be picked up again. */
     val canRunBulkAgain: Boolean get() = bulk.stopped && !bulk.running && lastBulk?.kind?.label == bulk.label
 
+    /**
+     * True when the run that just finished left failed songs behind. Failed songs
+     * are never marked done, so running again retries exclusively those failures.
+     */
+    val canRetryBulkFailed: Boolean
+        get() = !bulk.running && !bulk.stopped && bulk.failed > 0 && lastBulk?.kind?.label == bulk.label
+
     /** Picks a stopped run up again: it visits exactly the songs not yet marked as done. */
     fun runBulkAgain(redo: Boolean = false) {
         lastBulk?.let { runBulk(it.kind, redo, it.names, it.tags) }
@@ -3610,18 +3724,26 @@ class DesktopController(parent: CoroutineScope) {
         paceMs: Long = 0L,
         afterEach: suspend (DesktopTrack) -> Unit = {},
         step: suspend (DesktopTrack) -> BulkOutcome
-    ): BulkTally = workThroughQueue(
-        queue, workers, label = { it.title },
-        onProgress = { p ->
-            bulk = bulk.copy(
-                done = p.done, updated = p.updated, alreadyHad = p.alreadyHad,
-                nothing = p.nothing, failed = p.failed, current = p.current
-            )
-        },
-        afterEach = afterEach,
-        paceMs = paceMs,
-        step = step
-    )
+    ): BulkTally {
+        var lastUiUpdateMs = 0L
+        return workThroughQueue(
+            queue, workers, label = { it.title },
+            onProgress = { p ->
+                val now = System.currentTimeMillis()
+                // Throttle Compose state updates during fast bulk runs so UI thread isn't flooded.
+                if (p.done == 0 || p.done >= queue.size || now - lastUiUpdateMs >= 100L) {
+                    lastUiUpdateMs = now
+                    bulk = bulk.copy(
+                        done = p.done, updated = p.updated, alreadyHad = p.alreadyHad,
+                        nothing = p.nothing, failed = p.failed, current = p.current
+                    )
+                }
+            },
+            afterEach = afterEach,
+            paceMs = paceMs,
+            step = step
+        )
+    }
 
     // ---- Fix: the songs picked out, the parts ticked -------------------------
 
@@ -4052,7 +4174,8 @@ class DesktopController(parent: CoroutineScope) {
     ): BulkOutcome {
         val (title, artist) = lyricsQueryFor(track)
         return lyricsStep(
-            lyricsChain, store, track.file.absolutePath, title, artist, track.album, track.durationMs, keepStored, memo
+            lyricsChain, store, track.file.absolutePath, title, artist, track.album, track.durationMs,
+            keepStored = keepStored, memo = memo, retryOnTransient = true
         )
     }
 
@@ -5840,11 +5963,10 @@ private val LOCAL_WORKERS: Int = Runtime.getRuntime().availableProcessors().coer
 private const val BULK_PACE_MS = 100L
 
 /**
- * How many songs the Lyrics tool looks up at once. Each one mostly waits on the
- * network, and every service is held to its own request rate whatever this is,
- * so more in flight is faster without asking any service harder than its pacing.
+ * How many songs the Lyrics tool looks up at once. Kept moderate so proxied
+ * connections and free lyrics APIs (LRCLIB, lyrics.ovh) don't saturate and time out.
  */
-private const val LYRICS_AT_ONCE = 10
+private const val LYRICS_AT_ONCE = 4
 
 /** The tools that ask services online. */
 private val ONLINE = setOf(BulkKind.COVERS, BulkKind.TAGS, BulkKind.LYRICS, BulkKind.IDENTIFY)
@@ -5880,7 +6002,9 @@ private val PLAYABLE = setOf(
  * Stable, as that was, so songs from the same moment keep their order.
  */
 private fun List<DesktopTrack>.newestFirst(): List<DesktopTrack> =
-    map { it to it.file.lastModified() }.sortedByDescending { it.second }.map { it.first }
+    map { it to (it.lastModifiedMs.takeIf { ts -> ts > 0L } ?: it.file.lastModified()) }
+        .sortedByDescending { it.second }
+        .map { it.first }
 
 /** What to send a catalogue when looking a track up. */
 private val DesktopTrack.searchQuery: String

@@ -120,7 +120,9 @@ class DesktopAudioHotplugMonitor(
     }
 
     private fun pollLoop() {
-        var lastNames: List<String> = runCatching { AudioDevices.outputs().map { it.name } }.getOrDefault(emptyList())
+        var lastNames: Set<String> = runCatching {
+            javax.sound.sampled.AudioSystem.getMixerInfo().mapTo(HashSet()) { it.name }
+        }.getOrDefault(emptySet())
         while (running.get()) {
             try {
                 Thread.sleep(POLL_INTERVAL_MS)
@@ -128,17 +130,23 @@ class DesktopAudioHotplugMonitor(
                 break
             }
             if (!running.get()) break
-            val current = runCatching { AudioDevices.outputs().map { it.name } }.getOrNull() ?: continue
+            // Lightweight mixer-name set check: avoid instantiating every DirectSound Mixer
+            // every few seconds (which contends with active audio) and ignore benign order jitter.
+            val current = runCatching {
+                javax.sound.sampled.AudioSystem.getMixerInfo().mapTo(HashSet()) { it.name }
+            }.getOrNull() ?: continue
             if (current != lastNames) {
                 lastNames = current
-                runCatching { onDevicesChanged(true) }
+                // On Windows, Java Sound cannot tell whether the default sink moved vs an unrelated
+                // monitor/virtual endpoint changing; let refreshOutputs reopen only if the active output changed.
+                runCatching { onDevicesChanged(false) }
             }
         }
     }
 
     private companion object {
         const val DEBOUNCE_MS = 500L
-        const val POLL_INTERVAL_MS = 5_000L
+        const val POLL_INTERVAL_MS = 10_000L
     }
 }
 
@@ -174,11 +182,11 @@ class SystemWakeMonitor(
                 val monoDeltaMs = (mono - lastMono) / 1_000_000L
                 lastWall = wall
                 lastMono = mono
-                // Wall-clock leap (suspend-to-RAM where monotonic clock pauses) or
-                // long thread freeze (hibernate / deep sleep).
-                val drift = abs(wallDelta - monoDeltaMs)
-                if (wallDelta >= WAKE_THRESHOLD_MS || drift >= WAKE_THRESHOLD_MS) {
-                    runCatching { onWake(maxOf(wallDelta, drift)) }
+                // Real forward leap (suspend-to-RAM where monotonic clock pauses, or hibernate
+                // where the thread freezes). Ignore backward NTP wall-clock corrections.
+                val forwardDrift = wallDelta - monoDeltaMs
+                if (wallDelta >= WAKE_THRESHOLD_MS || forwardDrift >= WAKE_THRESHOLD_MS) {
+                    runCatching { onWake(maxOf(wallDelta, forwardDrift)) }
                 }
             }
         }

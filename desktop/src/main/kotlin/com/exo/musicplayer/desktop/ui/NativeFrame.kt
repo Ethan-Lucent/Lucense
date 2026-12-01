@@ -95,6 +95,11 @@ object NativeFrame {
             if (frames.containsKey(key)) return true
             val rect = WinDef.RECT()
             val point = WinDef.POINT()
+            val trackEvent = TrackMouseEvent().apply {
+                cbSize = size()
+                dwFlags = TME_LEAVE or TME_NONCLIENT
+            }
+            val cachedDpi = java.util.concurrent.atomic.AtomicInteger(api.GetDpiForWindow(hwnd).takeIf { it > 0 } ?: 96)
             // Pressed on the maximise button and not yet let go; only touched on Windows' thread.
             var pressingMaximize = false
 
@@ -109,13 +114,22 @@ object NativeFrame {
                             if (lParam != null && api.IsZoomed(hWnd)) keepToWorkArea(lParam)
                             return ZERO
                         }
-                        WM_NCHITTEST -> return code(hitTest(api, hWnd, rect, point, lParam, frame))
+                        WM_NCHITTEST -> return code(hitTest(api, hWnd, rect, point, lParam, frame, cachedDpi.get()))
                         // Nothing of a frame to repaint; this keeps Windows from flashing one.
                         WM_NCACTIVATE -> return api.CallWindowProcW(previous, hWnd, msg, wParam, MINUS_ONE)
+                        WM_DPICHANGED -> {
+                            val nextDpi = (wParam.value() and 0xFFFF).toInt()
+                            if (nextDpi > 0) cachedDpi.set(nextDpi)
+                        }
                         // Minimised says nothing about whether it comes back maximised.
-                        WM_SIZE -> if (wParam.value() != SIZE_MINIMIZED) frame.nativeSized(maximized = wParam.value() == SIZE_MAXIMIZED)
+                        WM_SIZE -> {
+                            if (wParam.value() != SIZE_MINIMIZED) {
+                                api.GetDpiForWindow(hWnd).takeIf { it > 0 }?.let { cachedDpi.set(it) }
+                                frame.nativeSized(maximized = wParam.value() == SIZE_MAXIMIZED)
+                            }
+                        }
                         WM_PARENTNOTIFY -> if ((wParam.value() and 0xFFFF) == WM_CREATE.toLong() && lParam != null) {
-                            adopt(api, lParam, hWnd, frame)
+                            adopt(api, lParam, hWnd, frame, cachedDpi)
                         }
                         // The maximise button belongs to Windows here, for its snap layouts,
                         // so its hover and its click come as these. The cursor is asked
@@ -125,7 +139,10 @@ object NativeFrame {
                         WM_SETCURSOR -> frame.hoverMaximize((lParam.value() and 0xFFFF) == HTMAXBUTTON.toLong())
                         WM_NCMOUSEMOVE -> {
                             val over = wParam.value() == HTMAXBUTTON.toLong()
-                            if (over) track(api, hWnd)
+                            if (over) {
+                                trackEvent.hwndTrack = hWnd
+                                api.TrackMouseEvent(trackEvent)
+                            }
                             frame.hoverMaximize(over)
                             if (!over) {
                                 pressingMaximize = false
@@ -151,7 +168,7 @@ object NativeFrame {
                         WM_LUCENSE_MOVE -> {
                             // A press reached the strip as an ordinary click: Skia's
                             // window is new and wasn't taught yet. Teach it, and move.
-                            adoptChildren(api, hWnd, frame)
+                            adoptChildren(api, hWnd, frame, cachedDpi)
                             // Only while the button is still held: after a quick click
                             // the move would carry on with the pointer until the next.
                             val primary = if (api.GetSystemMetrics(SM_SWAPBUTTON) != 0) VK_RBUTTON else VK_LBUTTON
@@ -170,7 +187,7 @@ object NativeFrame {
             previous = api.SetWindowLongPtrW(hwnd, GWLP_WNDPROC, proc) ?: return false
             installed[key] = proc to previous
             frames[key] = frame
-            adoptChildren(api, hwnd, frame)
+            adoptChildren(api, hwnd, frame, cachedDpi)
             api.SetWindowLongW(hwnd, GWL_STYLE, wanted)
             api.SetWindowPos(hwnd, null, 0, 0, 0, 0, SWP_FRAMECHANGED or SWP_NOMOVE or SWP_NOSIZE or SWP_NOZORDER or SWP_NOACTIVATE)
             frame.attachNative(
@@ -194,17 +211,17 @@ object NativeFrame {
     }
 
     /** Teaches every window inside the frame - Skia's, mostly - to leave the strip and the edges to the frame. */
-    private fun adoptChildren(api: User32, top: Pointer, frame: WindowFrame) {
+    private fun adoptChildren(api: User32, top: Pointer, frame: WindowFrame, dpi: java.util.concurrent.atomic.AtomicInteger) {
         val each = object : EnumProc {
             override fun callback(hWnd: Pointer, data: Pointer?): Boolean {
-                adopt(api, hWnd, top, frame)
+                adopt(api, hWnd, top, frame, dpi)
                 return true
             }
         }
         api.EnumChildWindows(top, each, null)
     }
 
-    private fun adopt(api: User32, child: Pointer, top: Pointer, frame: WindowFrame) {
+    private fun adopt(api: User32, child: Pointer, top: Pointer, frame: WindowFrame, dpi: java.util.concurrent.atomic.AtomicInteger) {
         val key = Pointer.nativeValue(child)
         if (installed.containsKey(key)) return
         val rect = WinDef.RECT()
@@ -212,7 +229,7 @@ object NativeFrame {
         lateinit var previous: Pointer
         val proc = object : WndProc {
             override fun callback(hWnd: Pointer, msg: Int, wParam: Pointer?, lParam: Pointer?): Pointer? {
-                if (msg == WM_NCHITTEST && hitTest(api, top, rect, point, lParam, frame) != HTCLIENT) return MINUS_ONE // HTTRANSPARENT
+                if (msg == WM_NCHITTEST && hitTest(api, top, rect, point, lParam, frame, dpi.get()) != HTCLIENT) return MINUS_ONE // HTTRANSPARENT
                 if (msg == WM_MOUSEMOVE) frame.hoverMaximize(false)
                 return api.CallWindowProcW(previous, hWnd, msg, wParam, lParam)
             }
@@ -221,20 +238,19 @@ object NativeFrame {
         installed[key] = proc to previous
     }
 
-    /** Asks for WM_NCMOUSELEAVE, so the maximise button's hover ends when the pointer leaves the window over it. */
-    private fun track(api: User32, hWnd: Pointer) {
-        val track = TrackMouseEvent()
-        track.cbSize = track.size()
-        track.dwFlags = TME_LEAVE or TME_NONCLIENT
-        track.hwndTrack = hWnd
-        api.TrackMouseEvent(track)
-    }
-
     /**
      * What is under the pointer: an edge or a corner to size from, the
      * maximise button, the strip to drag by, or the window's own.
      */
-    private fun hitTest(api: User32, top: Pointer, rect: WinDef.RECT, point: WinDef.POINT, lParam: Pointer?, frame: WindowFrame): Int {
+    private fun hitTest(
+        api: User32,
+        top: Pointer,
+        rect: WinDef.RECT,
+        point: WinDef.POINT,
+        lParam: Pointer?,
+        frame: WindowFrame,
+        cachedDpi: Int = 0
+    ): Int {
         val packed = lParam.value()
         val sx = (packed and 0xFFFF).toInt().toShort().toInt()
         val sy = ((packed shr 16) and 0xFFFF).toInt().toShort().toInt()
@@ -244,7 +260,7 @@ object NativeFrame {
             val y = sy - rect.top
             val width = rect.right - rect.left
             val height = rect.bottom - rect.top
-            val dpi = api.GetDpiForWindow(top).takeIf { it > 0 } ?: 96
+            val dpi = if (cachedDpi > 0) cachedDpi else api.GetDpiForWindow(top).takeIf { it > 0 } ?: 96
             val side = (6 * dpi + 48) / 96
             val corner = (16 * dpi + 48) / 96
             val left = x < side
@@ -357,6 +373,7 @@ object NativeFrame {
     private const val WM_MOUSEMOVE = 0x0200
     private const val WM_PARENTNOTIFY = 0x0210
     private const val WM_NCMOUSELEAVE = 0x02A2
+    private const val WM_DPICHANGED = 0x02E0
     private const val WM_LUCENSE_MOVE = 0x8000 + 0x4C // WM_APP + 'L'
 
     private const val SM_SWAPBUTTON = 23

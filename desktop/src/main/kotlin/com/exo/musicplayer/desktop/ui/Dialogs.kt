@@ -313,6 +313,17 @@ private fun JobProgress(controller: DesktopController, job: BulkJob) {
                     )
                     GhostButton("Run again") { controller.runBulkAgain() }
                 }
+            } else if (controller.canRetryBulkFailed) {
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "${job.failed} ${if (job.failed == 1) "song" else "songs"} couldn't be reached and stayed unmarked.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Palette.TextFaint,
+                        modifier = Modifier.weight(1f)
+                    )
+                    GhostButton("Retry ${job.failed} failed") { controller.runBulkAgain(redo = false) }
+                }
             }
             // The counts so far, so a run that finds nothing says so while it runs.
             if (job.running && job.done > 0) {

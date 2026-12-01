@@ -328,4 +328,18 @@ class BulkAuditTest {
         assertEquals(setOf(songs[1]), again.markedPaths("artCheckedAt"))
         again.close()
     }
+
+    @Test
+    fun transientSingleProviderFailureRecoversOnRetry(): Unit = runBlocking {
+        val store = DesktopStore(dbFile())
+        val attempts = AtomicInteger()
+        val flaky = provider("Flaky") {
+            if (attempts.incrementAndGet() == 1) LyricsFetch.Error("timed out") else LyricsFetch.NotFound
+        }
+        val chain = LyricsProviderChain(listOf(none, flaky), breaker = null, pacer = null)
+        val outcome = lyricsStep(chain, store, songs[0], "Song", "Artist", null, 0, retryOnTransient = true)
+        assertEquals(BulkOutcome.NOTHING_FOUND, outcome)
+        assertTrue(attempts.get() >= 2, "expected transient retry to re-query flaky provider")
+        store.close()
+    }
 }

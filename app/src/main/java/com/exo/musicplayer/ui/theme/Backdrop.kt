@@ -82,8 +82,22 @@ enum class ReactiveMode(val label: String, val note: String) {
     HEX_GRID("Hex Grid", "A cyberpunk hexagonal lattice pulsing across the spectrum (adapted from Lucent Audio)."),
     NEON_HORIZON("Neon Horizon", "A perspective synthwave neon grid scrolling beneath a glowing horizon (adapted from Lucent Audio).");
 
+    /** True for shader modes that keep a gentle ambient drift even while music is paused. */
+    val isAmbientAnimated: Boolean get() = this == ENSO || this == ECLIPSE || this == HEX_GRID || this == NEON_HORIZON
+
     companion object {
         fun fromName(name: String?): ReactiveMode = entries.firstOrNull { it.name == name } ?: BALL
+    }
+}
+
+/** How pronounced the Reactive backdrop's brightness and audio response are. */
+enum class ReactiveIntensity(val label: String, val scale: Float, val note: String) {
+    SUBTLE("Subtle", 0.65f, "Softer glow and lighter motion behind your library and lyrics."),
+    BALANCED("Balanced", 1.0f, "Tuned for everyday listening — lively without stealing focus."),
+    VIVID("Vivid", 1.38f, "Punchier beats, brighter highlights and wider motion.");
+
+    companion object {
+        fun fromName(name: String?): ReactiveIntensity = entries.firstOrNull { it.name == name } ?: BALANCED
     }
 }
 
@@ -123,6 +137,11 @@ private fun motes(count: Int, seed: Int = 11): List<Mote> {
  */
 class Pulse(bands: Int = 14) {
     val levels = FloatArray(bands.coerceAtLeast(4))
+    /** Gravity-falling peak-hold levels per band for floating studio meter caps. */
+    val peaks = FloatArray(levels.size)
+    private val peakHold = FloatArray(levels.size)
+    /** Reused by reactiveBall so drawing the spectrum ring allocates zero Path objects per frame. */
+    internal val ring = Path()
     var bass = 0f
         private set
     var mid = 0f
@@ -157,6 +176,16 @@ class Pulse(bands: Int = 14) {
     /** A ring sent out in the last moment is still travelling. */
     fun ringsOut(t: Float): Boolean = rings.any { t - it in 0f..RING_SECONDS }
 
+    /** Age in seconds of the most recently fired beat ring (0..RING_SECONDS), or -1 if none active. */
+    fun latestRingAge(t: Float): Float {
+        var youngest = Float.MAX_VALUE
+        for (birth in rings) {
+            val age = t - birth
+            if (age in 0f..RING_SECONDS && age < youngest) youngest = age
+        }
+        return if (youngest == Float.MAX_VALUE) -1f else youngest
+    }
+
     fun update(snapshot: FloatArray, t: Float) {
         val dt = if (lastTime < 0f) 0f else (t - lastTime).coerceIn(0f, 0.1f)
         lastTime = t
@@ -167,8 +196,8 @@ class Pulse(bands: Int = 14) {
         var moved = 0f
         val punchBefore = punch
         val kickBefore = kick
-        val attack = ease(dt, 0.03f)
-        val release = ease(dt, 0.12f)
+        val attack = ease(dt, 0.016f)
+        val release = ease(dt, 0.09f)
         val settle = ease(dt, 1.6f)
         for (i in levels.indices) {
             val value = reading[i]
@@ -179,6 +208,14 @@ class Pulse(bands: Int = 14) {
             val step = (target - levels[i]) * (if (target > levels[i]) attack else release)
             levels[i] += step
             moved = max(moved, abs(step))
+            if (levels[i] >= peaks[i]) {
+                peaks[i] = levels[i]
+                peakHold[i] = 0.24f
+            } else if (peakHold[i] > 0f) {
+                peakHold[i] = (peakHold[i] - dt).coerceAtLeast(0f)
+            } else {
+                peaks[i] = (peaks[i] - dt * 0.52f).coerceAtLeast(levels[i])
+            }
         }
         val lowEnd = (levels.size * 0.22f).toInt().coerceAtLeast(1)
         val midEnd = (levels.size * 0.62f).toInt().coerceAtLeast(lowEnd + 1).coerceAtMost(levels.size)
@@ -334,7 +371,8 @@ fun AppBackdrop(
     reactiveMode: ReactiveMode,
     song: SongShape?,
     modifier: Modifier = Modifier,
-    count: Int = 70
+    count: Int = 70,
+    reactiveIntensity: ReactiveIntensity = ReactiveIntensity.BALANCED
 ) {
     if (style == BackdropStyle.NONE) return
     if (style == BackdropStyle.STARS) {
@@ -349,8 +387,9 @@ fun AppBackdrop(
 
     SpectrumWhileVisible(active = analyser != null)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(style, lifecycle) {
+    LaunchedEffect(style, reactiveMode, lifecycle) {
         val raw = FloatArray(spectrum?.bands() ?: 1)
+        val ambientReactive = style == BackdropStyle.REACTIVE && reactiveMode.isAmbientAnimated
         // Only while the app is on screen: music plays for hours with the app
         // in the background, and a hidden background is time spent on nothing.
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -360,8 +399,8 @@ fun AppBackdrop(
             // Ticks in a row that changed nothing to see.
             var still = 0
             while (isActive) {
-                if (analyser != null && style == BackdropStyle.REACTIVE && still >= SETTLED_TICKS) {
-                    // At rest: drawn again, it would look the same. Listen now and
+                if (analyser != null && style == BackdropStyle.REACTIVE && !ambientReactive && still >= SETTLED_TICKS) {
+                    // At rest (Ball/Bars only): drawn again, it would look the same. Listen now and
                     // then, without asking for a frame - waiting on one draws one -
                     // and wake when there is something to hear.
                     if (analyser.snapshot(raw).all { it == 0f }) {
@@ -381,7 +420,7 @@ fun AppBackdrop(
                     }
                     seconds.floatValue = now
                 }
-                if (moving) {
+                if (moving && (!ambientReactive || still < SETTLED_TICKS)) {
                     // About sixty updates a second, each on a display frame; a phone
                     // at 90 or 120 would otherwise redraw everything that often.
                     // Stepped inside the frame, so that frame draws it: stepped
@@ -391,7 +430,7 @@ fun AppBackdrop(
                     withFrameNanos { advance() }
                     lastTick = System.nanoTime()
                 } else {
-                    delay(50L)
+                    delay(if (ambientReactive) 33L else 50L)
                     advance()
                 }
             }
@@ -412,12 +451,12 @@ fun AppBackdrop(
                             if (song != null && song.filled > 0) songGraph(color, song, pulse)
                             else ribbon(t, color, pulse)
                         BackdropStyle.REACTIVE -> when (reactiveMode) {
-                            ReactiveMode.BALL -> reactiveBall(t, color, pulse)
-                            ReactiveMode.BARS -> reactiveBars(color, pulse)
+                            ReactiveMode.BALL -> reactiveBall(t, color, pulse, reactiveIntensity.scale)
+                            ReactiveMode.BARS -> reactiveBars(color, pulse, reactiveIntensity.scale)
                             ReactiveMode.ENSO,
                             ReactiveMode.ECLIPSE,
                             ReactiveMode.HEX_GRID,
-                            ReactiveMode.NEON_HORIZON -> AndroidReactiveShaders.drawMode(this, reactiveMode, t, color, pulse)
+                            ReactiveMode.NEON_HORIZON -> AndroidReactiveShaders.drawMode(this, reactiveMode, t, color, pulse, reactiveIntensity.scale)
                         }
                         else -> Unit
                     }
@@ -768,57 +807,73 @@ private fun DrawScope.ribbon(t: Float, color: Color, pulse: Pulse?) {
 
 // ---- Reactive ---------------------------------------------------------------------
 
-private fun DrawScope.reactiveBall(t: Float, color: Color, pulse: Pulse) {
+private fun DrawScope.reactiveBall(t: Float, color: Color, pulse: Pulse, intensity: Float = 1f) {
+    val gain = intensity.coerceIn(0.45f, 1.6f)
+    val motion = 0.55f + 0.45f * gain
     val w = size.width
     val h = size.height
     val hot = lerp(color, Color.White, 0.4f)
     val punch = pulse.punch
     val kick = pulse.kick
-    val shake = (kick * 26f + punch * 4f) * density
+    val shake = (kick * 26f + punch * 4f) * density * motion
     val jitter = Offset(
         (sin(t * 47f) * 0.6f + sin(t * 83f + 1.3f) * 0.4f) * shake,
         (cos(t * 53f) * 0.6f + sin(t * 71f + 2.1f) * 0.4f) * shake
     )
     val centre = Offset(w / 2f, h * 0.42f) + jitter
     val radius = min(w, h) * 0.13f * (0.78f + punch * 0.68f + kick * 0.18f)
-    softCircle(color, 0.10f + punch * 0.30f + kick * 0.08f, centre, radius * 4.2f)
+    softCircle(color, ((0.10f + punch * 0.30f + kick * 0.08f) * gain).coerceAtMost(0.65f), centre, radius * 4.2f)
     for (birth in pulse.rings) {
         val age = t - birth
         if (age < 0f || age > 1.2f) continue
         val progress = age / 1.2f
         val fade = (1f - progress) * (1f - progress)
-        drawCircle(hot.copy(alpha = 0.55f * fade), radius * (1.15f + progress * 3.2f), centre, style = Stroke(width = (2.8f - 1.8f * progress) * density))
+        drawCircle(hot.copy(alpha = (0.55f * fade * gain).coerceAtMost(0.85f)), radius * (1.15f + progress * 3.2f), centre, style = Stroke(width = (2.8f - 1.8f * progress) * density))
+        if (progress > 0.08f) {
+            val echo = ((progress - 0.08f) / 0.92f).coerceIn(0f, 1f)
+            val echoFade = (1f - echo) * (1f - echo)
+            drawCircle(color.copy(alpha = (0.28f * echoFade * gain).coerceAtMost(0.50f)), radius * (1.08f + echo * 2.75f), centre, style = Stroke(width = (1.6f - 0.9f * echo) * density))
+        }
     }
     val bars = 72
     val half = bars / 2
-    val bands = pulse.levels.size
-    val ring = Path()
+    val levels = pulse.levels
+    val ring = pulse.ring
+    ring.rewind()
     for (i in 0 until bars) {
-        val j = if (i < half) i else bars - 1 - i
-        val level = pulse.levels[(j * bands / half).coerceAtMost(bands - 1)].coerceIn(0f, 1f)
-        val angle = PI / 2 + i.toDouble() / bars * 2 * PI
+        val mirrored = if (i < half) i else bars - 1 - i
+        val at = (mirrored + 0.5f) / half * (levels.size - 1)
+        val low = at.toInt().coerceIn(0, levels.size - 2)
+        val part = (at - low).coerceIn(0f, 1f)
+        val level = (levels[low] + (levels[low + 1] - levels[low]) * part).coerceIn(0f, 1f)
+        val angle = PI / 2 + (i + 0.5) / bars * 2 * PI
         val inner = radius * 1.12f
-        val outer = inner + radius * (0.05f + level.pow(0.85f) * 1.25f)
+        val outer = inner + radius * (0.05f + level.pow(0.85f) * 1.25f * motion)
         val dx = cos(angle).toFloat()
         val dy = sin(angle).toFloat()
         ring.moveTo(centre.x + dx * inner, centre.y + dy * inner)
         ring.lineTo(centre.x + dx * outer, centre.y + dy * outer)
     }
-    glowPath(ring, color.copy(alpha = 0.45f + punch * 0.25f), 3f * density, 7f * density)
-    drawPath(ring, hot.copy(alpha = 0.9f), style = Stroke(width = 2.6f * density, cap = StrokeCap.Round))
+    glowPath(ring, color.copy(alpha = ((0.45f + punch * 0.25f) * gain).coerceAtMost(0.88f)), 3f * density, 7f * density)
+    drawPath(ring, hot.copy(alpha = (0.9f * (0.75f + 0.25f * gain)).coerceAtMost(1f)), style = Stroke(width = 2.6f * density, cap = StrokeCap.Round))
     drawCircle(
         Brush.radialGradient(
-            listOf(hot.copy(alpha = 0.35f + punch * 0.35f), color.copy(alpha = 0.30f), color.copy(alpha = 0.14f)),
+            listOf(
+                hot.copy(alpha = ((0.35f + punch * 0.35f) * gain).coerceAtMost(0.85f)),
+                color.copy(alpha = (0.30f * gain).coerceAtMost(0.50f)),
+                color.copy(alpha = (0.14f * gain).coerceAtMost(0.28f))
+            ),
             centre,
             radius
         ),
         radius,
         centre
     )
-    drawCircle(hot.copy(alpha = 0.85f), radius, centre, style = Stroke(width = (2f + punch * 1.5f) * density))
+    drawCircle(hot.copy(alpha = (0.85f * (0.75f + 0.25f * gain)).coerceAtMost(1f)), radius, centre, style = Stroke(width = (2f + punch * 1.5f) * density))
 }
 
-private fun DrawScope.reactiveBars(color: Color, pulse: Pulse) {
+private fun DrawScope.reactiveBars(color: Color, pulse: Pulse, intensity: Float = 1f) {
+    val gain = intensity.coerceIn(0.45f, 1.6f)
     val w = size.width
     val h = size.height
     val count = pulse.levels.size
@@ -837,12 +892,12 @@ private fun DrawScope.reactiveBars(color: Color, pulse: Pulse) {
         val left = margin + i * (barWidth + gap)
         val top = floorY - tall
         if (level > 0.02f) {
-            softCircle(color, 0.04f + level * 0.13f, Offset(left + barWidth / 2f, top), barWidth * 1.7f)
+            softCircle(color, ((0.05f + level * 0.14f) * gain).coerceAtMost(0.32f), Offset(left + barWidth / 2f, top), barWidth * 1.8f)
             drawRoundRect(
                 Brush.verticalGradient(
-                    0f to color.copy(alpha = 0.05f),
-                    0.4f to color.copy(alpha = 0.15f),
-                    1f to color.copy(alpha = 0.30f),
+                    0f to lit.copy(alpha = (0.22f * gain).coerceAtMost(0.40f)),
+                    0.35f to color.copy(alpha = (0.20f * gain).coerceAtMost(0.38f)),
+                    1f to color.copy(alpha = (0.34f * gain).coerceAtMost(0.52f)),
                     startY = top,
                     endY = floorY
                 ),
@@ -850,9 +905,20 @@ private fun DrawScope.reactiveBars(color: Color, pulse: Pulse) {
                 Size(barWidth, tall),
                 corner
             )
-            drawRoundRect(lit.copy(alpha = 0.40f), Offset(left, top), Size(barWidth, min(3f * density, tall)), corner)
+            drawRoundRect(lit.copy(alpha = (0.52f * gain).coerceAtMost(0.80f)), Offset(left, top), Size(barWidth, min(3f * density, tall)), corner)
+            drawRoundRect(color.copy(alpha = ((0.06f + level * 0.08f) * gain).coerceAtMost(0.24f)), Offset(left, floorY + 2f * density), Size(barWidth, 3.5f * density), corner)
         } else {
-            drawRoundRect(quiet.copy(alpha = quiet.alpha * 0.45f), Offset(left, top), Size(barWidth, tall), corner)
+            drawRoundRect(quiet.copy(alpha = (quiet.alpha * 0.45f * gain).coerceAtMost(0.40f)), Offset(left, top), Size(barWidth, tall), corner)
+        }
+        val peak = pulse.peaks[i].coerceIn(0f, 1f)
+        if (peak > level + 0.03f && peak > 0.05f) {
+            val peakTall = 4f * density + (peak.pow(0.9f) + pulse.punch * low * 0.10f).coerceAtMost(1.15f) * h * 0.26f
+            drawRoundRect(
+                lit.copy(alpha = ((0.48f + peak * 0.24f) * gain).coerceAtMost(0.90f)),
+                Offset(left, floorY - peakTall),
+                Size(barWidth, 2.2f * density),
+                corner
+            )
         }
     }
 }

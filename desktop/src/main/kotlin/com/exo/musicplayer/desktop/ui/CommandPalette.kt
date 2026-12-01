@@ -450,6 +450,43 @@ private fun paletteActions(
             words = "theme mode dark light night day colours"
         ) { controller.accent = other }
     }
+    // Instant backdrop & reactive theme switching right from Ctrl+K.
+    list += PaletteItem(
+        a, "Next reactive mode",
+        subtitle = "Currently ${controller.reactiveMode.label}",
+        icon = Icons.Default.GraphicEq,
+        words = "reactive visualizer theme background cycle switch enso eclipse hex grid neon horizon ball bars"
+    ) { controller.cycleReactiveMode() }
+    ReactiveMode.entries.forEach { mode ->
+        list += PaletteItem(
+            a, "Reactive: ${mode.label}",
+            subtitle = mode.note,
+            icon = Icons.Default.GraphicEq,
+            words = "reactive visualizer theme background ${mode.label.lowercase()}"
+        ) {
+            controller.backdrop = BackdropStyle.REACTIVE
+            controller.reactiveMode = mode
+        }
+    }
+    ReactiveIntensity.entries.forEach { level ->
+        list += PaletteItem(
+            a, "Reactive intensity: ${level.label}",
+            subtitle = level.note,
+            icon = Icons.Default.Tune,
+            words = "reactive reactivity sensitivity intensity ${level.label.lowercase()}"
+        ) {
+            controller.backdrop = BackdropStyle.REACTIVE
+            controller.reactiveIntensity = level
+        }
+    }
+    BackdropStyle.entries.forEach { style ->
+        list += PaletteItem(
+            a, "Background: ${style.label}",
+            subtitle = style.note,
+            icon = Icons.Default.AutoFixHigh,
+            words = "backdrop background effect ${style.label.lowercase()}"
+        ) { controller.backdrop = style }
+    }
     // One step at a time; at either end the row stays and does nothing, as the same row in Settings would.
     list += PaletteItem(
         a, "Interface size: larger", subtitle = "Draw everything bigger, as far as the window allows",

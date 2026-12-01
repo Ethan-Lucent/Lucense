@@ -270,6 +270,11 @@ class DesktopSettings(
         get() = prefs.get(KEY_REACTIVE_MODE, "BALL")
         set(value) = prefs.put(KEY_REACTIVE_MODE, value)
 
+    /** A ReactiveIntensity name (SUBTLE / BALANCED / VIVID). */
+    var reactiveIntensity: String
+        get() = prefs.get(KEY_REACTIVE_INTENSITY, "BALANCED")
+        set(value) = prefs.put(KEY_REACTIVE_INTENSITY, value)
+
     /** Whether the ball shows the playing song's cover, round, in its middle. */
     var ballCover: Boolean
         get() = prefs.getBoolean(KEY_BALL_COVER, false)
@@ -574,6 +579,7 @@ class DesktopSettings(
         const val KEY_BACKDROP = "backdrop_style"
         const val KEY_UNFOCUSED_BACKDROP = "unfocused_backdrop_mode"
         const val KEY_REACTIVE_MODE = "reactive_mode"
+        const val KEY_REACTIVE_INTENSITY = "reactive_intensity"
         const val KEY_BALL_COVER = "ball_cover"
         const val KEY_SHUFFLE = "shuffle"
         const val KEY_MEDIA_KEYS = "media_keys"

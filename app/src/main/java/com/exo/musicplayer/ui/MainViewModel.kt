@@ -1236,8 +1236,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private var triedLyricsTrackId: Long? = null
+    private var triedLyricsSources: Set<String> = emptySet()
+
     fun fetchLyrics(force: Boolean = false) {
         val track = currentTrack.value ?: return
+        triedLyricsTrackId = track.id
+        triedLyricsSources = emptySet()
         _lyricsBusy.value = true
         _lyricsMessage.value = null
         viewModelScope.launch {
@@ -1247,7 +1252,54 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _lyricsMessage.value = "This track is marked as instrumental."
                 is LyricsFetch.Error -> _lyricsMessage.value = result.message
                 else -> _lyricsMessage.value =
-                    "No lyrics found. You can add them yourself below."
+                    "No lyrics found. You can search under another name or add them yourself."
+            }
+            _lyricsBusy.value = false
+        }
+    }
+
+    /** Skips the current (and previously tried) provider for this song, keeping existing lyrics on miss. */
+    fun tryAnotherLyricsSource() {
+        val track = currentTrack.value ?: return
+        if (triedLyricsTrackId != track.id) {
+            triedLyricsTrackId = track.id
+            triedLyricsSources = emptySet()
+        }
+        val currentSource = currentLyrics.value?.source?.takeIf { it in app.lyrics.providers }
+        val excluded = if (currentSource != null) triedLyricsSources + currentSource else triedLyricsSources
+        triedLyricsSources = excluded
+        _lyricsBusy.value = true
+        _lyricsMessage.value = null
+        viewModelScope.launch {
+            when (val result = runCatching { app.lyrics.fetch(track, force = true, excludeProviders = excluded) }.getOrNull()) {
+                is LyricsFetch.Found -> {
+                    val foundSource = app.lyrics.find(track.id)?.source
+                    if (foundSource != null) triedLyricsSources = triedLyricsSources + foundSource
+                }
+                is LyricsFetch.Error -> _notice.value = result.message
+                else -> _notice.value = "No other lyrics service had a match — kept what you had."
+            }
+            _lyricsBusy.value = false
+        }
+    }
+
+    /** Searches lyrics using a user-supplied title and optional artist without modifying file tags. */
+    fun searchLyricsCustom(title: String, artist: String?) {
+        val track = currentTrack.value ?: return
+        val cleanTitle = title.trim()
+        if (cleanTitle.isEmpty()) return
+        triedLyricsTrackId = track.id
+        triedLyricsSources = emptySet()
+        _lyricsBusy.value = true
+        _lyricsMessage.value = null
+        viewModelScope.launch {
+            when (val result = runCatching {
+                app.lyrics.fetch(track, force = true, customTitle = cleanTitle, customArtist = artist)
+            }.getOrNull()) {
+                is LyricsFetch.Found -> _notice.value = "Lyrics updated"
+                is LyricsFetch.Instrumental -> _notice.value = "Marked as instrumental for \"$cleanTitle\"."
+                is LyricsFetch.Error -> _notice.value = result.message
+                else -> _notice.value = "No lyrics found for \"$cleanTitle\"."
             }
             _lyricsBusy.value = false
         }
