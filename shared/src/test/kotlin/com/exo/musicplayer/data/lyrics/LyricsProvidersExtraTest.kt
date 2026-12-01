@@ -1,11 +1,8 @@
 package com.exo.musicplayer.data.lyrics
 
-import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
-import java.net.InetSocketAddress
 import java.util.Base64
-import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -93,155 +90,6 @@ class LyricsProvidersExtraTest {
         assertTrue(requestedUrls[1].contains("id=42") && requestedUrls[1].contains("accesskey=abc123"))
     }
 
-    // ---- Musixmatch ---------------------------------------------------------
-
-    @Test
-    fun `Musixmatch parses synced LRC and plain lyrics stripping commercial footer`() {
-        val json = """
-            {
-              "message": {
-                "header": {"status_code": 200},
-                "body": {
-                  "macro_calls": {
-                    "matcher.track.get": {"message": {"header": {"status_code": 200}, "body": {"track": {"instrumental": 0}}}},
-                    "track.subtitles.get": {
-                      "message": {
-                        "header": {"status_code": 200},
-                        "body": {
-                          "subtitle_list": [
-                            {"subtitle": {"subtitle_body": "[00:12.34]Hello world\n[00:16.00]Second line", "instrumental": 0}}
-                          ]
-                        }
-                      }
-                    },
-                    "track.lyrics.get": {
-                      "message": {
-                        "header": {"status_code": 200},
-                        "body": {
-                          "lyrics": {
-                            "instrumental": 0,
-                            "restricted": 0,
-                            "lyrics_body": "Hello world\nSecond line\n\n******* This Lyrics is NOT for Commercial use *******\n(14096234)"
-                          }
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-        """.trimIndent()
-
-        val parsed = MusixmatchLyricsProvider.parseMacroResponse(json)
-        assertTrue(parsed is MusixmatchLyricsProvider.MacroResult.Answer)
-        val found = parsed.fetch as LyricsFetch.Found
-        assertEquals("Hello world\nSecond line", found.plain)
-        assertEquals("[00:12.34]Hello world\n[00:16.00]Second line", found.synced)
-    }
-
-    @Test
-    fun `Musixmatch parses plain-only lyrics and instrumental tracks`() {
-        val plainOnly = """
-            {
-              "message": {
-                "header": {"status_code": 200},
-                "body": {
-                  "macro_calls": {
-                    "matcher.track.get": {"message": {"header": {"status_code": 200}, "body": {"track": {"instrumental": 0}}}},
-                    "track.subtitles.get": {"message": {"header": {"status_code": 404}, "body": {}}},
-                    "track.lyrics.get": {
-                      "message": {
-                        "header": {"status_code": 200},
-                        "body": {"lyrics": {"instrumental": 0, "restricted": 0, "lyrics_body": "Plain line one\nPlain line two"}}
-                      }
-                    }
-                  }
-                }
-              }
-            }
-        """.trimIndent()
-        val plainResult = MusixmatchLyricsProvider.parseMacroResponse(plainOnly) as MusixmatchLyricsProvider.MacroResult.Answer
-        assertEquals(LyricsFetch.Found("Plain line one\nPlain line two", null), plainResult.fetch)
-
-        val instrumentalJson = """
-            {
-              "message": {
-                "header": {"status_code": 200},
-                "body": {
-                  "macro_calls": {
-                    "matcher.track.get": {"message": {"header": {"status_code": 200}, "body": {"track": {"instrumental": 1}}}},
-                    "track.subtitles.get": {"message": {"header": {"status_code": 404}, "body": {}}},
-                    "track.lyrics.get": {"message": {"header": {"status_code": 200}, "body": {"lyrics": {"instrumental": 1, "lyrics_body": ""}}}}
-                  }
-                }
-              }
-            }
-        """.trimIndent()
-        val instResult = MusixmatchLyricsProvider.parseMacroResponse(instrumentalJson) as MusixmatchLyricsProvider.MacroResult.Answer
-        assertEquals(LyricsFetch.Instrumental, instResult.fetch)
-    }
-
-    @Test
-    fun `Musixmatch caches token, refreshes on 401 expiry, and backs off cleanly on captcha without erroring`() = runBlocking {
-        var now = 1_000L
-        var tokenCalls = 0
-        var macroCalls = 0
-
-        val provider = MusixmatchLyricsProvider(
-            fetcher = { url, _ ->
-                if (url.contains("token.get")) {
-                    tokenCalls++
-                    """{"message":{"header":{"status_code":200},"body":{"user_token":"tok_$tokenCalls"}}}"""
-                } else {
-                    macroCalls++
-                    when (macroCalls) {
-                        1 -> """{"message":{"header":{"status_code":200},"body":{"macro_calls":{"track.lyrics.get":{"message":{"header":{"status_code":200},"body":{"lyrics":{"lyrics_body":"First"}}}}}}}}"""
-                        // Second lookup hits expired 401 -> refreshes token once and succeeds on call 3
-                        2 -> """{"message":{"header":{"status_code":401,"hint":"renew"}}}"""
-                        3 -> """{"message":{"header":{"status_code":200},"body":{"macro_calls":{"track.lyrics.get":{"message":{"header":{"status_code":200},"body":{"lyrics":{"lyrics_body":"Refreshed"}}}}}}}}"""
-                        // Third lookup hits captcha 401 -> enters cooldown and returns NotFound (never Error)
-                        else -> """{"message":{"header":{"status_code":401,"hint":"captcha"}}}"""
-                    }
-                }
-            },
-            clock = { now }
-        )
-
-        assertEquals(LyricsFetch.Found("First", null), provider.fetch("Song 1", "Artist", null, 180_000L))
-        assertEquals(1, tokenCalls)
-
-        // Token cached -> triggers 401 -> refreshed to tok_2 -> succeeds
-        assertEquals(LyricsFetch.Found("Refreshed", null), provider.fetch("Song 2", "Artist", null, 180_000L))
-        assertEquals(2, tokenCalls)
-        assertEquals(3, macroCalls)
-
-        // Captcha block -> NotFound (safe for bulk runs) + enters cooldown
-        assertEquals(LyricsFetch.NotFound, provider.fetch("Song 3", "Artist", null, 180_000L))
-        assertEquals(4, macroCalls)
-
-        // During cooldown -> short-circuits immediately with zero network calls
-        assertEquals(LyricsFetch.NotFound, provider.fetch("Song 4", "Artist", null, 180_000L))
-        assertEquals(4, macroCalls)
-
-        // After cooldown expires -> resumes querying
-        now += MusixmatchLyricsProvider.BLOCK_COOLDOWN_MS + 1
-        assertEquals(LyricsFetch.NotFound, provider.fetch("Song 5", "Artist", null, 180_000L))
-        assertEquals(5, macroCalls)
-    }
-
-    @Test
-    fun `Musixmatch treats 402 and 429 JSON blocks as Blocked and Pacer has strict KuGou and Musixmatch defaults`() {
-        val blocked402 = """{"message":{"header":{"status_code":402,"hint":"limit"}}}"""
-        val blocked429 = """{"message":{"header":{"status_code":429}}}"""
-        assertEquals(MusixmatchLyricsProvider.MacroResult.Blocked, MusixmatchLyricsProvider.parseMacroResponse(blocked402))
-        assertEquals(MusixmatchLyricsProvider.MacroResult.Blocked, MusixmatchLyricsProvider.parseMacroResponse(blocked429))
-
-        assertEquals(3, ProviderPacer.DEFAULT_CONCURRENCY["KuGou"])
-        assertEquals(250L, ProviderPacer.DEFAULT_SPACING_MS["KuGou"])
-        assertEquals(1, ProviderPacer.DEFAULT_CONCURRENCY["Musixmatch"])
-        assertEquals(1_200L, ProviderPacer.DEFAULT_SPACING_MS["Musixmatch"])
-    }
-
     @Test
     fun `KuGou prefers original over remix or live variants when unrequested`() {
         val candidates = JSONArray(
@@ -258,74 +106,10 @@ class LyricsProvidersExtraTest {
     }
 
     @Test
-    fun `Musixmatch persists AWSELB cookies across 302 redirects and never poisons chain on HTTP 429`() = runBlocking {
-        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        val port = server.address.port
-        val return429 = AtomicInteger(0)
-
-        server.createContext("/ws/1.1/token.get") { ex ->
-            val cookie = ex.requestHeaders.getFirst("Cookie").orEmpty()
-            if ("AWSELB=sticky123" !in cookie) {
-                ex.responseHeaders.add("Set-Cookie", "AWSELB=sticky123; Path=/")
-                ex.responseHeaders.add("Location", "/ws/1.1/token.get?app_id=web-desktop-app-v1.0")
-                ex.sendResponseHeaders(302, -1)
-                ex.close()
-                return@createContext
-            }
-            val body = """{"message":{"header":{"status_code":200},"body":{"user_token":"live_tok_1"}}}""".toByteArray()
-            ex.sendResponseHeaders(200, body.size.toLong())
-            ex.responseBody.use { it.write(body) }
-        }
-        server.createContext("/ws/1.1/macro.subtitles.get") { ex ->
-            if (return429.get() > 0) {
-                ex.sendResponseHeaders(429, -1)
-                ex.close()
-                return@createContext
-            }
-            val body = """
-                {
-                  "message": {
-                    "header": {"status_code": 200},
-                    "body": {
-                      "macro_calls": {
-                        "track.subtitles.get": {
-                          "message": {
-                            "header": {"status_code": 200},
-                            "body": {
-                              "subtitle_list": [
-                                {"subtitle": {"subtitle_body": "[00:01.00]Redirected cleanly"}}
-                              ]
-                            }
-                          }
-                        }
-                      }
-                    }
-                  }
-                }
-            """.trimIndent().toByteArray()
-            ex.sendResponseHeaders(200, body.size.toLong())
-            ex.responseBody.use { it.write(body) }
-        }
-        server.start()
-        try {
-            val mxm = MusixmatchLyricsProvider(baseUrl = "http://127.0.0.1:$port/ws/1.1")
-            val found = mxm.fetch("Track", "Artist", null, 180_000L)
-            assertEquals(LyricsFetch.Found("Redirected cleanly", "[00:01.00]Redirected cleanly"), found)
-
-            // Now simulate HTTP 429 inside a real LyricsProviderChain where another provider answers NotFound.
-            return429.set(1)
-            val other = object : LyricsProvider {
-                override val label = "LRCLIB"
-                override suspend fun fetch(title: String, artist: String?, album: String?, durationMs: Long) =
-                    LyricsFetch.NotFound
-            }
-            val chain = LyricsProviderChain(listOf(other, mxm), breaker = null, pacer = null)
-            val (result, source) = chain.fetch("Missing Song", "Artist", null, 180_000L)
-            assertEquals(LyricsFetch.NotFound, result, "HTTP 429 from Musixmatch must not poison chain as Error")
-            assertNull(source)
-        } finally {
-            server.stop(0)
-        }
+    fun `Pacer has KuGou defaults and Musixmatch is removed`() {
+        assertEquals(3, ProviderPacer.DEFAULT_CONCURRENCY["KuGou"])
+        assertEquals(250L, ProviderPacer.DEFAULT_SPACING_MS["KuGou"])
+        assertNull(ProviderPacer.DEFAULT_CONCURRENCY["Musixmatch"])
     }
 
     @Test

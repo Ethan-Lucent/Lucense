@@ -150,6 +150,7 @@ fun ScrimDialog(
 @Composable
 fun BulkToolsDialog(controller: DesktopController, onDismiss: () -> Unit) {
     var redo by remember { mutableStateOf(false) }
+    var overwriteLyrics by remember { mutableStateOf(false) }
     var choosingParts by remember { mutableStateOf(false) }
     val job = controller.bulk
 
@@ -180,6 +181,14 @@ fun BulkToolsDialog(controller: DesktopController, onDismiss: () -> Unit) {
             enabled = !job.running,
             note = "Off means each tool only visits tracks it hasn't seen before"
         ) { redo = it }
+
+        Spacer(Modifier.height(6.dp))
+        CheckRow(
+            label = "Ignore already done lyrics",
+            checked = overwriteLyrics,
+            enabled = !job.running,
+            note = "Re-fetches and replaces stored lyrics for every song (keeps hand-typed lyrics)"
+        ) { overwriteLyrics = it }
 
         Spacer(Modifier.height(18.dp))
 
@@ -226,9 +235,9 @@ fun BulkToolsDialog(controller: DesktopController, onDismiss: () -> Unit) {
             BulkOption(
                 kind = BulkKind.LYRICS,
                 icon = Icons.Default.Lyrics,
-                description = "Four services in turn, keeping timed lyrics where they exist.",
+                description = "LRCLIB, KuGou, NetEase and Genius in turn, keeping timed lyrics where they exist.",
                 enabled = !job.running
-            ) { controller.runBulk(BulkKind.LYRICS, redo) }
+            ) { controller.runBulk(BulkKind.LYRICS, redo || overwriteLyrics, overwriteLyrics = overwriteLyrics) }
 
             BulkGroup("Sound")
             BulkOption(

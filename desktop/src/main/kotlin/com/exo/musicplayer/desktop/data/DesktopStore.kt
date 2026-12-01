@@ -60,6 +60,7 @@ class DesktopStore(databaseFile: File) {
             connection.createStatement().use { st -> st.execute("PRAGMA user_version=$SCHEMA_VERSION") }
         }
         once(FALSE_MARKS_CLEARED) { forgetFalseMarks() }
+        once(MUSIXMATCH_PURGED) { purgeMusixmatchLyrics() }
     }
 
     private fun createSchema() {
@@ -266,6 +267,21 @@ class DesktopStore(databaseFile: File) {
                     "AND path NOT IN (SELECT path FROM lyrics)"
             )
             st.executeUpdate("UPDATE marks SET artCheckedAt = NULL WHERE artCheckedAt IS NOT NULL")
+        }
+    }
+
+    /**
+     * Musixmatch's anonymous API began returning fake gibberish placeholders
+     * with HTTP 200. Purge any stored rows saved from it and unmark those tracks
+     * so they get clean lyrics from LRCLIB/KuGou/NetEase/Genius instead.
+     */
+    private fun purgeMusixmatchLyrics() {
+        connection.createStatement().use { st ->
+            st.executeUpdate(
+                "UPDATE marks SET lyricsCheckedAt = NULL WHERE path IN " +
+                    "(SELECT path FROM lyrics WHERE source = 'Musixmatch')"
+            )
+            st.executeUpdate("DELETE FROM lyrics WHERE source = 'Musixmatch'")
         }
     }
 
@@ -945,6 +961,9 @@ class DesktopStore(databaseFile: File) {
 
         /** [once]'s key for [forgetFalseMarks]. */
         internal const val FALSE_MARKS_CLEARED = "bulk-false-marks-cleared"
+
+        /** [once]'s key for [purgeMusixmatchLyrics]. */
+        internal const val MUSIXMATCH_PURGED = "musixmatch-gibberish-purged"
 
         /** Bumped whenever a new table or index is added so warm launches skip redundant DDL. */
         private const val SCHEMA_VERSION = 1

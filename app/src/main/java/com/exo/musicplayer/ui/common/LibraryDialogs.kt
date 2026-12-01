@@ -145,7 +145,7 @@ fun LibraryToolsSheet(
                 }
                 CheckRow(
                     label = "Redo songs that have already been through a tool",
-                    note = "Off means each tool only visits songs it hasn't seen before",
+                    note = "On visits every song again and replaces fetched lyrics (keeps hand-typed ones)",
                     checked = redo,
                     enabled = !running,
                     onChange = { redo = it }

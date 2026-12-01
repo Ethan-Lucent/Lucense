@@ -8,7 +8,6 @@ import com.exo.musicplayer.data.lyrics.GeniusLyricsProvider
 import com.exo.musicplayer.data.lyrics.KuGouLyricsProvider
 import com.exo.musicplayer.data.lyrics.LrcLibProvider
 import com.exo.musicplayer.data.lyrics.LyricsProviderChain
-import com.exo.musicplayer.data.lyrics.MusixmatchLyricsProvider
 import com.exo.musicplayer.data.lyrics.NeteaseLyricsProvider
 import com.exo.musicplayer.data.lyrics.LyricsFetch
 import com.exo.musicplayer.data.prefs.AppPrefs
@@ -16,19 +15,25 @@ import kotlinx.coroutines.flow.Flow
 
 class LyricsRepository(context: Context, private val prefs: AppPrefs) {
 
-    private val dao = MusicDatabase.get(context.applicationContext).lyricsDao()
+    private val db = MusicDatabase.get(context.applicationContext)
+    private val dao = db.lyricsDao()
     // Ordered by synced LRC quality and reliability:
-    // LRCLIB -> KuGou -> NetEase -> Musixmatch -> Genius (plain-text fallback).
+    // LRCLIB -> KuGou -> NetEase -> Genius (plain-text fallback).
     private val chain = LyricsProviderChain(
         listOf(
             LrcLibProvider(),
             KuGouLyricsProvider(),
             NeteaseLyricsProvider(),
-            MusixmatchLyricsProvider(),
             GeniusLyricsProvider()
         ),
         isOn = { label -> label !in prefs.lyricsProvidersOff.value }
     )
+
+    /** Removes any stale lyrics saved from a retired provider (e.g. Musixmatch) and unmarks those tracks. */
+    suspend fun purgeSource(source: String) {
+        db.trackDao().clearLyricsCheckedForSource(source)
+        dao.deleteBySource(source)
+    }
 
     /** The lyrics services, in the order they are asked, for Settings. */
     val providers: List<String> get() = chain.labels
@@ -88,6 +93,10 @@ class LyricsRepository(context: Context, private val prefs: AppPrefs) {
                     source = provider ?: Lyrics.SOURCE_FETCHED
                 )
             )
+        } else if (force && excludeProviders.isEmpty() && !explicitCustom && existing != null && !existing.isManual &&
+            (result is LyricsFetch.NotFound || result is LyricsFetch.Instrumental)
+        ) {
+            dao.delete(track.id)
         }
         return result
     }
