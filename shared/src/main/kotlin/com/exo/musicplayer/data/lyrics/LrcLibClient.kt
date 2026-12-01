@@ -43,18 +43,22 @@ class LrcLibClient {
         if (title.isBlank()) return@withContext LyricsFetch.NotFound
 
         val durationSeconds = (durationMs / 1000).toInt()
-        val exact = buildString {
-            append("https://lrclib.net/api/get")
-            append("?track_name=").append(encodeQuery(title))
-            if (!artist.isNullOrBlank()) append("&artist_name=").append(encodeQuery(artist))
-            if (!album.isNullOrBlank()) append("&album_name=").append(encodeQuery(album))
-            if (durationSeconds > 0) append("&duration=").append(durationSeconds)
-        }
+        // LRCLIB's /api/get requires artist_name; calling it without an artist always fails
+        // and burns a full network round-trip before /api/search even starts.
+        if (!artist.isNullOrBlank()) {
+            val exact = buildString {
+                append("https://lrclib.net/api/get")
+                append("?track_name=").append(encodeQuery(title))
+                append("&artist_name=").append(encodeQuery(artist))
+                if (!album.isNullOrBlank()) append("&album_name=").append(encodeQuery(album))
+                if (durationSeconds > 0) append("&duration=").append(durationSeconds)
+            }
 
-        when (val direct = request(exact)) {
-            is Response.Ok -> parseObject(JSONObject(direct.body))?.let { return@withContext it }
-            is Response.NotFound -> Unit
-            is Response.Failed -> return@withContext LyricsFetch.Error(direct.message)
+            when (val direct = request(exact)) {
+                is Response.Ok -> parseObject(JSONObject(direct.body))?.let { return@withContext it }
+                is Response.NotFound -> Unit
+                is Response.Failed -> return@withContext LyricsFetch.Error(direct.message)
+            }
         }
 
         // Fall back to search: tags from a Telegram import are often wrong or
@@ -114,32 +118,57 @@ class LrcLibClient {
     private sealed interface Response {
         data class Ok(val body: String) : Response
         data object NotFound : Response
-        data class Failed(val message: String) : Response
+        data class Failed(val message: String, val retryable: Boolean = false) : Response
     }
 
     /**
      * Through [Http.exchange], so the connection is kept for the next song (LRCLIB is
      * asked first for every song) and a 429's Retry-After reaches the chain's pacing.
+     * Retries once on transient network/timeout hiccups (never on 429 or cancelled hedges).
      */
-    private fun request(url: String): Response = try {
+    private fun request(url: String): Response {
+        var lastFailure: Response.Failed? = null
+        for (attempt in 0..1) {
+            if (Http.isAbandoned()) return Response.Failed("abandoned")
+            val result = requestOnce(url)
+            if (result !is Response.Failed || !result.retryable || Http.isAbandoned()) return result
+            lastFailure = result
+            if (attempt == 0) {
+                try {
+                    Thread.sleep(RETRY_DELAY_MS)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    return result
+                }
+            }
+        }
+        return lastFailure ?: Response.Failed("Couldn't reach the lyrics service.")
+    }
+
+    private fun requestOnce(url: String): Response = try {
         val reply = Http.exchange(url, "GET", emptyMap(), null, null, USER_AGENT, LIMITS)
         when (val code = reply.code) {
             in 200..299 -> Response.Ok(reply.body.orEmpty())
             404 -> Response.NotFound
+            // 429 must propagate directly to ProviderPacer without immediate retry.
+            429 -> Response.Failed("LRCLIB returned HTTP 429.", retryable = false)
             // A refusal that will be the same next time is an answer; "try later" is not.
-            in 400..499 -> if (Http.isAnswer(code)) Response.NotFound else Response.Failed("LRCLIB returned HTTP $code.")
-            else -> Response.Failed("LRCLIB returned HTTP $code.")
+            in 400..499 -> if (Http.isAnswer(code)) Response.NotFound else Response.Failed("LRCLIB returned HTTP $code.", retryable = code == 408)
+            else -> Response.Failed("LRCLIB returned HTTP $code.", retryable = code in 500..599)
         }
     } catch (t: Throwable) {
-        Log.warn(TAG, "Lyrics request failed", t)
-        Response.Failed("Couldn't reach the lyrics service.")
+        if (!Http.isAbandoned()) {
+            Log.warn(TAG, "Lyrics request failed", t)
+        }
+        Response.Failed("Couldn't reach the lyrics service.", retryable = true)
     }
 
     private companion object {
         const val TAG = "LrcLibClient"
         const val USER_AGENT = "Lucense/1.6 (Android music player)"
-        /** A short connect (a dead host costs seconds), the long read it always had. */
-        val LIMITS = Http.Limits(connectMs = Http.CONNECT_TIMEOUT_MS, readMs = 20_000)
+        const val RETRY_DELAY_MS = 350L
+        /** Tuned so exact + fallback search (with 1 transient retry) fit inside LyricsProviderChain.PROVIDER_TIMEOUT_MS. */
+        val LIMITS = Http.Limits(connectMs = 6_000, readMs = 10_000)
     }
 }
 

@@ -95,12 +95,15 @@ class LyricsProviderChain(
         artist: String?,
         album: String?,
         durationMs: Long,
-        memo: LyricsRunMemo? = null
+        memo: LyricsRunMemo? = null,
+        excludeProviders: Set<String> = emptySet()
     ): Pair<LyricsFetch, String?> {
-        val enabled = providers.filter { isOn(it.label) }
-        if (enabled.isEmpty()) {
+        val active = providers.filter { isOn(it.label) }
+        if (active.isEmpty()) {
             return LyricsFetch.Error("All the lyrics services are turned off in Settings.", offline = true) to null
         }
+        val enabled = if (excludeProviders.isEmpty()) active else active.filter { it.label !in excludeProviders }
+        if (enabled.isEmpty()) return LyricsFetch.NotFound to null
         val pieces = segments(title, artist)
         if (pieces.isEmpty()) return LyricsFetch.NotFound to null
         val key = memo?.let { LyricsRunMemo.key(title, artist, album, durationMs, enabled.map { it.label }) }
@@ -354,22 +357,19 @@ class LyricsProviderChain(
     }
 
     companion object {
-        const val PROVIDER_TIMEOUT_MS = 12_000L
+        /** Generous enough for two-step providers (exact + search) over a proxy without premature aborts. */
+        const val PROVIDER_TIMEOUT_MS = 20_000L
 
         /**
-         * Through a SOCKS5 proxy with connections kept, an LRCLIB lookup took a
-         * median 0.74 s (p90 1.2 s): one that takes longer than this is probably
-         * a miss or a stall, and the next service is worth asking alongside.
+         * Wait long enough for a normal proxied LRCLIB response (~0.7–1.8 s) before
+         * hedging to the next provider, avoiding proxy saturation during bulk runs.
          */
-        const val HEDGE_MS = 800L
+        const val HEDGE_MS = 2_000L
 
         /**
          * One song never has more than this many cells out at once ahead of need.
-         * Modelled on the measured latencies, 6 makes a song that needs every
-         * spelling about 2.3x quicker than one at a time for ~4% more requests;
-         * past 6 it buys little and asks more.
          */
-        const val MAX_IN_FLIGHT = 6
+        const val MAX_IN_FLIGHT = 3
     }
 }
 

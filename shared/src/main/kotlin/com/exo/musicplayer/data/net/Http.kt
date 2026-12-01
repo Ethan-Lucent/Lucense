@@ -168,6 +168,18 @@ object Http {
     /** For clients with a connection of their own: the service couldn't be reached. */
     internal fun noteUnreachable() = tally.get()?.unreachable()
 
+    /** True when the enclosing lookup has already been cancelled or decided and its sockets are being torn down. */
+    internal fun isAbandoned(): Boolean = tally.get()?.isAbandoned == true
+
+    /** Tracks a provider-managed connection so [HttpTally.abandon] closes it immediately on cancellation. */
+    internal fun trackOpen(connection: HttpURLConnection) {
+        tally.get()?.opened(connection)
+    }
+
+    internal fun trackClosed(connection: HttpURLConnection) {
+        tally.get()?.closed(connection)
+    }
+
     /**
      * Whether a status code is the service's answer about the song, rather than
      * the service not being able to answer right now: a 404 or 403 will be the

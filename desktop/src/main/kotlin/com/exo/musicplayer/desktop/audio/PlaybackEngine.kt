@@ -87,18 +87,15 @@ class PlaybackEngine(
     @Volatile var trackGain = 1f
 
     private var worker: Thread? = null
-    private var lines = listOf<SourceDataLine>()
-    private var outputs = listOf<DesktopAudioOutput>()
+    @Volatile private var outputs = listOf<DesktopAudioOutput>()
 
     /**
-     * One per playback thread, so stopping one can never be undone by the next.
-     *
-     * A shared flag could be: [stop] waits only so long for the old thread, and
-     * [play] then cleared the flag for the new one - so an old thread slow to
-     * notice carried on as well, decoding the old song into the new one's lines.
+     * One per playback thread, so stopping one can never be undone by the next,
+     * and each worker owns and closes its own DirectSound/ALSA lines off the UI thread.
      */
     private class Session {
         @Volatile var stopped = false
+        var lines: List<SourceDataLine> = emptyList()
     }
 
     @Volatile private var session: Session? = null
@@ -202,7 +199,10 @@ class PlaybackEngine(
 
     /** Devices to play through. The first is primary; the rest are mirrors. */
     fun setOutputs(selected: List<DesktopAudioOutput>) {
+        val prevNames = outputs.ifEmpty { listOf(DesktopAudioOutput("System default", null)) }.map { it.name }
+        val nextNames = selected.ifEmpty { listOf(DesktopAudioOutput("System default", null)) }.map { it.name }
         outputs = selected
+        if (prevNames == nextNames) return
         // Flagged rather than applied here: opening and closing lines from the
         // UI thread while the playback thread is writing to them is a race.
         // The worker picks this up on its next pass.
@@ -211,17 +211,15 @@ class PlaybackEngine(
     }
 
     fun play(track: DesktopTrack, startMs: Long = 0L) {
-        stop()
+        val previous = stopAsync()
         val current = Session()
         session = current
         playing = true
+        seekToMs = null
+        loopRequest = null
         val from = startMs.coerceAtLeast(0L)
-        framesPlayed = from * rate / 1000
+        val startFrame = from * rate / 1000
         pendingStartMs = 0L
-        lastPublished = -1
-        effects.reset()
-        spectrum.reset()
-        beat.reset()
         _status.value = PlaybackStatus(
             track = track,
             playing = true,
@@ -232,7 +230,22 @@ class PlaybackEngine(
         // Above normal priority: a playback thread that loses its time slice to
         // the UI thread is an audible gap, and it does very little per wake-up.
         worker = thread(name = "lucense-playback", isDaemon = true, priority = Thread.MAX_PRIORITY) {
-            run(track, framesPlayed, current)
+            // Wait for any previous playback thread to finish processing and close its audio lines
+            // BEFORE touching shared DSP state (effects, spectrum, beat, framesPlayed).
+            if (previous != null && previous !== Thread.currentThread()) {
+                runCatching { previous.join(STOP_WAIT_MS) }
+                if (previous.isAlive) {
+                    System.err.println("Lucense: the previous playback thread took over $STOP_WAIT_MS ms to stop")
+                }
+            }
+            if (!current.stopped) {
+                framesPlayed = startFrame
+                lastPublished = -1
+                effects.reset()
+                spectrum.reset()
+                beat.reset()
+                run(track, startFrame, current)
+            }
         }
     }
 
@@ -279,20 +292,22 @@ class PlaybackEngine(
         wake()
     }
 
-    fun stop() {
+    /** Signals the active playback thread to stop without blocking the caller (UI thread). */
+    private fun stopAsync(): Thread? {
         session?.stopped = true
         playing = false
-        spectrum.reset()
         val old = worker
         wake()
-        if (old != null && old !== Thread.currentThread()) {
-            old.join(STOP_WAIT_MS)
-            // Its session is over either way - it ends at its next step and
-            // nothing can bring it back - but a thread this slow is worth knowing about.
+        worker = null
+        return old
+    }
+
+    fun stop(wait: Boolean = false) {
+        val old = stopAsync()
+        if (wait && old != null && old !== Thread.currentThread()) {
+            runCatching { old.join(STOP_WAIT_MS) }
             if (old.isAlive) System.err.println("Lucense: the playback thread took over $STOP_WAIT_MS ms to stop")
         }
-        worker = null
-        closeLines()
         _status.update { it.copy(playing = false) }
     }
 
@@ -337,8 +352,8 @@ class PlaybackEngine(
         try {
             decoder = Decoder.open(current.file, startFrame, rate)
             currentSourceRateHz = decoder.sourceSampleRateHz
-            reopenLines()
-            if (lines.isEmpty()) {
+            reopenLines(session)
+            if (session.lines.isEmpty()) {
                 _status.update { it.copy(
                     playing = false,
                     error = "No audio output could be opened."
@@ -353,7 +368,7 @@ class PlaybackEngine(
             while (!session.stopped) {
                 if (outputsDirty) {
                     outputsDirty = false
-                    reopenLines()
+                    reopenLines(session)
                 }
 
                 // Handled before the pause check, so a seek made while paused
@@ -363,7 +378,7 @@ class PlaybackEngine(
                     // Inside a loop playing from memory, a jump stays there: the
                     // file isn't touched. Anywhere else ends the loop.
                     if (loop.seek(target * rate / 1000)) {
-                        lines.forEach { runCatching { it.flush() } }
+                        session.lines.forEach { runCatching { it.flush() } }
                         pacing.restart()
                         framesPlayed = loop.positionFrame
                         publishPosition(duration, rate, force = true)
@@ -403,7 +418,7 @@ class PlaybackEngine(
                     // Drops what is already queued at the old position. Without
                     // it, up to a fifth of a second of the old spot still plays
                     // after the jump, which is what makes a seek feel sluggish.
-                    lines.forEach { runCatching { it.flush() } }
+                    session.lines.forEach { runCatching { it.flush() } }
                     pacing.restart()
                     publishPosition(duration, rate, force = true)
                 }
@@ -412,13 +427,13 @@ class PlaybackEngine(
                     loopRequest = null
                     // What is being heard, which trails what was decoded by what is
                     // still queued - in source frames, so at the song's own speed.
-                    val heard = (framesPlayed - queuedFrames() * effects.speed).toLong().coerceAtLeast(0L)
+                    val heard = (framesPlayed - queuedFrames(session) * effects.speed).toLong().coerceAtLeast(0L)
                     when (request) {
                         LoopRequest.OPEN -> loop.open(heard)
                         LoopRequest.CLOSE -> if (loop.close(heard)) {
                             if (loop.fromMemory) {
                                 // B is now: what was queued after it isn't heard; A is next.
-                                lines.forEach { runCatching { it.flush() } }
+                                session.lines.forEach { runCatching { it.flush() } }
                                 pacing.restart()
                             } else {
                                 seekToMs = loop.startFrame * 1000 / rate
@@ -564,12 +579,12 @@ class PlaybackEngine(
                 // After the chain, so speed, pitch and reverb are all visible
                 // in the meter rather than it showing the untouched source.
                 feedMeter(processed)
-                val queued = queuedFrames()
+                val queued = queuedFrames(session)
                 beat.feed(processed, queued, rate)
                 pacing.beforeWrite(queued)
 
                 val length = toBytes(processed)
-                writeToAll(pcmScratch, length)
+                writeToAll(session, pcmScratch, length)
                 publishPosition(duration, rate)
                 // A loop too long to keep in memory goes back to A the slow way.
                 if (loop.state == AbLoop.State.LOOPING && !loop.fromMemory && framesPlayed >= loop.endFrame && seekToMs == null) {
@@ -578,7 +593,7 @@ class PlaybackEngine(
             }
             // The last song's last moments are still in the lines: they play out
             // here, on this thread, rather than being cut by whatever stops it next.
-            if (reachedEnd && !session.stopped) lines.forEach { runCatching { it.drain() } }
+            if (reachedEnd && !session.stopped) session.lines.forEach { runCatching { it.drain() } }
         } catch (t: Throwable) {
             _status.update { it.copy(
                 playing = false,
@@ -587,7 +602,10 @@ class PlaybackEngine(
         } finally {
             runCatching { decoder?.close() }
             runCatching { incoming?.close() }
-            if (!session.stopped) {
+            closeLines(session)
+            if (session.stopped) {
+                spectrum.reset()
+            } else {
                 _status.update { it.copy(playing = false, ended = reachedEnd) }
             }
         }
@@ -640,7 +658,7 @@ class PlaybackEngine(
     }
 
     /** Frames handed to the primary line that it has not played yet. */
-    private fun queuedFrames(): Int = lines.firstOrNull()?.let(::queuedFrames) ?: 0
+    private fun queuedFrames(session: Session): Int = session.lines.firstOrNull()?.let(::queuedFrames) ?: 0
 
     private fun queuedFrames(line: SourceDataLine): Int =
         try {
@@ -659,7 +677,7 @@ class PlaybackEngine(
         var stalledSinceMs = 0L
         while (true) {
             if (session.stopped || seekToMs != null || !playing || outputsDirty) return false
-            val queued = queuedFrames()
+            val queued = queuedFrames(session)
             // TimeStretcher buffers ~85-100 ms before emitting a grain burst, so hold 100 ms when stretching.
             val dspFloor = if (effects.isTimeStretching()) rate / 10 else 0
             val wait = pacing.waitNanos(queued, dspFloor)
@@ -673,7 +691,7 @@ class PlaybackEngine(
                         "Lucense: audio output stalled ($queued frames stuck for ${now - stalledSinceMs} ms); reopening line"
                     )
                     _lineRecoveries.incrementAndGet()
-                    reopenLines()
+                    reopenLines(session)
                     pacing.restart()
                     return false
                 }
@@ -685,8 +703,8 @@ class PlaybackEngine(
         }
     }
 
-    private fun writeToAll(bytes: ByteArray, length: Int) {
-        val current = lines
+    private fun writeToAll(session: Session, bytes: ByteArray, length: Int) {
+        val current = session.lines
         if (current.isEmpty()) return
         // The primary write blocks, which is what paces playback when the line is kept full.
         runCatching { current[0].write(bytes, 0, length) }.onFailure { err ->
@@ -785,30 +803,29 @@ class PlaybackEngine(
         return needed
     }
 
-    private fun reopenLines() {
-        closeLines()
+    private fun reopenLines(session: Session) {
+        closeLines(session)
         val targets = outputs.ifEmpty { listOf(DesktopAudioOutput("System default", null)) }
-        lines = targets.mapNotNull { AudioDevices.openLine(it, format) }
-        lines.firstOrNull()?.let { pacing.fit(it.bufferSize / it.format.frameSize, BLOCK_FRAMES) }
+        session.lines = targets.mapNotNull { AudioDevices.openLine(it, format) }
+        session.lines.firstOrNull()?.let { pacing.fit(it.bufferSize / it.format.frameSize, BLOCK_FRAMES) }
     }
 
     /**
      * Flushed, not drained: what is still queued belongs to a song being stopped
-     * or a device being left. Draining waited for it to play out, and [stop] runs
-     * on the UI thread, so every change of song froze the window for as long as
-     * the line held - a fifth of a second and more.
+     * or a device being left. Runs exclusively on the playback thread that owns [session],
+     * so closing DirectSound/ALSA lines never freezes the UI thread.
      */
-    private fun closeLines() {
-        lines.forEach {
+    private fun closeLines(session: Session) {
+        session.lines.forEach {
             runCatching { it.flush() }
             runCatching { it.stop() }
             runCatching { it.close() }
         }
-        lines = emptyList()
+        session.lines = emptyList()
     }
 
     fun release() {
-        stop()
+        stop(wait = true)
     }
 
     private companion object {

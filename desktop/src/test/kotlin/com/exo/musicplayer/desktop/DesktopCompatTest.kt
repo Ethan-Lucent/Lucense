@@ -200,7 +200,9 @@ class DesktopCompatTest {
                 treble = 0.4f,
                 kick = 0.8f,
                 energy = 0.6f,
-                color = androidx.compose.ui.graphics.Color(0xFFB885F8)
+                color = androidx.compose.ui.graphics.Color(0xFFB885F8),
+                travel = 1.2f,
+                ringAge = 0.25f
             )
             val skShader = brush.createShader(androidx.compose.ui.geometry.Size(64f, 36f))
             org.jetbrains.skia.Surface.makeRasterN32Premul(64, 36).use { surface ->
@@ -214,6 +216,118 @@ class DesktopCompatTest {
                 }
             }
         }
+
+        // Seamless 360-degree Eclipse check: no discontinuity across the negative-X atan(-pi/+pi) seam.
+        val eclipse = com.exo.musicplayer.desktop.ui.ReactiveSkslShader.eclipse!!
+        val w = 480
+        val h = 300
+        val eclipseBrush = eclipse.brush(
+            width = w.toFloat(), height = h.toFloat(), windowWidth = w.toFloat(), offsetX = 0f,
+            time = 4.2f, bass = 0.75f, mid = 0.5f, treble = 0.4f, kick = 0.85f, energy = 0.65f,
+            color = androidx.compose.ui.graphics.Color(0xFFD8B45A), travel = 2.0f, ringAge = 0.35f
+        )
+        val bmp = org.jetbrains.skia.Bitmap().apply { allocN32Pixels(w, h, false) }
+        org.jetbrains.skia.Surface.makeRasterN32Premul(w, h).use { surface ->
+            surface.canvas.clear(0xFF0E0E14.toInt())
+            org.jetbrains.skia.Paint().use { paint ->
+                paint.shader = eclipseBrush.createShader(androidx.compose.ui.geometry.Size(w.toFloat(), h.toFloat()))
+                surface.canvas.drawRect(org.jetbrains.skia.Rect.makeWH(w.toFloat(), h.toFloat()), paint)
+            }
+            surface.readPixels(bmp, 0, 0)
+            // Sample just above and below y = h/2 along the left corona (where atan jumps from -pi to +pi).
+            val cy = h / 2
+            var maxSeamDiff = 0
+            for (x in (w / 2 - 120) until (w / 2 - 70)) {
+                val above = bmp.getColor(x, cy - 1)
+                val below = bmp.getColor(x, cy + 1)
+                val dr = kotlin.math.abs(((above ushr 16) and 0xFF) - ((below ushr 16) and 0xFF))
+                val dg = kotlin.math.abs(((above ushr 8) and 0xFF) - ((below ushr 8) and 0xFF))
+                val db = kotlin.math.abs((above and 0xFF) - (below and 0xFF))
+                maxSeamDiff = maxOf(maxSeamDiff, dr, dg, db)
+            }
+            assertTrue(maxSeamDiff <= 18, "Detected visible seam discontinuity on Eclipse corona: diff=$maxSeamDiff")
+        }
+
+        // Monotonic Neon Horizon check: at large iTime (600s), dropping energy with fixed travel must NOT teleport grid rows.
+        val neon = com.exo.musicplayer.desktop.ui.ReactiveSkslShader.neonHorizon!!
+        val bmpHi = org.jetbrains.skia.Bitmap().apply { allocN32Pixels(w, h, false) }
+        val bmpLo = org.jetbrains.skia.Bitmap().apply { allocN32Pixels(w, h, false) }
+        fun renderTo(
+            shader: com.exo.musicplayer.desktop.ui.ReactiveSkslShader,
+            target: org.jetbrains.skia.Bitmap,
+            energy: Float,
+            color: androidx.compose.ui.graphics.Color,
+            time: Float = 600f,
+            ringAge: Float = 0.30f
+        ) {
+            org.jetbrains.skia.Surface.makeRasterN32Premul(w, h).use { surface ->
+                surface.canvas.clear(0xFF0E0E14.toInt())
+                org.jetbrains.skia.Paint().use { paint ->
+                    paint.shader = shader.brush(
+                        width = w.toFloat(), height = h.toFloat(), windowWidth = w.toFloat(), offsetX = 0f,
+                        time = time, bass = 0.65f, mid = 0.55f, treble = 0.45f, kick = 0.70f, energy = energy,
+                        color = color, travel = 42.0f, ringAge = ringAge
+                    ).createShader(androidx.compose.ui.geometry.Size(w.toFloat(), h.toFloat()))
+                    surface.canvas.drawRect(org.jetbrains.skia.Rect.makeWH(w.toFloat(), h.toFloat()), paint)
+                }
+                surface.readPixels(target, 0, 0)
+            }
+        }
+        renderTo(neon, bmpHi, energy = 0.9f, color = androidx.compose.ui.graphics.Color(0xFFB885F8), ringAge = -1f)
+        renderTo(neon, bmpLo, energy = 0.2f, color = androidx.compose.ui.graphics.Color(0xFFB885F8), ringAge = -1f)
+        // Find brightest horizontal floor-grid row in the bottom third for both: they must match within 2 px.
+        fun brightestGridRow(b: org.jetbrains.skia.Bitmap): Int {
+            var bestY = (h * 0.65).toInt()
+            var bestSum = -1L
+            for (y in (h * 0.65).toInt() until (h - 10)) {
+                var sum = 0L
+                for (x in 40 until w - 40 step 4) {
+                    val c = b.getColor(x, y)
+                    sum += ((c ushr 16) and 0xFF) + ((c ushr 8) and 0xFF) + (c and 0xFF)
+                }
+                if (sum > bestSum) { bestSum = sum; bestY = y }
+            }
+            return bestY
+        }
+        val rowHi = brightestGridRow(bmpHi)
+        val rowLo = brightestGridRow(bmpLo)
+        assertTrue(
+            kotlin.math.abs(rowHi - rowLo) <= 2,
+            "Neon Horizon grid jumped when energy changed at t=600s (hi=$rowHi, lo=$rowLo)"
+        )
+
+        System.getenv("LUCENSE_RENDER_QA")?.takeIf { it.isNotBlank() }?.let { outDir ->
+            val dir = java.io.File(outDir).apply { mkdirs() }
+            val accent = androidx.compose.ui.graphics.Color(0xFFD8B45A)
+            val cyber = androidx.compose.ui.graphics.Color(0xFFB885F8)
+            listOf(
+                "enso" to (com.exo.musicplayer.desktop.ui.ReactiveSkslShader.enso!! to accent),
+                "eclipse" to (com.exo.musicplayer.desktop.ui.ReactiveSkslShader.eclipse!! to accent),
+                "hex_grid" to (com.exo.musicplayer.desktop.ui.ReactiveSkslShader.hexGrid!! to cyber),
+                "neon_horizon" to (com.exo.musicplayer.desktop.ui.ReactiveSkslShader.neonHorizon!! to cyber)
+            ).forEach { (name, pair) ->
+                val outBmp = org.jetbrains.skia.Bitmap().apply { allocN32Pixels(w, h, false) }
+                renderTo(pair.first, outBmp, energy = 0.72f, color = pair.second, time = 4.2f)
+                java.io.File(dir, "$name.png").writeBytes(
+                    org.jetbrains.skia.Image.makeFromBitmap(outBmp).encodeToData(org.jetbrains.skia.EncodedImageFormat.PNG)!!.bytes
+                )
+            }
+        }
+
+        // Verify Pulse peak-hold and beat ring age work cleanly for reactive modes.
+        val pulse = com.exo.musicplayer.desktop.ui.Pulse(14)
+        var t = 0f
+        repeat(30) {
+            t += 1f / 60f
+            pulse.update(FloatArray(14) { 0.85f }, t)
+        }
+        val peakHigh = pulse.peaks[2]
+        assertTrue(peakHigh > 0.3f, "Expected peak-hold to rise with audio: $peakHigh")
+        repeat(60) {
+            t += 1f / 60f
+            pulse.update(FloatArray(14) { 0f }, t)
+        }
+        assertTrue(pulse.peaks[2] < peakHigh, "Expected peak-hold to decay smoothly on silence")
     }
 
     @Test
@@ -399,5 +513,129 @@ class DesktopCompatTest {
         assertTrue(producedFrames in 104_000..116_000, "Unexpected stretched frame count: $producedFrames")
         // Continuous pitch-synchronous overlap should never produce step clicks (> 0.25 sample jump for 110+440 Hz)
         assertTrue(maxDelta < 0.25f, "Detected sharp phase discontinuity step $maxDelta")
+    }
+
+    @Test
+    fun `PlaybackEngine rapid play-seek-stop stress test never blocks caller thread and handles no-op setOutputs`() {
+        val wav = java.io.File.createTempFile("lucense-stress-", ".wav")
+        try {
+            // Write a valid 1-second 44.1 kHz stereo 16-bit PCM WAV file.
+            val sampleRate = 44_100
+            val dataBytes = sampleRate * 4
+            java.io.DataOutputStream(wav.outputStream().buffered()).use { out ->
+                fun leInt(v: Int) {
+                    out.write(v and 0xFF); out.write((v ushr 8) and 0xFF)
+                    out.write((v ushr 16) and 0xFF); out.write((v ushr 24) and 0xFF)
+                }
+                fun leShort(v: Int) {
+                    out.write(v and 0xFF); out.write((v ushr 8) and 0xFF)
+                }
+                out.writeBytes("RIFF"); leInt(36 + dataBytes); out.writeBytes("WAVE")
+                out.writeBytes("fmt "); leInt(16); leShort(1); leShort(2)
+                leInt(sampleRate); leInt(sampleRate * 4); leShort(4); leShort(16)
+                out.writeBytes("data"); leInt(dataBytes)
+                out.write(ByteArray(dataBytes))
+            }
+            val track = com.exo.musicplayer.desktop.library.DesktopTrack(
+                file = wav, title = "Stress", artist = "QA", album = null,
+                durationMs = 1_000L, trackNumber = null, year = null,
+                sizeBytes = wav.length(), lastModifiedMs = wav.lastModified()
+            )
+            val engine = PlaybackEngine(rate = 44_100)
+            // No-op setOutputs transitions (empty -> System default -> System default) must not crash or stall.
+            engine.setOutputs(emptyList())
+            engine.setOutputs(listOf(DesktopAudioOutput("System default", null)))
+            engine.setOutputs(listOf(DesktopAudioOutput("System default", null)))
+
+            var maxCallMs = 0L
+            repeat(10) { i ->
+                val t0 = System.nanoTime()
+                engine.play(track, startMs = (i * 50L) % 500L)
+                engine.seekTo((i * 80L) % 800L)
+                engine.stop()
+                val elapsedMs = (System.nanoTime() - t0) / 1_000_000L
+                if (elapsedMs > maxCallMs) maxCallMs = elapsedMs
+            }
+            assertTrue(maxCallMs < 200L, "play/seek/stop blocked caller thread for ${maxCallMs}ms")
+            engine.release()
+        } finally {
+            wav.delete()
+        }
+    }
+
+    @Test
+    fun `ReactiveIntensity scales shader luminance monotonically and persists in settings and search`() {
+        val prefs = java.util.prefs.Preferences.userRoot().node("lucense-test-intensity-${System.nanoTime()}")
+        try {
+            val settings = com.exo.musicplayer.desktop.data.DesktopSettings(prefs)
+            assertEquals("BALANCED", settings.reactiveIntensity)
+            settings.reactiveIntensity = com.exo.musicplayer.desktop.ui.ReactiveIntensity.VIVID.name
+            assertEquals(
+                com.exo.musicplayer.desktop.ui.ReactiveIntensity.VIVID,
+                com.exo.musicplayer.desktop.ui.ReactiveIntensity.fromName(settings.reactiveIntensity)
+            )
+            assertEquals(
+                com.exo.musicplayer.desktop.ui.ReactiveIntensity.BALANCED,
+                com.exo.musicplayer.desktop.ui.ReactiveIntensity.fromName("UNKNOWN_VALUE")
+            )
+            assertTrue(
+                com.exo.musicplayer.desktop.ui.settingsIndex.any { it.label == "Reactive intensity" },
+                "Reactive intensity should be searchable in Settings"
+            )
+        } finally {
+            prefs.removeNode()
+        }
+
+        // Render every reactive SkSL shader at SUBTLE, BALANCED, and VIVID and verify monotonic brightness.
+        val w = 160
+        val h = 100
+        val shaders = listOf(
+            "enso" to com.exo.musicplayer.desktop.ui.ReactiveSkslShader.enso!!,
+            "eclipse" to com.exo.musicplayer.desktop.ui.ReactiveSkslShader.eclipse!!,
+            "hex_grid" to com.exo.musicplayer.desktop.ui.ReactiveSkslShader.hexGrid!!,
+            "neon_horizon" to com.exo.musicplayer.desktop.ui.ReactiveSkslShader.neonHorizon!!
+        )
+        fun avgLuma(shader: com.exo.musicplayer.desktop.ui.ReactiveSkslShader, scale: Float): Double {
+            val bmp = org.jetbrains.skia.Bitmap().apply { allocN32Pixels(w, h) }
+            val canvas = org.jetbrains.skia.Canvas(bmp)
+            canvas.clear(org.jetbrains.skia.Color.makeRGB(12, 12, 18))
+            val brush = shader.brush(
+                width = w.toFloat(),
+                height = h.toFloat(),
+                windowWidth = w.toFloat(),
+                offsetX = 0f,
+                time = 3.5f,
+                bass = 0.65f,
+                mid = 0.50f,
+                treble = 0.40f,
+                kick = 0.35f,
+                energy = 0.65f,
+                color = androidx.compose.ui.graphics.Color(0xFFCBA6F7),
+                travel = 0.25f,
+                ringAge = 0.25f,
+                intensity = scale
+            )
+            val paint = org.jetbrains.skia.Paint().apply {
+                this.shader = brush.createShader(androidx.compose.ui.geometry.Size(w.toFloat(), h.toFloat()))
+            }
+            canvas.drawRect(org.jetbrains.skia.Rect.makeWH(w.toFloat(), h.toFloat()), paint)
+            var sum = 0.0
+            for (y in 0 until h step 2) {
+                for (x in 0 until w step 2) {
+                    val px = bmp.getColor(x, y)
+                    sum += ((px ushr 16) and 0xFF) + ((px ushr 8) and 0xFF) + (px and 0xFF)
+                }
+            }
+            return sum / ((w / 2) * (h / 2) * 3.0)
+        }
+        for ((name, shader) in shaders) {
+            val subtle = avgLuma(shader, com.exo.musicplayer.desktop.ui.ReactiveIntensity.SUBTLE.scale)
+            val balanced = avgLuma(shader, com.exo.musicplayer.desktop.ui.ReactiveIntensity.BALANCED.scale)
+            val vivid = avgLuma(shader, com.exo.musicplayer.desktop.ui.ReactiveIntensity.VIVID.scale)
+            assertTrue(
+                subtle < balanced && balanced < vivid,
+                "$name expected subtle($subtle) < balanced($balanced) < vivid($vivid)"
+            )
+        }
     }
 }

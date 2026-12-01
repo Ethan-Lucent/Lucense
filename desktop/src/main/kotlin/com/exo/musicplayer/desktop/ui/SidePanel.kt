@@ -187,6 +187,7 @@ fun SidePanel(
             graph = controller.songGraph,
             beat = controller.engine.beat,
             reactiveMode = controller.reactiveMode,
+            reactiveIntensity = controller.reactiveIntensity,
             modifier = Modifier.matchParentSize(),
             count = 50,
             centerpiece = false

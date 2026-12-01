@@ -24,10 +24,15 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Lyrics
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -50,14 +55,16 @@ import androidx.compose.ui.platform.LocalFocusManager
 /**
  * Lyrics for the playing track.
  *
- * Four services are tried in turn — LRCLIB, NetEase, lyrics.ovh, then Genius —
- * and if all four come up empty the words can be typed in by hand. A pasted LRC
- * is detected and kept timed, so hand-entered lyrics still scroll in sync rather
- * than being demoted to a plain block.
+ * Five services are tried in turn — LRCLIB, KuGou, NetEase, Musixmatch, then
+ * Genius — and if a match is wrong or missing you can try another source,
+ * search under a custom title/artist without editing tags, or paste lyrics in
+ * by hand. A pasted LRC is detected and kept timed, so hand-entered lyrics
+ * still scroll in sync rather than being demoted to a plain block.
  */
 @Composable
 fun LyricsPanel(controller: DesktopController, track: DesktopTrack?, positionMs: Long) {
     var editing by remember(track?.file?.absolutePath) { mutableStateOf(false) }
+    var searchingCustom by remember(track?.file?.absolutePath) { mutableStateOf(false) }
 
     if (track == null) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -85,12 +92,50 @@ fun LyricsPanel(controller: DesktopController, track: DesktopTrack?, positionMs:
             GhostButton(
                 if (controller.lyricsPlain == null) "Find lyrics" else "Look again",
                 enabled = !controller.lyricsLoading
-            ) { controller.fetchLyrics(track) }
+            ) {
+                searchingCustom = false
+                controller.fetchLyrics(track)
+            }
+            Spacer(Modifier.width(7.dp))
+            GhostButton(
+                if (searchingCustom) "Close search" else "Search as…",
+                icon = if (searchingCustom) null else Icons.Default.Search,
+                enabled = !controller.lyricsLoading
+            ) {
+                searchingCustom = !searchingCustom
+                if (searchingCustom) editing = false
+            }
             Spacer(Modifier.width(7.dp))
             GhostButton(
                 if (editing) "Cancel" else "Edit",
                 icon = if (editing) null else Icons.Default.Edit
-            ) { editing = !editing }
+            ) {
+                editing = !editing
+                if (editing) searchingCustom = false
+            }
+        }
+
+        if (!editing && !searchingCustom && controller.lyricsPlain != null && controller.canTryAnotherLyricsSource) {
+            Spacer(Modifier.height(6.dp))
+            GhostButton(
+                "Try another source",
+                icon = Icons.Default.SwapHoriz,
+                enabled = !controller.lyricsLoading
+            ) { controller.tryAnotherLyricsSource(track) }
+        }
+
+        if (searchingCustom) {
+            Spacer(Modifier.height(10.dp))
+            CustomLyricsSearchForm(
+                initialTitle = controller.lyricsQueryFor(track).first,
+                initialArtist = controller.lyricsQueryFor(track).second.orEmpty(),
+                enabled = !controller.lyricsLoading,
+                onSearch = { title, artist ->
+                    controller.searchLyricsCustom(track, title, artist)
+                    searchingCustom = false
+                },
+                onCancel = { searchingCustom = false }
+            )
         }
 
         if (controller.lyricsLoading) {
@@ -282,6 +327,98 @@ private fun LyricsEditor(initial: String, onSave: (String) -> Unit) {
         Spacer(Modifier.height(10.dp))
         AccentButton("Save lyrics", icon = Icons.Default.Lyrics) { onSave(text) }
         Spacer(Modifier.height(12.dp))
+    }
+}
+
+@Composable
+private fun CustomLyricsSearchForm(
+    initialTitle: String,
+    initialArtist: String,
+    enabled: Boolean,
+    onSearch: (title: String, artist: String?) -> Unit,
+    onCancel: () -> Unit
+) {
+    var title by remember(initialTitle) { mutableStateOf(initialTitle) }
+    var artist by remember(initialArtist) { mutableStateOf(initialArtist) }
+    val focus = LocalFocusManager.current
+    val submit = {
+        val clean = title.trim()
+        if (clean.isNotEmpty() && enabled) {
+            onSearch(clean, artist.trim().takeIf { it.isNotEmpty() })
+        }
+    }
+
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(Palette.Well)
+            .border(1.dp, Palette.Line, RoundedCornerShape(8.dp))
+            .padding(10.dp)
+    ) {
+        Text(
+            "Search lyrics under another name (doesn't change file tags)",
+            style = MaterialTheme.typography.labelSmall,
+            color = Palette.TextFaint
+        )
+        Spacer(Modifier.height(8.dp))
+        LyricsQueryField(
+            value = title,
+            placeholder = "Song title",
+            onValueChange = { title = it },
+            onSubmit = submit,
+            focus = focus
+        )
+        Spacer(Modifier.height(6.dp))
+        LyricsQueryField(
+            value = artist,
+            placeholder = "Artist (optional)",
+            onValueChange = { artist = it },
+            onSubmit = submit,
+            focus = focus
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            AccentButton(
+                "Search",
+                icon = Icons.Default.Search,
+                enabled = enabled && title.isNotBlank()
+            ) { submit() }
+            Spacer(Modifier.width(7.dp))
+            GhostButton("Cancel") { onCancel() }
+        }
+    }
+}
+
+@Composable
+private fun LyricsQueryField(
+    value: String,
+    placeholder: String,
+    onValueChange: (String) -> Unit,
+    onSubmit: () -> Unit,
+    focus: androidx.compose.ui.focus.FocusManager
+) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(6.dp))
+            .background(Palette.Content.copy(alpha = 0.7f))
+            .border(1.dp, Palette.Line, RoundedCornerShape(6.dp))
+            .padding(horizontal = 9.dp, vertical = 7.dp)
+    ) {
+        if (value.isEmpty()) {
+            Text(placeholder, style = MaterialTheme.typography.bodySmall, color = Palette.TextFaint)
+        }
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodySmall.copy(color = Palette.Text),
+            cursorBrush = SolidColor(Palette.Accent),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
+            modifier = Modifier.fillMaxWidth().typingField().leaveOnEscape(focus)
+        )
     }
 }
 

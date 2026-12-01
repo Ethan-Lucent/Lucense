@@ -80,9 +80,19 @@ internal fun rememberBackdropMotion(window: Window?, mode: UnfocusedBackdropMode
             return@LaunchedEffect
         }
         while (isActive) {
-            val shown = WindowVisibility.isOpenNotMinimized(window) &&
-                (mode == UnfocusedBackdropMode.ALWAYS ||
-                    withContext(Dispatchers.IO) { WindowVisibility.isWindowVisibleOnScreen(window) })
+            val open = WindowVisibility.isOpenNotMinimized(window)
+            val shown = if (!open) {
+                false
+            } else if (mode == UnfocusedBackdropMode.ALWAYS) {
+                true
+            } else if (Platform.isWindows) {
+                // Resolve the native HWND on the UI thread; calling JAWT/Native.getWindowPointer
+                // from Dispatchers.IO contends on AWT's global lock while Skia is painting.
+                val hwnd = WindowVisibility.windowPointerOnUiThread(window)
+                withContext(Dispatchers.IO) { WindowVisibility.isHwndVisibleOnWindows(hwnd) }
+            } else {
+                withContext(Dispatchers.IO) { WindowVisibility.isWindowVisibleOnScreen(window) }
+            }
             unfocusedVisible = shown
             delay(POLL_INTERVAL_MS)
         }
@@ -110,13 +120,44 @@ internal object WindowVisibility {
         return coveringTopDown.any { it.covers(target) }
     }
 
+    fun windowPointerOnUiThread(window: Window): Pointer? =
+        runCatching { Native.getWindowPointer(window) }.getOrNull()
+
     fun isWindowVisibleOnScreen(window: Window): Boolean {
         if (!isOpenNotMinimized(window)) return false
         return when {
-            Platform.isWindows -> isWindowVisibleOnWindows(window)
+            Platform.isWindows -> isHwndVisibleOnWindows(windowPointerOnUiThread(window))
             Platform.isLinux -> LinuxFrame.isWindowVisibleOnX11(window)
             else -> true
         }
+    }
+
+    internal fun isHwndVisibleOnWindows(self: Pointer?): Boolean {
+        val api = win32 ?: return true
+        if (self == null) return true
+        if (!api.IsWindowVisible(self) || api.IsIconic(self) || isCloaked(self)) return false
+        val selfR = WinDef.RECT()
+        if (!api.GetWindowRect(self, selfR)) return true
+        val target = IntRectBounds(selfR.left, selfR.top, selfR.right, selfR.bottom)
+        if (target.empty) return false
+
+        val above = ArrayList<IntRectBounds>()
+        val otherR = WinDef.RECT()
+        val proc = object : EnumWindowsProc {
+            override fun callback(hWnd: Pointer, data: Pointer?): Boolean {
+                if (Pointer.nativeValue(hWnd) == Pointer.nativeValue(self)) return false
+                if (!api.IsWindowVisible(hWnd) || api.IsIconic(hWnd) || isCloaked(hWnd)) return true
+                val exStyle = api.GetWindowLongW(hWnd, GWL_EXSTYLE)
+                if ((exStyle and WS_EX_TRANSPARENT) != 0) return true
+                if (api.GetWindowRect(hWnd, otherR)) {
+                    val bounds = IntRectBounds(otherR.left, otherR.top, otherR.right, otherR.bottom)
+                    if (!bounds.empty) above.add(bounds)
+                }
+                return true
+            }
+        }
+        api.EnumWindows(proc, null)
+        return !isRectCoveredByAny(target, above)
     }
 
     private interface EnumWindowsProc : StdCallLibrary.StdCallCallback {
@@ -153,33 +194,5 @@ internal object WindowVisibility {
         val out = IntByReference()
         val hr = runCatching { api.DwmGetWindowAttribute(hWnd, DWMWA_CLOAKED, out, 4) }.getOrDefault(-1)
         return hr == 0 && out.value != 0
-    }
-
-    private fun isWindowVisibleOnWindows(window: Window): Boolean {
-        val api = win32 ?: return true
-        val self = runCatching { Native.getWindowPointer(window) }.getOrNull() ?: return true
-        if (!api.IsWindowVisible(self) || api.IsIconic(self) || isCloaked(self)) return false
-        val selfR = WinDef.RECT()
-        if (!api.GetWindowRect(self, selfR)) return true
-        val target = IntRectBounds(selfR.left, selfR.top, selfR.right, selfR.bottom)
-        if (target.empty) return false
-
-        val above = ArrayList<IntRectBounds>()
-        val otherR = WinDef.RECT()
-        val proc = object : EnumWindowsProc {
-            override fun callback(hWnd: Pointer, data: Pointer?): Boolean {
-                if (Pointer.nativeValue(hWnd) == Pointer.nativeValue(self)) return false
-                if (!api.IsWindowVisible(hWnd) || api.IsIconic(hWnd) || isCloaked(hWnd)) return true
-                val exStyle = api.GetWindowLongW(hWnd, GWL_EXSTYLE)
-                if ((exStyle and WS_EX_TRANSPARENT) != 0) return true
-                if (api.GetWindowRect(hWnd, otherR)) {
-                    val bounds = IntRectBounds(otherR.left, otherR.top, otherR.right, otherR.bottom)
-                    if (!bounds.empty) above.add(bounds)
-                }
-                return true
-            }
-        }
-        api.EnumWindows(proc, null)
-        return !isRectCoveredByAny(target, above)
     }
 }

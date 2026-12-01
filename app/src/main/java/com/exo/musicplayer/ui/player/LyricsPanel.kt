@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -67,7 +68,13 @@ class LyricsExtras(
     val onNudge: (Long) -> Unit,
     val onResetOffset: () -> Unit,
     /** Translates, or hides the translation when one is showing. */
-    val onTranslate: () -> Unit
+    val onTranslate: () -> Unit,
+    /** Tries the next enabled lyrics service when the current match is wrong or unsynced. */
+    val onTryAnotherSource: (() -> Unit)? = null,
+    /** Searches under a custom title/artist without touching file tags. */
+    val onSearchCustom: ((title: String, artist: String?) -> Unit)? = null,
+    val initialSearchTitle: String = "",
+    val initialSearchArtist: String = ""
 )
 
 /** How much one tap moves the lyrics. */
@@ -98,12 +105,24 @@ fun LyricsPanel(
     modifier: Modifier = Modifier
 ) {
     var editing by remember(lyrics?.trackId) { mutableStateOf(false) }
+    var searchingCustom by remember(lyrics?.trackId) { mutableStateOf(false) }
 
     if (editing) {
         LyricsEditor(
             initial = lyrics?.syncedText?.takeIf { it.isNotBlank() } ?: lyrics?.plainText.orEmpty(),
             onSave = { onSave(it); editing = false },
             onDismiss = { editing = false }
+        )
+    }
+    if (searchingCustom && extras.onSearchCustom != null) {
+        CustomLyricsSearchDialog(
+            initialTitle = extras.initialSearchTitle,
+            initialArtist = extras.initialSearchArtist,
+            onSearch = { title, artist ->
+                searchingCustom = false
+                extras.onSearchCustom.invoke(title, artist)
+            },
+            onDismiss = { searchingCustom = false }
         )
     }
 
@@ -177,6 +196,14 @@ fun LyricsPanel(
                     Spacer(Modifier.width(8.dp))
                     Text("Search for lyrics")
                 }
+                if (extras.onSearchCustom != null) {
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(onClick = { searchingCustom = true }) {
+                        Icon(Icons.Default.Search, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Search as…")
+                    }
+                }
                 Spacer(Modifier.height(8.dp))
                 OutlinedButton(onClick = { editing = true }) {
                     Icon(Icons.Default.Edit, null, Modifier.size(18.dp))
@@ -194,12 +221,27 @@ fun LyricsPanel(
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val sourceLabel = when {
+                    lyrics.isManual -> "Added by you"
+                    lyrics.source.isBlank() || lyrics.source == Lyrics.SOURCE_FETCHED -> "From lyrics service"
+                    else -> "From ${lyrics.source}"
+                }
                 Text(
-                    text = if (lyrics.isManual) "Added by you" else "From LRCLIB",
+                    text = sourceLabel,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f)
                 )
+                if (!lyrics.isManual && extras.onTryAnotherSource != null) {
+                    IconButton(onClick = extras.onTryAnotherSource, enabled = !busy) {
+                        Icon(Icons.Default.SwapHoriz, "Try another source", Modifier.size(18.dp))
+                    }
+                }
+                if (extras.onSearchCustom != null) {
+                    IconButton(onClick = { searchingCustom = true }, enabled = !busy) {
+                        Icon(Icons.Default.Search, "Search as…", Modifier.size(18.dp))
+                    }
+                }
                 TextButton(onClick = { editing = true }) {
                     Icon(Icons.Default.Edit, null, Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
@@ -333,6 +375,53 @@ private fun LyricsEditor(
             }
         },
         confirmButton = { TextButton(onClick = { onSave(text) }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+@Composable
+private fun CustomLyricsSearchDialog(
+    initialTitle: String,
+    initialArtist: String,
+    onSearch: (title: String, artist: String?) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var title by remember(initialTitle) { mutableStateOf(initialTitle) }
+    var artist by remember(initialArtist) { mutableStateOf(initialArtist) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Search lyrics as…") },
+        text = {
+            Column {
+                Text(
+                    "Look up lyrics using a cleaner title or artist without modifying your file's tags.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text("Song title") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = artist,
+                    onValueChange = { artist = it },
+                    label = { Text("Artist (optional)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onSearch(title.trim(), artist.trim().takeIf { it.isNotEmpty() }) },
+                enabled = title.isNotBlank()
+            ) { Text("Search") }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
 }

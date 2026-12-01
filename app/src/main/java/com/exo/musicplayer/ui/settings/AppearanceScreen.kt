@@ -52,6 +52,7 @@ import com.exo.musicplayer.ui.common.LineSlider
 import com.exo.musicplayer.ui.common.launchOrExplain
 import com.exo.musicplayer.ui.theme.AppPalette
 import com.exo.musicplayer.ui.theme.BackdropStyle
+import com.exo.musicplayer.ui.theme.ReactiveIntensity
 import com.exo.musicplayer.ui.theme.ReactiveMode
 import com.exo.musicplayer.ui.theme.Starfield
 import com.exo.musicplayer.ui.theme.ThemeMode
@@ -69,6 +70,7 @@ fun AppearanceScreen(
     onCoverColours: (Boolean) -> Unit,
     onBackdrop: (BackdropStyle) -> Unit,
     onReactiveMode: (ReactiveMode) -> Unit,
+    onReactiveIntensity: (ReactiveIntensity) -> Unit = {},
     onWallpaper: (Uri) -> Unit,
     onClearWallpaper: () -> Unit,
     onWallpaperDim: (Float) -> Unit,
@@ -272,6 +274,27 @@ fun AppearanceScreen(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
+                )
+                androidx.compose.foundation.layout.FlowRow(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ReactiveIntensity.entries.forEach { level ->
+                        androidx.compose.material3.FilterChip(
+                            selected = theme.reactiveIntensity == level,
+                            onClick = { onReactiveIntensity(level) },
+                            label = { Text(level.label) }
+                        )
+                    }
+                }
+                Text(
+                    theme.reactiveIntensity.note,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
                 )
             }
         }

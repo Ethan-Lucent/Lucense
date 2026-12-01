@@ -228,10 +228,18 @@ internal suspend fun lyricsStep(
     durationMs: Long,
     keepStored: Boolean = true,
     /** The run's answers so far, so a song held twice is looked up once. */
-    memo: LyricsRunMemo? = null
+    memo: LyricsRunMemo? = null,
+    /** Retries once after a brief pause on a single-provider transient failure (not offline / open breaker). */
+    retryOnTransient: Boolean = false
 ): BulkOutcome {
     if (keepStored && withContext(Dispatchers.IO) { store.lyricsFor(path) } != null) return BulkOutcome.ALREADY_HAD
-    val (result, provider) = chain.fetch(title, artist, album, durationMs, memo)
+    var (result, provider) = chain.fetch(title, artist, album, durationMs, memo)
+    if (retryOnTransient && result is LyricsFetch.Error && !result.offline && !result.message.contains("temporarily skipped")) {
+        delay(1_200L)
+        val retried = chain.fetch(title, artist, album, durationMs, memo)
+        result = retried.first
+        provider = retried.second
+    }
     val outcome = lyricsOutcome(result)
     if (result is LyricsFetch.Found) {
         withContext(Dispatchers.IO) { store.saveLyrics(path, result.plain, result.synced, provider ?: "unknown") }

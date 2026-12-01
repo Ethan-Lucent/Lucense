@@ -829,6 +829,7 @@ class DesktopStore(databaseFile: File) {
             ).use { rs ->
                 while (rs.next()) {
                     val path = rs.getString(1)
+                    val modified = rs.getLong(3)
                     val track = if (rs.getInt(4) == 0) null else DesktopTrack(
                         file = File(path),
                         title = rs.getString(5) ?: File(path).nameWithoutExtension,
@@ -839,9 +840,10 @@ class DesktopStore(databaseFile: File) {
                         year = rs.getInt(10).takeUnless { rs.wasNull() },
                         sizeBytes = rs.getLong(2),
                         albumArtist = rs.getString(11),
-                        genre = rs.getString(12)
+                        genre = rs.getString(12),
+                        lastModifiedMs = modified
                     )
-                    put(path, FolderLibrary.Cached(rs.getLong(2), rs.getLong(3), track))
+                    put(path, FolderLibrary.Cached(rs.getLong(2), modified, track))
                 }
             }
         }

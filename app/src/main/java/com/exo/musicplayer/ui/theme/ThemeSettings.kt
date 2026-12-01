@@ -15,6 +15,7 @@ data class ThemeState(
     /** The moving background, as on Windows. */
     val backdrop: BackdropStyle = BackdropStyle.STARS,
     val reactiveMode: ReactiveMode = ReactiveMode.BALL,
+    val reactiveIntensity: ReactiveIntensity = ReactiveIntensity.BALANCED,
     /** When the wallpaper was last set, so a new picture reloads; 0 for none. */
     val wallpaper: Long = 0L,
     val wallpaperDim: Float = 0.45f,
@@ -79,6 +80,7 @@ class ThemeSettings(context: Context) {
                     BackdropStyle.NONE
                 },
             reactiveMode = ReactiveMode.fromName(prefs.getString(KEY_REACTIVE, null)),
+            reactiveIntensity = ReactiveIntensity.fromName(prefs.getString(KEY_REACTIVE_INTENSITY, null)),
             wallpaper = prefs.getLong(KEY_WALLPAPER, 0L),
             wallpaperDim = prefs.getFloat(KEY_WALLPAPER_DIM, 0.45f),
             lyricsActive = if (prefs.contains(KEY_LYRICS_ACTIVE)) prefs.getInt(KEY_LYRICS_ACTIVE, 0) else null,
@@ -123,6 +125,11 @@ class ThemeSettings(context: Context) {
     fun setReactiveMode(mode: ReactiveMode) {
         prefs.edit().putString(KEY_REACTIVE, mode.name).apply()
         _state.value = _state.value.copy(reactiveMode = mode)
+    }
+
+    fun setReactiveIntensity(intensity: ReactiveIntensity) {
+        prefs.edit().putString(KEY_REACTIVE_INTENSITY, intensity.name).apply()
+        _state.value = _state.value.copy(reactiveIntensity = intensity)
     }
 
     fun setStars(enabled: Boolean) {
@@ -204,6 +211,7 @@ class ThemeSettings(context: Context) {
         const val KEY_STARS = "stars"
         const val KEY_BACKDROP = "backdrop"
         const val KEY_REACTIVE = "reactive_mode"
+        const val KEY_REACTIVE_INTENSITY = "reactive_intensity"
         const val KEY_CUSTOM_PRIMARY = "custom_primary"
         const val KEY_CUSTOM_SECONDARY = "custom_secondary"
         const val KEY_CUSTOM_TERTIARY = "custom_tertiary"

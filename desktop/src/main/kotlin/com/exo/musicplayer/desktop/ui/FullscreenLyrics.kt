@@ -90,6 +90,7 @@ fun FullscreenLyrics(controller: DesktopController) {
                 pauseWhenUnfocused = false,
                 beat = controller.engine.beat,
                 reactiveMode = controller.reactiveMode,
+                reactiveIntensity = controller.reactiveIntensity,
                 modifier = Modifier.matchParentSize()
             )
             // White words need a dark veil, and a light theme's background needs more of one.
@@ -128,6 +129,12 @@ fun FullscreenLyrics(controller: DesktopController) {
                 ) {
                     BackgroundChoice("Cover", !controller.lyricsOwnBackground) { controller.lyricsOwnBackground = false }
                     BackgroundChoice("My background", controller.lyricsOwnBackground) { controller.lyricsOwnBackground = true }
+                    if (controller.lyricsOwnBackground && controller.backdrop == BackdropStyle.REACTIVE) {
+                        Spacer(Modifier.width(4.dp))
+                        BackgroundChoice(controller.reactiveMode.label, chosen = false) {
+                            controller.cycleReactiveMode()
+                        }
+                    }
                 }
                 Spacer(Modifier.width(16.dp))
                 Text("Esc to close", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.5f))
