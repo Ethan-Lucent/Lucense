@@ -10,7 +10,6 @@ object ProviderNotes {
         "LRCLIB" -> "Timed lyrics, the most of any. Asked first."
         "KuGou" -> "Timed lyrics with wide Western, indie, and CJK coverage."
         "NetEase" -> "Timed lyrics, strongest on Chinese, Japanese and Korean songs."
-        "Musixmatch" -> "Timed and plain lyrics across mainstream releases."
         "lyrics.ovh" -> "Words without timings, for well-known songs."
         "Genius" -> "Words without timings. Asked last."
         else -> ""

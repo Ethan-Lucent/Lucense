@@ -1155,9 +1155,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             .ifEmpty { lyrics.plainText.orEmpty().lines() }
 
     init {
-        // A translation and an offset belong to one song.
+        // Purge any gibberish placeholders saved from the retired Musixmatch provider.
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { app.lyrics.purgeSource("Musixmatch") }
+        }
+        // A translation, offset, and in-flight lyrics lookup belong to one song.
         viewModelScope.launch {
             currentTrackId.collect { id ->
+                lyricsFetchJob?.cancel()
+                lyricsFetchJob = null
+                _lyricsBusy.value = false
+                triedLyricsTrackId = id
+                triedLyricsSources = emptySet()
                 _lyricsOffsetMs.value = id?.let { lyricsOffsets.getLong(it.toString(), 0L) } ?: 0L
                 _lyricsTranslation.value = null
                 _lyricsTranslationNote.value = null
@@ -1238,29 +1247,41 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private var triedLyricsTrackId: Long? = null
     private var triedLyricsSources: Set<String> = emptySet()
+    private var lyricsFetchJob: Job? = null
 
     fun fetchLyrics(force: Boolean = false) {
         val track = currentTrack.value ?: return
+        lyricsFetchJob?.cancel()
         triedLyricsTrackId = track.id
         triedLyricsSources = emptySet()
         _lyricsBusy.value = true
         _lyricsMessage.value = null
-        viewModelScope.launch {
-            when (val result = runCatching { app.lyrics.fetch(track, force) }.getOrNull()) {
-                is LyricsFetch.Found -> Unit                    // the flow updates the UI
-                is LyricsFetch.Instrumental ->
-                    _lyricsMessage.value = "This track is marked as instrumental."
-                is LyricsFetch.Error -> _lyricsMessage.value = result.message
-                else -> _lyricsMessage.value =
-                    "No lyrics found. You can search under another name or add them yourself."
+        var jobRef: Job? = null
+        val launched = viewModelScope.launch {
+            try {
+                when (val result = runCatching { app.lyrics.fetch(track, force) }.getOrNull()) {
+                    is LyricsFetch.Found -> Unit                    // the flow updates the UI
+                    is LyricsFetch.Instrumental ->
+                        _lyricsMessage.value = "This track is marked as instrumental."
+                    is LyricsFetch.Error -> _lyricsMessage.value = result.message
+                    else -> _lyricsMessage.value =
+                        "No lyrics found. You can search under another name or add them yourself."
+                }
+            } finally {
+                if (lyricsFetchJob === jobRef) {
+                    _lyricsBusy.value = false
+                    lyricsFetchJob = null
+                }
             }
-            _lyricsBusy.value = false
         }
+        jobRef = launched
+        lyricsFetchJob = launched
     }
 
     /** Skips the current (and previously tried) provider for this song, keeping existing lyrics on miss. */
     fun tryAnotherLyricsSource() {
         val track = currentTrack.value ?: return
+        lyricsFetchJob?.cancel()
         if (triedLyricsTrackId != track.id) {
             triedLyricsTrackId = track.id
             triedLyricsSources = emptySet()
@@ -1270,17 +1291,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         triedLyricsSources = excluded
         _lyricsBusy.value = true
         _lyricsMessage.value = null
-        viewModelScope.launch {
-            when (val result = runCatching { app.lyrics.fetch(track, force = true, excludeProviders = excluded) }.getOrNull()) {
-                is LyricsFetch.Found -> {
-                    val foundSource = app.lyrics.find(track.id)?.source
-                    if (foundSource != null) triedLyricsSources = triedLyricsSources + foundSource
+        var jobRef: Job? = null
+        val launched = viewModelScope.launch {
+            try {
+                when (val result = runCatching { app.lyrics.fetch(track, force = true, excludeProviders = excluded) }.getOrNull()) {
+                    is LyricsFetch.Found -> {
+                        val foundSource = app.lyrics.find(track.id)?.source
+                        if (foundSource != null) triedLyricsSources = triedLyricsSources + foundSource
+                    }
+                    is LyricsFetch.Error -> _notice.value = result.message
+                    else -> _notice.value = "No other lyrics service had a match — kept what you had."
                 }
-                is LyricsFetch.Error -> _notice.value = result.message
-                else -> _notice.value = "No other lyrics service had a match — kept what you had."
+            } finally {
+                if (lyricsFetchJob === jobRef) {
+                    _lyricsBusy.value = false
+                    lyricsFetchJob = null
+                }
             }
-            _lyricsBusy.value = false
         }
+        jobRef = launched
+        lyricsFetchJob = launched
     }
 
     /** Searches lyrics using a user-supplied title and optional artist without modifying file tags. */
@@ -1288,21 +1318,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val track = currentTrack.value ?: return
         val cleanTitle = title.trim()
         if (cleanTitle.isEmpty()) return
+        lyricsFetchJob?.cancel()
         triedLyricsTrackId = track.id
         triedLyricsSources = emptySet()
         _lyricsBusy.value = true
         _lyricsMessage.value = null
-        viewModelScope.launch {
-            when (val result = runCatching {
-                app.lyrics.fetch(track, force = true, customTitle = cleanTitle, customArtist = artist)
-            }.getOrNull()) {
-                is LyricsFetch.Found -> _notice.value = "Lyrics updated"
-                is LyricsFetch.Instrumental -> _notice.value = "Marked as instrumental for \"$cleanTitle\"."
-                is LyricsFetch.Error -> _notice.value = result.message
-                else -> _notice.value = "No lyrics found for \"$cleanTitle\"."
+        var jobRef: Job? = null
+        val launched = viewModelScope.launch {
+            try {
+                when (val result = runCatching {
+                    app.lyrics.fetch(track, force = true, customTitle = cleanTitle, customArtist = artist)
+                }.getOrNull()) {
+                    is LyricsFetch.Found -> _notice.value = "Lyrics updated"
+                    is LyricsFetch.Instrumental -> _notice.value = "Marked as instrumental for \"$cleanTitle\"."
+                    is LyricsFetch.Error -> _notice.value = result.message
+                    else -> _notice.value = "No lyrics found for \"$cleanTitle\"."
+                }
+            } finally {
+                if (lyricsFetchJob === jobRef) {
+                    _lyricsBusy.value = false
+                    lyricsFetchJob = null
+                }
             }
-            _lyricsBusy.value = false
         }
+        jobRef = launched
+        lyricsFetchJob = launched
     }
 
     fun saveLyrics(text: String) {

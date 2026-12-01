@@ -109,6 +109,9 @@ interface TrackDao {
     @Query("UPDATE tracks SET lyricsCheckedAt = :at WHERE id = :id")
     suspend fun markLyricsChecked(id: Long, at: Long)
 
+    @Query("UPDATE tracks SET lyricsCheckedAt = NULL WHERE id IN (SELECT trackId FROM lyrics WHERE source = :source)")
+    suspend fun clearLyricsCheckedForSource(source: String)
+
     @Query("UPDATE tracks SET isFavorite = :favorite WHERE id = :id")
     suspend fun setFavorite(id: Long, favorite: Boolean)
 

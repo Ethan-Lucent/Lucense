@@ -55,7 +55,6 @@ import com.exo.musicplayer.data.lyrics.LyricsFetch
 import com.exo.musicplayer.data.lyrics.LyricsProviderChain
 import com.exo.musicplayer.data.lyrics.LyricsRunMemo
 import com.exo.musicplayer.data.lyrics.LyricsTerm
-import com.exo.musicplayer.data.lyrics.MusixmatchLyricsProvider
 import com.exo.musicplayer.data.lyrics.NeteaseLyricsProvider
 import com.exo.musicplayer.data.lyrics.tidyLyrics
 import com.exo.musicplayer.data.net.Http
@@ -267,7 +266,6 @@ class DesktopController(parent: CoroutineScope) {
             LrcLibProvider(),
             KuGouLyricsProvider(),
             NeteaseLyricsProvider(),
-            MusixmatchLyricsProvider(),
             GeniusLyricsProvider()
         ),
         isOn = { label -> lyricsProviderOn(label) }
@@ -2559,6 +2557,7 @@ class DesktopController(parent: CoroutineScope) {
     /** Providers already shown or tried for the current track so "Try another source" skips them. */
     private var triedLyricsTrackPath: String? = null
     private var triedLyricsSources by mutableStateOf<Set<String>>(emptySet())
+    private var lyricsLookupJob: Job? = null
 
     /** True when another enabled lyrics provider is available to try for the current track. */
     val canTryAnotherLyricsSource: Boolean
@@ -2569,6 +2568,9 @@ class DesktopController(parent: CoroutineScope) {
         }
 
     private fun loadLyricsFor(track: DesktopTrack) {
+        lyricsLookupJob?.cancel()
+        lyricsLookupJob = null
+        lyricsLoading = false
         triedLyricsTrackPath = track.file.absolutePath
         triedLyricsSources = emptySet()
         lyricsPlain = null
@@ -2580,7 +2582,7 @@ class DesktopController(parent: CoroutineScope) {
         lyricsOffsetMs = runCatching { lyricsOffsets.getLong(offsetKey(track), 0L) }.getOrDefault(0L)
         scope.launch {
             val stored = io { store.lyricsFor(track.file.absolutePath) }
-            if (stored != null) {
+            if (stored != null && engine.status.value.track?.file == track.file) {
                 lyricsPlain = stored.plain?.let(::tidyLyrics)
                 lyricsSynced = stored.synced
                 lyricsSource = stored.source
@@ -2665,62 +2667,78 @@ class DesktopController(parent: CoroutineScope) {
         exclude: Set<String>,
         keepExistingOnMiss: Boolean
     ) {
+        lyricsLookupJob?.cancel()
         lyricsLoading = true
         lyricsNote = null
-        scope.launch {
-            val (result, provider) = lyricsChain.fetch(
-                title = title,
-                artist = artist,
-                album = album,
-                durationMs = track.durationMs,
-                excludeProviders = exclude
-            )
-            val stillCurrent = engine.status.value.track?.file == track.file
-            when (result) {
-                is LyricsFetch.Found -> {
-                    io {
-                        store.saveLyrics(
-                            track.file.absolutePath,
-                            result.plain,
-                            result.synced,
-                            provider ?: "unknown"
-                        )
+        var jobRef: Job? = null
+        val launched = scope.launch {
+            try {
+                val (result, provider) = lyricsChain.fetch(
+                    title = title,
+                    artist = artist,
+                    album = album,
+                    durationMs = track.durationMs,
+                    excludeProviders = exclude
+                )
+                val stillCurrent = engine.status.value.track?.file == track.file
+                when (result) {
+                    is LyricsFetch.Found -> {
+                        io {
+                            store.saveLyrics(
+                                track.file.absolutePath,
+                                result.plain,
+                                result.synced,
+                                provider ?: "unknown"
+                            )
+                        }
+                        if (stillCurrent) {
+                            lyricsPlain = result.plain
+                            lyricsSynced = result.synced
+                            lyricsSource = provider
+                            if (provider != null) triedLyricsSources = triedLyricsSources + provider
+                            lyricsTranslation = null
+                            lyricsTranslationNote = null
+                            restoreTranslation(track)
+                        }
                     }
-                    if (stillCurrent) {
-                        lyricsPlain = result.plain
-                        lyricsSynced = result.synced
-                        lyricsSource = provider
-                        if (provider != null) triedLyricsSources = triedLyricsSources + provider
-                        lyricsTranslation = null
-                        lyricsTranslationNote = null
-                        restoreTranslation(track)
+                    LyricsFetch.Instrumental -> if (stillCurrent) {
+                        lyricsNote = if (keepExistingOnMiss) {
+                            "Other services reported this as instrumental — kept what you had."
+                        } else {
+                            "Every service reports this as an instrumental."
+                        }
+                    }
+                    is LyricsFetch.Error -> if (stillCurrent) lyricsNote = result.message
+                    LyricsFetch.NotFound -> if (stillCurrent) {
+                        lyricsNote = if (keepExistingOnMiss && exclude.isNotEmpty()) {
+                            "No other lyrics service had a match — kept what you had."
+                        } else if (keepExistingOnMiss) {
+                            "No lyrics found for \"$title\"."
+                        } else {
+                            "None of the lyrics services had lyrics for this. You can paste them in or search under another name."
+                        }
                     }
                 }
-                LyricsFetch.Instrumental -> if (stillCurrent) {
-                    lyricsNote = if (keepExistingOnMiss) {
-                        "Other services reported this as instrumental — kept what you had."
-                    } else {
-                        "Every service reports this as an instrumental."
-                    }
+                // Only an answer counts as checked; a failed lookup would otherwise hide
+                // the song from every later Lyrics run.
+                if (result !is LyricsFetch.Error && exclude.isEmpty()) {
+                    io { store.mark(track.file.absolutePath, "lyricsCheckedAt") }
                 }
-                is LyricsFetch.Error -> if (stillCurrent) lyricsNote = result.message
-                LyricsFetch.NotFound -> if (stillCurrent) {
-                    lyricsNote = if (keepExistingOnMiss && exclude.isNotEmpty()) {
-                        "No other lyrics service had a match — kept what you had."
-                    } else if (keepExistingOnMiss) {
-                        "No lyrics found for \"$title\"."
-                    } else {
-                        "None of the lyrics services had lyrics for this. You can paste them in or search under another name."
-                    }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Throwable) {
+                if (engine.status.value.track?.file == track.file) {
+                    lyricsNote = "Lyrics lookup failed: ${failure.message ?: failure.javaClass.simpleName}"
+                }
+            } finally {
+                if (lyricsLookupJob === jobRef) {
+                    lyricsLoading = false
+                    lyricsLookupJob = null
                 }
             }
-            // Only an answer counts as checked; a failed lookup would otherwise hide
-            // the song from every later Lyrics run.
-            if (result !is LyricsFetch.Error && exclude.isEmpty()) {
-                io { store.mark(track.file.absolutePath, "lyricsCheckedAt") }
-            }
-            if (stillCurrent) lyricsLoading = false
         }
+        jobRef = launched
+        lyricsLookupJob = launched
     }
 
     fun saveManualLyrics(track: DesktopTrack, text: String) {
@@ -3562,7 +3580,12 @@ class DesktopController(parent: CoroutineScope) {
 
 
     /** What the last bulk run was asked to do, so a stopped one can be run again in a click. */
-    private class LastBulk(val kind: BulkKind, val names: Boolean, val tags: Boolean)
+    private class LastBulk(
+        val kind: BulkKind,
+        val names: Boolean,
+        val tags: Boolean,
+        val overwriteLyrics: Boolean = false
+    )
     private var lastBulk: LastBulk? = null
 
     /** True when the run that just ended was stopped and can be picked up again. */
@@ -3577,7 +3600,7 @@ class DesktopController(parent: CoroutineScope) {
 
     /** Picks a stopped run up again: it visits exactly the songs not yet marked as done. */
     fun runBulkAgain(redo: Boolean = false) {
-        lastBulk?.let { runBulk(it.kind, redo, it.names, it.tags) }
+        lastBulk?.let { runBulk(it.kind, redo, it.names, it.tags, it.overwriteLyrics) }
     }
 
     fun cancelBulk() {
@@ -3603,10 +3626,16 @@ class DesktopController(parent: CoroutineScope) {
      * tool that writes two quite different things at once and is regularly
      * wanted for only one of them.
      */
-    fun runBulk(kind: BulkKind, redo: Boolean, names: Boolean = true, tags: Boolean = true) {
+    fun runBulk(
+        kind: BulkKind,
+        redo: Boolean,
+        names: Boolean = true,
+        tags: Boolean = true,
+        overwriteLyrics: Boolean = false
+    ) {
         if (bulk.running) return
         val column = kind.markColumn
-        lastBulk = LastBulk(kind, names, tags)
+        lastBulk = LastBulk(kind, names, tags, overwriteLyrics)
         // These write names into the files, which the setting says not to do.
         if (!writeTags && kind in WRITES_TAGS) {
             bulk = BulkJob(
@@ -3622,7 +3651,7 @@ class DesktopController(parent: CoroutineScope) {
         }
         bulkJob = scope.launch {
             try {
-                runBulkNow(kind, redo, names, tags, column)
+                runBulkNow(kind, redo, names, tags, column, overwriteLyrics)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Throwable) {
@@ -3639,9 +3668,17 @@ class DesktopController(parent: CoroutineScope) {
         }
     }
 
-    private suspend fun runBulkNow(kind: BulkKind, redo: Boolean, names: Boolean, tags: Boolean, column: String?) {
+    private suspend fun runBulkNow(
+        kind: BulkKind,
+        redo: Boolean,
+        names: Boolean,
+        tags: Boolean,
+        column: String?,
+        overwriteLyrics: Boolean = false
+    ) {
         coroutineScope {
-            val already = if (redo || column == null) emptySet() else io { store.markedPaths(column) }
+            val effectiveRedo = redo || (kind == BulkKind.LYRICS && overwriteLyrics)
+            val already = if (effectiveRedo || column == null) emptySet() else io { store.markedPaths(column) }
             val queue = if (kind == BulkKind.REPAIR) {
                 val snapshot = tracks
                 val chunkSize = (snapshot.size / LOCAL_WORKERS).coerceAtLeast(32)
@@ -3649,15 +3686,15 @@ class DesktopController(parent: CoroutineScope) {
                     async(Dispatchers.IO) { chunk.filter { needsRepair(it) } }
                 }.awaitAll().flatten()
             } else if (kind == BulkKind.LEVELS) {
-                tracks.filter { redo || it.file.absolutePath !in levels }
+                tracks.filter { effectiveRedo || it.file.absolutePath !in levels }
             } else if (kind == BulkKind.FOLDERS) {
                 // Only what is actually missing something, unless asked for all.
                 tracks.filter {
-                    redo || it.artist.isNullOrBlank() || it.album.isNullOrBlank() ||
+                    effectiveRedo || it.artist.isNullOrBlank() || it.album.isNullOrBlank() ||
                         it.title == it.file.nameWithoutExtension
                 }
             } else {
-                bulkQueue(tracks, { it.file.absolutePath }, already, redo)
+                bulkQueue(tracks, { it.file.absolutePath }, already, effectiveRedo)
             }
             val skipped = tracks.size - queue.size
 
@@ -3692,7 +3729,7 @@ class DesktopController(parent: CoroutineScope) {
                 when (kind) {
                     BulkKind.COVERS -> bulkCover(track, metaMemo, artCache)
                     BulkKind.TAGS -> bulkTags(track, names, tags, metaMemo)
-                    BulkKind.LYRICS -> bulkLyrics(track, memo = memo)
+                    BulkKind.LYRICS -> bulkLyrics(track, keepStored = !overwriteLyrics, memo = memo)
                     BulkKind.IDENTIFY -> bulkIdentify(track)
                     BulkKind.REPAIR -> bulkRepair(track)
                     BulkKind.LEVELS -> bulkLevel(track)
@@ -3711,6 +3748,9 @@ class DesktopController(parent: CoroutineScope) {
                 finishedNote = bulkNote(kind.words, tally, skipped)
             )
             bulkJob = null
+            if (kind == BulkKind.LYRICS && overwriteLyrics) {
+                engine.status.value.track?.let { loadLyricsFor(it) }
+            }
             // Only tools that rewrite audio files on disk need a library rescan, and only
             // when at least one file actually changed (Covers, Lyrics and Levels don't touch tags).
             if (kind in RESCANS_FILES && tally.updated > 0) rescan()

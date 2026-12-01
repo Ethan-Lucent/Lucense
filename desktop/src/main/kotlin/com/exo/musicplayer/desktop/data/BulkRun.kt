@@ -232,7 +232,11 @@ internal suspend fun lyricsStep(
     /** Retries once after a brief pause on a single-provider transient failure (not offline / open breaker). */
     retryOnTransient: Boolean = false
 ): BulkOutcome {
-    if (keepStored && withContext(Dispatchers.IO) { store.lyricsFor(path) } != null) return BulkOutcome.ALREADY_HAD
+    val existing = withContext(Dispatchers.IO) { store.lyricsFor(path) }
+    if (existing != null) {
+        // Hand-typed lyrics are always preserved; fetched lyrics are kept unless the user asked to ignore/replace them.
+        if (keepStored || existing.source == "Added by hand") return BulkOutcome.ALREADY_HAD
+    }
     var (result, provider) = chain.fetch(title, artist, album, durationMs, memo)
     if (retryOnTransient && result is LyricsFetch.Error && !result.offline && !result.message.contains("temporarily skipped")) {
         delay(1_200L)
@@ -243,6 +247,9 @@ internal suspend fun lyricsStep(
     val outcome = lyricsOutcome(result)
     if (result is LyricsFetch.Found) {
         withContext(Dispatchers.IO) { store.saveLyrics(path, result.plain, result.synced, provider ?: "unknown") }
+    } else if (!keepStored && existing != null && (result is LyricsFetch.NotFound || result is LyricsFetch.Instrumental)) {
+        // When explicitly re-fetching/replacing existing lyrics, clear stale fetched rows that no real provider matches.
+        withContext(Dispatchers.IO) { store.deleteLyrics(path) }
     }
     return outcome
 }

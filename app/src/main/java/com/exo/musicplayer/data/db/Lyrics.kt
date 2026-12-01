@@ -58,6 +58,9 @@ interface LyricsDao {
     @Query("DELETE FROM lyrics WHERE trackId = :trackId")
     suspend fun delete(trackId: Long)
 
+    @Query("DELETE FROM lyrics WHERE source = :source")
+    suspend fun deleteBySource(source: String)
+
     @Query("SELECT COUNT(*) FROM lyrics")
     fun observeCount(): Flow<Int>
 }

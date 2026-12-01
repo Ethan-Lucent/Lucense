@@ -342,4 +342,46 @@ class BulkAuditTest {
         assertTrue(attempts.get() >= 2, "expected transient retry to re-query flaky provider")
         store.close()
     }
+
+    @Test
+    fun ignoreStoredLyricsReplacesFetchedAndPreservesManual(): Unit = runBlocking {
+        val store = DesktopStore(dbFile())
+        store.saveLyrics(songs[0], "old fetched", null, "LRCLIB")
+        store.saveLyrics(songs[1], "old junk", null, "Genius")
+        store.saveLyrics(songs[2], "hand typed", null, "Added by hand")
+
+        val replaceChain = LyricsProviderChain(listOf(found), breaker = null, pacer = null)
+        assertEquals(BulkOutcome.UPDATED, lyricsStep(replaceChain, store, songs[0], "Song", "Artist", null, 0, keepStored = false))
+        assertEquals("la la", store.lyricsFor(songs[0])?.plain)
+
+        val emptyChain = LyricsProviderChain(listOf(none), breaker = null, pacer = null)
+        assertEquals(BulkOutcome.NOTHING_FOUND, lyricsStep(emptyChain, store, songs[1], "Song", "Artist", null, 0, keepStored = false))
+        assertNull(store.lyricsFor(songs[1]), "stale fetched lyrics should be cleared when overwrite finds nothing")
+
+        assertEquals(BulkOutcome.ALREADY_HAD, lyricsStep(replaceChain, store, songs[2], "Song", "Artist", null, 0, keepStored = false))
+        assertEquals("hand typed", store.lyricsFor(songs[2])?.plain)
+        store.close()
+    }
+
+    @Test
+    fun musixmatchRowsArePurgedAndUnmarkedOnce() {
+        val db = dbFile()
+        DesktopStore(db).apply {
+            saveLyrics(songs[0], "Xiw jal nikiqa", "[10:28.00]Xiw jal nikiqa", "Musixmatch")
+            saveLyrics(songs[1], "Real lyrics", null, "LRCLIB")
+            mark(songs[0], column)
+            mark(songs[1], column)
+            close()
+        }
+        // Clear the migration key to simulate upgrading from v1.59.7 where Musixmatch saved gibberish.
+        java.sql.DriverManager.getConnection("jdbc:sqlite:${db.absolutePath}").use { c ->
+            c.createStatement().use { it.executeUpdate("DELETE FROM meta WHERE key = '${DesktopStore.MUSIXMATCH_PURGED}'") }
+        }
+
+        val upgraded = DesktopStore(db)
+        assertNull(upgraded.lyricsFor(songs[0]), "Musixmatch gibberish must be purged on upgrade")
+        assertEquals("Real lyrics", upgraded.lyricsFor(songs[1])?.plain)
+        assertEquals(setOf(songs[1]), upgraded.markedPaths(column))
+        upgraded.close()
+    }
 }
