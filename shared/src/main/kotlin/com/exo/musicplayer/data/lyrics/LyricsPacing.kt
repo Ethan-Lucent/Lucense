@@ -127,8 +127,10 @@ class ProviderPacer(
             "LRCLIB" to 250L,
             "KuGou" to 250L,
             "NetEase" to 350L,
-            "lyrics.ovh" to 300L,
-            "Genius" to 400L
+            "Genius" to 400L,
+            "QQ Music" to 350L,
+            "Musixmatch" to 1_200L,
+            "lyrics.ovh" to 300L
         )
 
         /**
@@ -139,8 +141,10 @@ class ProviderPacer(
             "LRCLIB" to 3,
             "KuGou" to 3,
             "NetEase" to 3,
-            "lyrics.ovh" to 3,
-            "Genius" to 2
+            "Genius" to 2,
+            "QQ Music" to 3,
+            "Musixmatch" to 1,
+            "lyrics.ovh" to 3
         )
     }
 }

@@ -55,7 +55,9 @@ import com.exo.musicplayer.data.lyrics.LyricsFetch
 import com.exo.musicplayer.data.lyrics.LyricsProviderChain
 import com.exo.musicplayer.data.lyrics.LyricsRunMemo
 import com.exo.musicplayer.data.lyrics.LyricsTerm
+import com.exo.musicplayer.data.lyrics.MusixmatchLyricsProvider
 import com.exo.musicplayer.data.lyrics.NeteaseLyricsProvider
+import com.exo.musicplayer.data.lyrics.QQMusicLyricsProvider
 import com.exo.musicplayer.data.lyrics.tidyLyrics
 import com.exo.musicplayer.data.net.Http
 import com.exo.musicplayer.data.recognition.AudiusProvider
@@ -266,9 +268,11 @@ class DesktopController(parent: CoroutineScope) {
             LrcLibProvider(),
             KuGouLyricsProvider(),
             NeteaseLyricsProvider(),
-            GeniusLyricsProvider()
+            GeniusLyricsProvider(),
+            QQMusicLyricsProvider(),
+            MusixmatchLyricsProvider(tokenProvider = { musixmatchToken })
         ),
-        isOn = { label -> lyricsProviderOn(label) }
+        isOn = { label -> lyricsProviderActive(label) }
     )
 
     /**
@@ -2564,7 +2568,7 @@ class DesktopController(parent: CoroutineScope) {
         get() {
             val current = lyricsSource?.takeIf { it in lyricsChain.labels } ?: return false
             val excluded = triedLyricsSources + current
-            return lyricsChain.labels.any { lyricsProviderOn(it) && it !in excluded }
+            return lyricsChain.labels.any { lyricsProviderActive(it) && it !in excluded }
         }
 
     private fun loadLyricsFor(track: DesktopTrack) {
@@ -4074,9 +4078,23 @@ class DesktopController(parent: CoroutineScope) {
     val lyricsProviders: List<String> get() = lyricsChain.labels
 
     private val lyricsOffState = mutableStateOf(settings.lyricsProvidersOff)
+    private val musixmatchTokenState = mutableStateOf(settings.musixmatchToken)
     private val coversOffState = mutableStateOf(settings.coverProvidersOff)
 
+    /** Optional personal Musixmatch usertoken; blank keeps Musixmatch inactive. */
+    var musixmatchToken: String
+        get() = musixmatchTokenState.value
+        set(value) {
+            val clean = value.trim()
+            musixmatchTokenState.value = clean
+            settings.musixmatchToken = clean
+        }
+
     fun lyricsProviderOn(label: String): Boolean = label !in lyricsOffState.value
+
+    /** True when [label] is ticked in Settings and has any required user token configured. */
+    private fun lyricsProviderActive(label: String): Boolean =
+        lyricsProviderOn(label) && (label != "Musixmatch" || musixmatchToken.isNotBlank())
 
     fun setLyricsProvider(label: String, on: Boolean) {
         val next = if (on) lyricsOffState.value - label else lyricsOffState.value + label
