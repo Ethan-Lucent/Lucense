@@ -20,7 +20,15 @@ import java.io.File
 import java.util.UUID
 
 sealed interface DownloadOutcome {
-    data class Done(val file: File, val title: String?) : DownloadOutcome
+    data class Done(
+        val file: File,
+        val title: String?,
+        val artist: String? = null,
+        val album: String? = null,
+        val year: Int? = null,
+        val genre: String? = null,
+        val artworkUrl: String? = null
+    ) : DownloadOutcome
     data class Failed(
         val message: String,
         /** YouTube refused the connection itself, so another source is worth a try. */
@@ -177,6 +185,42 @@ class YtDlpDownloader(private val context: Context) {
         quality: DownloadQuality = DownloadQuality.DEFAULT,
         onProgress: (percent: Float, etaSeconds: Long, line: String) -> Unit
     ): DownloadOutcome = withContext(Dispatchers.IO) {
+        // SoundCloud downloads directly via SoundCloud API v2 + CDN (progressive MP3 / HLS MP3)
+        // without starting yt-dlp or falling back to YouTube.
+        if (LinkResolver.isSoundCloud(url)) {
+            val scDir = File(context.cacheDir, "sc/${UUID.randomUUID()}").apply { mkdirs() }
+            when (val direct = SoundCloudDirectDownloader.download(url, scDir, lookupProxy, onProgress)) {
+                is SoundCloudDirectDownloader.Result.Downloaded -> {
+                    val info = direct.info
+                    return@withContext DownloadOutcome.Done(
+                        file = direct.file,
+                        title = info.title,
+                        artist = info.artist,
+                        album = info.album,
+                        year = info.year,
+                        genre = info.genre,
+                        artworkUrl = info.artworkUrl
+                    )
+                }
+                is SoundCloudDirectDownloader.Result.IsPlaylist -> {
+                    scDir.deleteRecursively()
+                    return@withContext DownloadOutcome.Failed(
+                        "That SoundCloud link is a playlist. Paste it again to download the whole set."
+                    )
+                }
+                is SoundCloudDirectDownloader.Result.Failed -> {
+                    scDir.deleteRecursively()
+                    if (!direct.allowYtDlpFallback) {
+                        return@withContext DownloadOutcome.Failed(direct.message)
+                    }
+                    Log.w(TAG, "Direct SoundCloud download failed (${direct.message}); falling back to yt-dlp")
+                    if (!ensureReady()) {
+                        return@withContext DownloadOutcome.Failed(direct.message)
+                    }
+                    return@withContext runDownloadAudio(url, null, quality, onProgress)
+                }
+            }
+        }
         if (!ensureReady()) {
             return@withContext DownloadOutcome.NotReady
         }
@@ -280,9 +324,14 @@ class YtDlpDownloader(private val context: Context) {
     fun newRequest(targets: List<String>): YoutubeDLRequest =
         YoutubeDLRequest(targets).apply {
             proxy?.let { addOption("--proxy", it) }
-            // Signed in to YouTube, when the user chose to: YouTube then
-            // judges the account rather than the VPN's address.
-            context.musicApp.youtubeCookies.file.takeIf { it.isFile }?.let { addOption("--cookies", it.absolutePath) }
+            // Signed in to YouTube, when the user chose to: only send YouTube cookies to YouTube
+            // requests (never leak or confuse SoundCloud/Bandcamp extractors with YouTube cookies).
+            val isYouTubeTarget = targets.isEmpty() || targets.any {
+                LinkResolver.isYouTube(it) || it.startsWith(":") || it.startsWith("ytsearch")
+            }
+            if (isYouTubeTarget) {
+                context.musicApp.youtubeCookies.file.takeIf { it.isFile }?.let { addOption("--cookies", it.absolutePath) }
+            }
         }
 
     /**

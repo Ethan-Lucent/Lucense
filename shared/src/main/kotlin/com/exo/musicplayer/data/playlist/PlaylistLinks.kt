@@ -110,7 +110,7 @@ object PlaylistLinks {
         text?.replace(WHITESPACE, " ")?.trim()?.takeIf { it.isNotEmpty() }
 
     /** Follows HTTP redirects for mobile short links (`spotify.link`, `spoti.fi`, `on.soundcloud.com`). */
-    private fun expandShortLink(link: String, proxy: Proxy?): String {
+    fun expandShortLink(link: String, proxy: Proxy?): String {
         val host = runCatching { URI(link).host?.lowercase() }.getOrNull().orEmpty()
         if (host != "spotify.link" && host != "spoti.fi" && host != "on.soundcloud.com") return link
         return runCatching {
@@ -347,6 +347,10 @@ object PlaylistLinks {
 
     @Volatile private var cachedScClientId: String? = null
     @Volatile private var cachedScClientIdAt: Long = 0L
+
+    /** Resolves (and caches) a live SoundCloud API v2 `client_id`. */
+    fun resolveSoundCloudClientId(proxy: Proxy?, forceRefresh: Boolean = false): String? =
+        soundCloudClientId(proxy, forceRefresh)
 
     private fun soundCloudClientId(proxy: Proxy?, forceRefresh: Boolean = false): String? {
         val now = System.currentTimeMillis()

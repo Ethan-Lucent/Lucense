@@ -179,8 +179,46 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
 
         job?.cancel()
         job = viewModelScope.launch {
-            _state.value = DownloadUiState(busy = true, stage = "Starting yt-dlp…")
-            if (!ensureReady()) return@launch
+            val isDirectSoundCloud = LinkResolver.isSoundCloud(input)
+            if (isDirectSoundCloud) {
+                _state.value = DownloadUiState(busy = true, stage = "Connecting to SoundCloud…")
+                // SoundCloud sets (and on.soundcloud.com short links that may resolve to sets)
+                // are read directly via SoundCloud API v2 without starting yt-dlp.
+                if (LinkResolver.isSoundCloudPlaylist(input)) {
+                    _state.value = _state.value.copy(stage = "Reading SoundCloud…")
+                    when (val read = PlaylistLinks.read(input, downloader.lookupProxy)) {
+                        is PlaylistLinks.Outcome.Read -> {
+                            val reqs = read.playlist.entries.map { e ->
+                                DownloadRequest(
+                                    downloadUrl = e.link,
+                                    artist = e.artist,
+                                    title = e.title,
+                                    durationMs = e.durationMs,
+                                    coverUrl = e.coverUrl
+                                )
+                            }
+                            if (reqs.size > 1 || PaletteLinkClassifier.isList(input)) {
+                                if (reqs.isEmpty()) {
+                                    _state.value = DownloadUiState(message = "That SoundCloud set had no songs.", isError = true, offerUpdate = false)
+                                } else {
+                                    runAll(reqs)
+                                }
+                                return@launch
+                            }
+                        }
+                        is PlaylistLinks.Outcome.Problem -> {
+                            if (PaletteLinkClassifier.isList(input)) {
+                                _state.value = DownloadUiState(message = read.message, isError = true, offerUpdate = false)
+                                return@launch
+                            }
+                            // For an on.soundcloud.com short link, fall through to direct track download.
+                        }
+                    }
+                }
+            } else {
+                _state.value = DownloadUiState(busy = true, stage = "Starting yt-dlp…")
+                if (!ensureReady()) return@launch
+            }
 
             // YouTube playlists (honouring "Download the whole playlist" for watch?v=...&list=...)
             if (LinkResolver.isYouTubePlaylist(input, wholeList = wholePlaylist)) {
@@ -201,9 +239,9 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
                 return@launch
             }
 
-            // Spotify or SoundCloud playlist/album links read directly via shared PlaylistLinks
+            // Spotify or Apple Music playlist/album links read directly via shared PlaylistLinks
             val service = PlaylistLinks.serviceOf(input)
-            if (service != null && PaletteLinkClassifier.isList(input)) {
+            if (service != null && service != PlaylistLinks.Service.SOUNDCLOUD && PaletteLinkClassifier.isList(input)) {
                 _state.value = _state.value.copy(stage = "Reading ${service.label} list…")
                 when (val read = readPlaylistLink(input)) {
                     is PlaylistLinks.Outcome.Read -> {
@@ -271,13 +309,17 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
 
         job?.cancel()
         job = viewModelScope.launch {
+            val allDirectSoundCloud = requests.all { req ->
+                val u = req.downloadUrl
+                u != null && LinkResolver.isSoundCloud(u)
+            }
             _state.value = DownloadUiState(
                 busy = true,
-                stage = "Starting yt-dlp…",
+                stage = if (allDirectSoundCloud) "Connecting to SoundCloud…" else "Starting yt-dlp…",
                 queuePosition = 1,
                 queueSize = requests.size
             )
-            if (!ensureReady()) return@launch
+            if (!allDirectSoundCloud && !ensureReady()) return@launch
             runAll(requests, intoPlaylist = intoPlaylist)
         }
     }
@@ -420,7 +462,8 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
                         queuePosition = done + 1,
                         queueSize = done + 1 + waiting.size
                     )
-                    val outcome = if (!ensureReady()) {
+                    val isDirectSc = wanted.downloadUrl != null && LinkResolver.isSoundCloud(wanted.downloadUrl)
+                    val outcome = if (!isDirectSc && !ensureReady()) {
                         ItemOutcome.Failed(downloader.lastInitError ?: "yt-dlp is not available.")
                     } else {
                         val (input, song) = wanted.toInput()
@@ -587,19 +630,45 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
                 withContext(Dispatchers.IO) { runCatching { outcome.file.parentFile?.deleteRecursively() } }
                 when (result) {
                     is ImportResult.Imported -> {
+                        var importedTrack = result.track
+                        // Direct SoundCloud streams rarely carry embedded ID3 tags; apply the
+                        // structured metadata resolved straight from SoundCloud API v2.
+                        val hasDirectMeta = !outcome.artist.isNullOrBlank() ||
+                            !outcome.album.isNullOrBlank() ||
+                            outcome.year != null ||
+                            !outcome.genre.isNullOrBlank()
+                        if (hasDirectMeta) {
+                            val mergedTitle = outcome.title?.takeIf { it.isNotBlank() } ?: importedTrack.title
+                            val mergedArtist = importedTrack.artist?.takeIf { it.isNotBlank() }
+                                ?: outcome.artist.orEmpty()
+                            val mergedAlbum = importedTrack.album?.takeIf { it.isNotBlank() }
+                                ?: outcome.album.orEmpty()
+                            val mergedYear = importedTrack.year ?: outcome.year
+                            val mergedGenre = importedTrack.genre?.takeIf { it.isNotBlank() }
+                                ?: outcome.genre.orEmpty()
+                            importedTrack = library.saveDetails(
+                                track = importedTrack,
+                                title = mergedTitle,
+                                artist = mergedArtist,
+                                album = mergedAlbum,
+                                year = mergedYear,
+                                genre = mergedGenre
+                            )
+                        }
+                        val bestArtHint = outcome.artworkUrl?.takeIf { it.isNotBlank() } ?: coverUrlHint
                         val coverNote = when {
                             !prefs.downloadEmbedArt.value -> null
-                            result.track.artPath != null -> "Cover added"
+                            importedTrack.artPath != null -> "Cover added"
                             else -> {
-                                // Run fallback cover lookup in the background so the downloaded track
-                                // finishes immediately instead of hanging at 100% on 6 external APIs.
+                                // Run cover lookup in the background so the downloaded track
+                                // finishes immediately (using SoundCloud's official artwork first).
                                 viewModelScope.launch(Dispatchers.IO) {
-                                    autoCoverIfMissing(result.track, wanted?.query, coverUrlHint)
+                                    autoCoverIfMissing(importedTrack, wanted?.query, bestArtHint)
                                 }
                                 null
                             }
                         }
-                        ItemOutcome.Added(result.track.title, result.track.id, coverNote)
+                        ItemOutcome.Added(importedTrack.title, importedTrack.id, coverNote)
                     }
                     is ImportResult.Duplicate -> ItemOutcome.Duplicate(result.existing.id)
                     else -> ItemOutcome.Failed("Downloaded, but the file couldn't be imported.", offerUpdate = false)
