@@ -696,6 +696,7 @@ private fun AppScaffold(
     val lyricsPattern by viewModel.lyricsPattern.collectAsStateWithLifecycle()
     val coverProvider by viewModel.coverProvider.collectAsStateWithLifecycle()
     val lyricsProvidersOff by viewModel.lyricsProvidersOff.collectAsStateWithLifecycle()
+    val musixmatchToken by viewModel.musixmatchToken.collectAsStateWithLifecycle()
     val coverProvidersOff by viewModel.coverProvidersOff.collectAsStateWithLifecycle()
     val downloadProxy by viewModel.downloadProxy.collectAsStateWithLifecycle()
     val update by viewModel.update.collectAsStateWithLifecycle()
@@ -1572,6 +1573,7 @@ private fun AppScaffold(
                                     coverProviders = viewModel.coverProviders,
                                     lyricsProviders = viewModel.lyricsProviders,
                                     lyricsProvidersOff = lyricsProvidersOff,
+                                    musixmatchToken = musixmatchToken,
                                     coverProvidersOff = coverProvidersOff,
                                     downloadProxy = downloadProxy,
                                     youtubeSignedIn = youtubeSignedIn,
@@ -1604,6 +1606,7 @@ private fun AppScaffold(
                                     onLyricsPattern = viewModel::setLyricsPattern,
                                     onCoverProvider = viewModel::setCoverProvider,
                                     onLyricsProviderOn = viewModel::setLyricsProviderOn,
+                                    onMusixmatchToken = viewModel::setMusixmatchToken,
                                     onCoverProviderOn = viewModel::setCoverProviderOn,
                                     onDownloadProxy = viewModel::setDownloadProxy,
                                     onYouTubeSignIn = { signingInToYouTube = true },

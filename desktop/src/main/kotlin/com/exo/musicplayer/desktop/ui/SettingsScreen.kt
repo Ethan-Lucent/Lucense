@@ -91,6 +91,7 @@ internal fun rowShown(advanced: Boolean, nonDefault: Boolean): Boolean = advance
 // the search below both ask these, so they cannot disagree.
 private fun DesktopController.lyricsOrCoversChanged() =
     lyricsTerm != LyricsTerm.ARTIST_TITLE || lyricsProviders.any { !lyricsProviderOn(it) } ||
+        musixmatchToken.isNotBlank() ||
         coverProviders.any { !coverProviderOn(it) } || coverProvider.isNotBlank()
 
 private fun DesktopController.coloursChanged() =
@@ -120,7 +121,8 @@ internal val settingsIndex: List<SettingEntry> = buildList {
     val links = SettingsTab.INTEGRATIONS
     add(SettingEntry("Music folders", "where your songs are, add or remove a folder", library))
     add(SettingEntry("Lyrics search", "which words are used to look up lyrics", library, true) { it.lyricsOrCoversChanged() })
-    add(SettingEntry("Lyrics services", "which sites are asked for lyrics", library, true) { it.lyricsOrCoversChanged() })
+    add(SettingEntry("Lyrics services", "which sites are asked for lyrics, lrclib kugou netease genius qq music musixmatch", library, true) { it.lyricsOrCoversChanged() })
+    add(SettingEntry("Musixmatch user token", "musixmatch token lyrics auth", library, true) { it.musixmatchToken.isNotBlank() })
     add(SettingEntry("Cover art services", "where covers come from", library, true) { it.lyricsOrCoversChanged() })
     add(SettingEntry("Output sample rate", "44.1 kHz 48 kHz 96 kHz audio device", playback, true) { it.settings.outputRate != 0 })
     add(SettingEntry("Even out volumes", "same loudness for every song, normalise", playback))
@@ -940,6 +942,26 @@ private fun LyricsAndArtworkSettings(controller: DesktopController) {
                 checked = controller.lyricsProviderOn(label),
                 note = ProviderNotes.lyrics(label).ifEmpty { null }
             ) { controller.setLyricsProvider(label, it) }
+        }
+        Spacer(Modifier.height(10.dp))
+        Text("Musixmatch user token", style = MaterialTheme.typography.titleSmall, color = Palette.Text)
+        Spacer(Modifier.height(4.dp))
+        Hint(
+            "Optional. Musixmatch stays skipped until you paste your personal usertoken here " +
+                "(anonymous tokens return fake gibberish)."
+        )
+        Spacer(Modifier.height(6.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextInput(
+                value = controller.musixmatchToken,
+                onValueChange = { controller.musixmatchToken = it },
+                placeholder = "Paste Musixmatch usertoken…",
+                modifier = Modifier.width(340.dp)
+            )
+            if (controller.musixmatchToken.isNotBlank()) {
+                Spacer(Modifier.width(8.dp))
+                GhostButton("Clear") { controller.musixmatchToken = "" }
+            }
         }
 
         Spacer(Modifier.height(18.dp))

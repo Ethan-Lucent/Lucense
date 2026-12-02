@@ -139,6 +139,18 @@ class AppPrefs(context: Context) {
     fun setLyricsProvidersOff(value: Set<String>) =
         put(_lyricsProvidersOff, value) { putString(KEY_LYRICS_OFF, ProviderNotes.write(value)) }
 
+    /** Optional personal Musixmatch usertoken; blank keeps Musixmatch inactive. */
+    private val _musixmatchToken = MutableStateFlow(prefs.getString(KEY_MUSIXMATCH_TOKEN, null).orEmpty())
+    val musixmatchToken: StateFlow<String> = _musixmatchToken.asStateFlow()
+    fun setMusixmatchToken(value: String) {
+        val clean = value.trim()
+        put(_musixmatchToken, clean) { putString(KEY_MUSIXMATCH_TOKEN, clean) }
+    }
+
+    /** One-shot guard so stale anonymous Musixmatch gibberish is purged once without wiping future user-token rows. */
+    val musixmatchPurged: Boolean get() = prefs.getBoolean(KEY_MUSIXMATCH_PURGED, false)
+    fun markMusixmatchPurged() = prefs.edit().putBoolean(KEY_MUSIXMATCH_PURGED, true).apply()
+
     /** Cover services turned off in Settings, by name. */
     private val _coverProvidersOff = MutableStateFlow(ProviderNotes.parse(prefs.getString(KEY_COVERS_OFF, null)))
     val coverProvidersOff: StateFlow<Set<String>> = _coverProvidersOff.asStateFlow()
@@ -232,6 +244,8 @@ class AppPrefs(context: Context) {
         const val KEY_LYRICS_PATTERN = "lyrics_term_custom"
         const val KEY_COVER_PROVIDER = "cover_provider"
         const val KEY_LYRICS_OFF = "lyrics_providers_off"
+        const val KEY_MUSIXMATCH_TOKEN = "musixmatch_token"
+        const val KEY_MUSIXMATCH_PURGED = "musixmatch_gibberish_purged"
         const val KEY_COVERS_OFF = "cover_providers_off"
         const val KEY_DOWNLOAD_PROXY = "download_proxy"
         const val KEY_DOWNLOAD_FORMAT = "download_format"

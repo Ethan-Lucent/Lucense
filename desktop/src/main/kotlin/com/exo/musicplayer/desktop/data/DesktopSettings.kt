@@ -371,6 +371,11 @@ class DesktopSettings(
         get() = ProviderNotes.parse(prefs.get(KEY_LYRICS_OFF, ""))
         set(value) = prefs.put(KEY_LYRICS_OFF, ProviderNotes.write(value))
 
+    /** Optional personal Musixmatch usertoken; blank keeps Musixmatch inactive. */
+    var musixmatchToken: String
+        get() = prefs.get(KEY_MUSIXMATCH_TOKEN, "")
+        set(value) = prefs.put(KEY_MUSIXMATCH_TOKEN, value.trim())
+
     /** Cover services turned off in Settings, by name. */
     var coverProvidersOff: Set<String>
         get() = ProviderNotes.parse(prefs.get(KEY_COVERS_OFF, ""))
@@ -606,6 +611,7 @@ class DesktopSettings(
         const val KEY_LYRICS_CUSTOM = "lyrics_term_custom"
         const val KEY_COVER_PROVIDER = "cover_provider"
         const val KEY_LYRICS_OFF = "lyrics_providers_off"
+        const val KEY_MUSIXMATCH_TOKEN = "musixmatch_token"
         const val KEY_COVERS_OFF = "cover_providers_off"
         const val KEY_SEARCH_HISTORY = "search_history"
         const val KEY_DISCORD = "discord"

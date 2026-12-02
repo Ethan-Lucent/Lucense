@@ -55,8 +55,8 @@ import androidx.compose.ui.platform.LocalFocusManager
 /**
  * Lyrics for the playing track.
  *
- * Four services are tried in turn — LRCLIB, KuGou, NetEase, then Genius —
- * and if a match is wrong or missing you can try another source,
+ * Services are tried in turn — LRCLIB, KuGou, NetEase, Genius, QQ Music, then
+ * Musixmatch (when a personal user token is configured) — and if a match is wrong or missing you can try another source,
  * search under a custom title/artist without editing tags, or paste lyrics in
  * by hand. A pasted LRC is detected and kept timed, so hand-entered lyrics
  * still scroll in sync rather than being demoted to a plain block.

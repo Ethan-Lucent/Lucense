@@ -139,6 +139,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val lyricsProviders: List<String> get() = app.lyrics.providers
 
     val lyricsProvidersOff: StateFlow<Set<String>> get() = prefs.lyricsProvidersOff
+    val musixmatchToken: StateFlow<String> get() = prefs.musixmatchToken
+
+    fun setMusixmatchToken(token: String) = prefs.setMusixmatchToken(token)
     val coverProvidersOff: StateFlow<Set<String>> get() = prefs.coverProvidersOff
 
     fun setLyricsProviderOn(label: String, on: Boolean) {
@@ -1155,9 +1158,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             .ifEmpty { lyrics.plainText.orEmpty().lines() }
 
     init {
-        // Purge any gibberish placeholders saved from the retired Musixmatch provider.
+        // Purge any gibberish placeholders saved from anonymous Musixmatch once on upgrade.
         viewModelScope.launch(Dispatchers.IO) {
-            runCatching { app.lyrics.purgeSource("Musixmatch") }
+            runCatching { app.lyrics.purgeSourceOnce("Musixmatch") }
         }
         // A translation, offset, and in-flight lyrics lookup belong to one song.
         viewModelScope.launch {

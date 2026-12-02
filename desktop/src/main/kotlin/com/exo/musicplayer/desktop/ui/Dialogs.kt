@@ -235,7 +235,7 @@ fun BulkToolsDialog(controller: DesktopController, onDismiss: () -> Unit) {
             BulkOption(
                 kind = BulkKind.LYRICS,
                 icon = Icons.Default.Lyrics,
-                description = "LRCLIB, KuGou, NetEase and Genius in turn, keeping timed lyrics where they exist.",
+                description = "LRCLIB, KuGou, NetEase, Genius, QQ Music (and Musixmatch when a user token is set), keeping timed lyrics where they exist.",
                 enabled = !job.running
             ) { controller.runBulk(BulkKind.LYRICS, redo || overwriteLyrics, overwriteLyrics = overwriteLyrics) }
 

@@ -8,7 +8,9 @@ import com.exo.musicplayer.data.lyrics.GeniusLyricsProvider
 import com.exo.musicplayer.data.lyrics.KuGouLyricsProvider
 import com.exo.musicplayer.data.lyrics.LrcLibProvider
 import com.exo.musicplayer.data.lyrics.LyricsProviderChain
+import com.exo.musicplayer.data.lyrics.MusixmatchLyricsProvider
 import com.exo.musicplayer.data.lyrics.NeteaseLyricsProvider
+import com.exo.musicplayer.data.lyrics.QQMusicLyricsProvider
 import com.exo.musicplayer.data.lyrics.LyricsFetch
 import com.exo.musicplayer.data.prefs.AppPrefs
 import kotlinx.coroutines.flow.Flow
@@ -18,21 +20,28 @@ class LyricsRepository(context: Context, private val prefs: AppPrefs) {
     private val db = MusicDatabase.get(context.applicationContext)
     private val dao = db.lyricsDao()
     // Ordered by synced LRC quality and reliability:
-    // LRCLIB -> KuGou -> NetEase -> Genius (plain-text fallback).
+    // LRCLIB -> KuGou -> NetEase -> Genius -> QQ Music -> Musixmatch (user-token only).
     private val chain = LyricsProviderChain(
         listOf(
             LrcLibProvider(),
             KuGouLyricsProvider(),
             NeteaseLyricsProvider(),
-            GeniusLyricsProvider()
+            GeniusLyricsProvider(),
+            QQMusicLyricsProvider(),
+            MusixmatchLyricsProvider(tokenProvider = { prefs.musixmatchToken.value })
         ),
-        isOn = { label -> label !in prefs.lyricsProvidersOff.value }
+        isOn = { label ->
+            label !in prefs.lyricsProvidersOff.value &&
+                (label != "Musixmatch" || prefs.musixmatchToken.value.isNotBlank())
+        }
     )
 
-    /** Removes any stale lyrics saved from a retired provider (e.g. Musixmatch) and unmarks those tracks. */
-    suspend fun purgeSource(source: String) {
+    /** Removes any stale lyrics saved from a retired provider (e.g. anonymous Musixmatch) and unmarks those tracks. */
+    suspend fun purgeSourceOnce(source: String) {
+        if (prefs.musixmatchPurged) return
         db.trackDao().clearLyricsCheckedForSource(source)
         dao.deleteBySource(source)
+        prefs.markMusixmatchPurged()
     }
 
     /** The lyrics services, in the order they are asked, for Settings. */

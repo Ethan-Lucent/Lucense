@@ -108,6 +108,7 @@ class SettingsValues(
     val coverProviders: List<String>,
     val lyricsProviders: List<String> = emptyList(),
     val lyricsProvidersOff: Set<String> = emptySet(),
+    val musixmatchToken: String = "",
     val coverProvidersOff: Set<String> = emptySet(),
     val downloadProxy: String,
     val update: UpdateState,
@@ -128,6 +129,7 @@ class SettingsValues(
     val lyricsOrCoversChanged: Boolean
         get() = lyricsTerm != LyricsTerm.ARTIST_TITLE ||
             lyricsProvidersOff.isNotEmpty() ||
+            musixmatchToken.isNotBlank() ||
             coverProvidersOff.isNotEmpty() ||
             coverProvider.isNotBlank()
 
@@ -153,6 +155,7 @@ class SettingsActions(
     val onLyricsPattern: (String) -> Unit,
     val onCoverProvider: (String) -> Unit,
     val onLyricsProviderOn: (String, Boolean) -> Unit = { _, _ -> },
+    val onMusixmatchToken: (String) -> Unit = {},
     val onCoverProviderOn: (String, Boolean) -> Unit = { _, _ -> },
     val onDownloadProxy: (String) -> Unit,
     val onBackUp: () -> Unit,
@@ -191,7 +194,8 @@ private val ANDROID_SETTINGS_INDEX: List<SettingIndexEntry> = listOf(
     SettingIndexEntry("Downloads folder & storage", "downloads folder storage permission scan device music", SettingsTab.LIBRARY),
     SettingIndexEntry("Watched folders", "auto import saf folder scan new music", SettingsTab.LIBRARY),
     SettingIndexEntry("Lyrics search", "which words are used to look up lyrics", SettingsTab.LIBRARY, true) { it.lyricsOrCoversChanged },
-    SettingIndexEntry("Lyrics services", "which sites are asked for lyrics", SettingsTab.LIBRARY, true) { it.lyricsOrCoversChanged },
+    SettingIndexEntry("Lyrics services", "which sites are asked for lyrics lrclib kugou netease genius qq music musixmatch", SettingsTab.LIBRARY, true) { it.lyricsOrCoversChanged },
+    SettingIndexEntry("Musixmatch user token", "musixmatch token lyrics auth", SettingsTab.LIBRARY, true) { it.musixmatchToken.isNotBlank() },
     SettingIndexEntry("Cover art services", "where covers come from", SettingsTab.LIBRARY, true) { it.lyricsOrCoversChanged },
     SettingIndexEntry("Sound", "calls, interruptions, bluetooth usb headphones connect disconnect", SettingsTab.PLAYBACK),
     SettingIndexEntry("Crossfade", "overlap one song into the next", SettingsTab.PLAYBACK),
@@ -522,6 +526,43 @@ private fun LibrarySettingsTab(values: SettingsValues, actions: SettingsActions)
         for (label in values.lyricsProviders) {
             SwitchSetting(label, ProviderNotes.lyrics(label), label !in values.lyricsProvidersOff) {
                 actions.onLyricsProviderOn(label, it)
+            }
+        }
+        Setting(
+            "Musixmatch user token",
+            "Optional. Musixmatch stays skipped until you paste your personal usertoken here " +
+                "(anonymous tokens return fake gibberish)."
+        ) {
+            val scope = rememberCoroutineScope()
+            val bringIntoView = remember { BringIntoViewRequester() }
+            var token by remember(values.musixmatchToken) { mutableStateOf(values.musixmatchToken) }
+            Column(Modifier.fillMaxWidth()) {
+                OutlinedTextField(
+                    value = token,
+                    onValueChange = {
+                        token = it
+                        actions.onMusixmatchToken(it)
+                    },
+                    singleLine = true,
+                    placeholder = { Text("Paste Musixmatch usertoken…") },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .bringIntoViewRequester(bringIntoView)
+                        .onFocusChanged { state ->
+                            if (state.isFocused) {
+                                scope.launch {
+                                    delay(150)
+                                    bringIntoView.bringIntoView()
+                                }
+                            }
+                        }
+                )
+                if (token.isNotBlank()) {
+                    TextButton(onClick = {
+                        token = ""
+                        actions.onMusixmatchToken("")
+                    }) { Text("Clear token") }
+                }
             }
         }
 
