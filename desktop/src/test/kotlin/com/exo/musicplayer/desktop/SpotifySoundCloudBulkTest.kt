@@ -293,6 +293,97 @@ class SpotifySoundCloudBulkTest {
     }
 
     @Test
+    fun appleMusicSongAndPlaylistDownloadViaYouTubeWithoutPassingAppleUrlToYtDlp() = runBlocking {
+        val dir = Files.createTempDirectory("lucense-apple-dl").toFile()
+        val downloadedTargets = CopyOnWriteArrayList<String>()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val ytBackend = object : YouTubeBackend {
+                override val label = "fake-yt"
+                override suspend fun search(query: String, limit: Int): List<YouTubeVideo> {
+                    val key = if ("Blinding" in query) "vidBlind111" else "vidHeart222"
+                    val title = if ("Blinding" in query) "Blinding Lights" else "Heartless"
+                    return listOf(
+                        YouTubeVideo(
+                            id = key, title = title, channel = "The Weeknd - Topic",
+                            channelVerified = true, channelAvatarUrl = null, viewCount = 500_000,
+                            uploadedText = null, description = null, durationSeconds = 200,
+                            isShort = false, source = label
+                        )
+                    )
+                }
+            }
+            val fakeEngine = object : DownloadEngine {
+                override suspend fun readLink(url: String): PlaylistLinks.Outcome =
+                    if ("?i=" in url) {
+                        PlaylistLinks.Outcome.Read(
+                            ParsedPlaylist(
+                                "Blinding Lights",
+                                listOf(
+                                    PlaylistEntry(
+                                        "The Weeknd", "Blinding Lights", 200_000L,
+                                        coverUrl = "https://is1-ssl.mzstatic.com/art/500x500bb.jpg",
+                                        externalId = "apple:test:${System.nanoTime()}-single"
+                                    )
+                                )
+                            )
+                        )
+                    } else {
+                        PlaylistLinks.Outcome.Read(
+                            ParsedPlaylist(
+                                "After Hours",
+                                listOf(
+                                    PlaylistEntry("The Weeknd", "Blinding Lights", 200_000L, externalId = "apple:test:${System.nanoTime()}-1"),
+                                    PlaylistEntry("The Weeknd", "Heartless", 198_000L, externalId = "apple:test:${System.nanoTime()}-2")
+                                )
+                            )
+                        )
+                    }
+
+                override suspend fun download(
+                    target: String, destination: File, format: DownloadFormat?,
+                    embedThumbnail: Boolean, wholePlaylist: Boolean, quality: DownloadQuality,
+                    cutNonMusic: Boolean, onProgress: (DownloadProgress) -> Unit
+                ): Result<List<File>> {
+                    downloadedTargets += target
+                    val f = File(destination, "${target.takeLast(8)}.mp3").apply { writeBytes(ByteArray(32)) }
+                    return Result.success(listOf(f))
+                }
+
+                override suspend fun downloadSpotify(
+                    url: String, destination: File, format: DownloadFormat?,
+                    quality: DownloadQuality, onProgress: (DownloadProgress) -> Unit
+                ): Result<List<File>> = Result.failure(IllegalStateException("should not call spotdl for Apple Music"))
+
+                override suspend fun playlist(url: String): Pair<YtDlpFlatSearch.Playlist?, String?> = null to null
+            }
+
+            val downloader = makeDownloader(scope, dir, ytBackend, fakeEngine)
+
+            // 1. Single Apple Music song (?i=...)
+            val singleId = downloader.queueDownload("https://music.apple.com/us/album/after-hours/1499378108?i=1499378607", song = null)
+            assertNotNull(singleId)
+            val singleDone = waitForEntry(downloader, singleId)
+            assertFalse(singleDone.failed, "single status=${singleDone.status}")
+            assertEquals("YouTube · Blinding Lights", singleDone.display)
+
+            // 2. Full Apple Music album
+            val albumId = downloader.queueDownload("https://music.apple.com/us/album/after-hours/1499378108", song = null)
+            assertNotNull(albumId)
+            val albumDone = waitForEntry(downloader, albumId)
+            assertFalse(albumDone.failed, "album status=${albumDone.status}")
+            assertEquals("Apple Music · After Hours", albumDone.display)
+
+            // Never hand a raw music.apple.com URL to yt-dlp!
+            assertEquals(3, downloadedTargets.size)
+            assertTrue(downloadedTargets.all { "youtube.com/watch?v=" in it && "apple.com" !in it })
+        } finally {
+            scope.cancel()
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun soundCloudSetDownloadsTracksDirectlyInParallel() = runBlocking {
         val dir = Files.createTempDirectory("lucense-sc-dl").toFile()
         val downloadedTargets = CopyOnWriteArrayList<String>()
