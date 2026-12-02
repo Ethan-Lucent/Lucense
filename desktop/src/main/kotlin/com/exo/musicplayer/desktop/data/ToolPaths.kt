@@ -54,7 +54,10 @@ object ToolPaths {
             if (!Platform.isWindows) return null
             val name = "lucense-smtc.dll"
             bundledDir?.let { File(it, name) }?.takeIf { it.isFile }?.let { return it }
-            return File("desktop/resources/windows-x64/$name").takeIf { it.isFile }
+            return listOf(
+                File("resources/windows-x64/$name"),
+                File("desktop/resources/windows-x64/$name")
+            ).firstOrNull { it.isFile }
         }
 
     /** Native macOS Apple-frameworks bridge dylib packaged inside desktop resources (when built on macOS). */
@@ -65,7 +68,10 @@ object ToolPaths {
             bundledDir?.let { File(it, name) }?.takeIf { it.isFile }?.let { return it }
             val arch = System.getProperty("os.arch").orEmpty().lowercase()
             val folder = if (arch == "aarch64" || arch == "arm64") "macos-arm64" else "macos-x64"
-            return File("desktop/resources/$folder/$name").takeIf { it.isFile }
+            return listOf(
+                File("resources/$folder/$name"),
+                File("desktop/resources/$folder/$name")
+            ).firstOrNull { it.isFile }
         }
 
     /** True once a writable copy exists, i.e. the tool can update itself. */

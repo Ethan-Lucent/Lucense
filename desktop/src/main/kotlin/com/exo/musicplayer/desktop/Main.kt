@@ -196,6 +196,16 @@ private fun lucense(args: Array<String>) = application {
             controller.showWindow()
             if (paths.isNotEmpty()) controller.openExternal(paths)
         }
+        if (Platform.isMac) {
+            installMacDesktopHandlers(
+                onOpenFiles = { paths ->
+                    controller.showWindow()
+                    if (paths.isNotEmpty()) controller.openExternal(paths)
+                },
+                onReopen = { controller.showWindow() },
+                onQuit = { quitMain() }
+            )
+        }
     }
 
     // A tray icon, so the keys and the transport are there while the window is
@@ -568,7 +578,43 @@ private val systemLookAndFeel by lazy {
  * whatever ffmpeg can open, and a hard whitelist would refuse files that would
  * in fact have worked.
  */
+private fun installMacDesktopHandlers(
+    onOpenFiles: (List<String>) -> Unit,
+    onReopen: () -> Unit,
+    onQuit: () -> Unit
+) {
+    runCatching {
+        if (!java.awt.Desktop.isDesktopSupported()) return
+        val desktop = java.awt.Desktop.getDesktop()
+        if (desktop.isSupported(java.awt.Desktop.Action.APP_OPEN_FILE)) {
+            desktop.setOpenFileHandler { event ->
+                val paths = event.files.orEmpty().map { it.absolutePath }
+                javax.swing.SwingUtilities.invokeLater { onOpenFiles(paths) }
+            }
+        }
+        if (desktop.isSupported(java.awt.Desktop.Action.APP_QUIT_HANDLER)) {
+            desktop.setQuitHandler { _, response ->
+                // Cancel AWT's abrupt termination so Lucense runs its full clean shutdown.
+                response.cancelQuit()
+                javax.swing.SwingUtilities.invokeLater { onQuit() }
+            }
+        }
+        desktop.addAppEventListener(object : java.awt.desktop.AppReopenedListener {
+            override fun appReopened(e: java.awt.desktop.AppReopenedEvent) {
+                javax.swing.SwingUtilities.invokeLater { onReopen() }
+            }
+        })
+    }
+}
+
 private fun chooseMediaFile(): File? {
+    if (Platform.isMac) {
+        val dialog = java.awt.FileDialog(null as java.awt.Frame?, "Choose audio or video to identify", java.awt.FileDialog.LOAD)
+        dialog.isVisible = true
+        val dir = dialog.directory ?: return null
+        val file = dialog.file ?: return null
+        return File(dir, file)
+    }
     systemLookAndFeel
     val chooser = JFileChooser().apply {
         dialogTitle = "Choose audio or video to identify"
@@ -594,6 +640,22 @@ private fun chooseMediaFile(): File? {
  * pasted into a chat without anyone wondering what it is.
  */
 private fun choosePlaylistFile(save: Boolean, suggested: String): File? {
+    if (Platform.isMac) {
+        val mode = if (save) java.awt.FileDialog.SAVE else java.awt.FileDialog.LOAD
+        val dialog = java.awt.FileDialog(
+            null as java.awt.Frame?,
+            if (save) "Export playlist" else "Import a playlist",
+            mode
+        )
+        if (save && suggested.isNotBlank()) {
+            dialog.file = suggested.replace(Regex("""[\/:*?"<>|]"""), "_") + ".txt"
+        }
+        dialog.isVisible = true
+        val dir = dialog.directory ?: return null
+        val file = dialog.file ?: return null
+        val chosen = File(dir, file)
+        return if (save && chosen.extension.isBlank()) File(chosen.absolutePath + ".txt") else chosen
+    }
     systemLookAndFeel
     val chooser = JFileChooser().apply {
         dialogTitle = if (save) "Export playlist" else "Import a playlist"
@@ -615,6 +677,20 @@ private fun choosePlaylistFile(save: Boolean, suggested: String): File? {
 }
 
 private fun chooseFolder(): File? {
+    if (Platform.isMac) {
+        val prev = System.getProperty("apple.awt.fileDialogForDirectories")
+        try {
+            System.setProperty("apple.awt.fileDialogForDirectories", "true")
+            val dialog = java.awt.FileDialog(null as java.awt.Frame?, "Choose a folder", java.awt.FileDialog.LOAD)
+            dialog.isVisible = true
+            val dir = dialog.directory ?: return null
+            val file = dialog.file ?: return null
+            return File(dir, file).takeIf { it.isDirectory }
+        } finally {
+            if (prev == null) System.clearProperty("apple.awt.fileDialogForDirectories")
+            else System.setProperty("apple.awt.fileDialogForDirectories", prev)
+        }
+    }
     systemLookAndFeel
     val chooser = JFileChooser().apply {
         fileSelectionMode = JFileChooser.DIRECTORIES_ONLY

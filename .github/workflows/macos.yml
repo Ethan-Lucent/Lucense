@@ -108,10 +108,24 @@ jobs:
 
           app="$mount_dir/Lucense.app"
           test -x "$app/Contents/MacOS/Lucense"
+          file "$app/Contents/MacOS/Lucense" | grep -q "${{ matrix.clang_arch }}"
           test -f "$app/Contents/Resources/Lucense.icns"
+
+          echo "---- Auditing Info.plist & Mach-O linkage ----"
+          plutil -lint "$app/Contents/Info.plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist")" = "com.exo.musicplayer.lucense"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :NSHighResolutionCapable' "$app/Contents/Info.plist")" = "true"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleDocumentTypes:0:CFBundleTypeExtensions' "$app/Contents/Info.plist" | grep -q "flac"
+
           res="$app/Contents/app/resources"
           ls -la "$res"
           test -f "$res/liblucense-macos.dylib"
+          file "$res/liblucense-macos.dylib" | grep -q "${{ matrix.clang_arch }}"
+          codesign --verify --verbose "$res/liblucense-macos.dylib"
+          # Ensure the native bridge links ONLY Apple system frameworks/libraries (zero Homebrew/local deps).
+          otool -L "$res/liblucense-macos.dylib"
+          ! otool -L "$res/liblucense-macos.dylib" | grep -E "/opt/homebrew|/usr/local"
+
           for tool in yt-dlp ffmpeg qjs spotdl; do
             test -x "$res/$tool"
           done
@@ -121,6 +135,7 @@ jobs:
           "$res/ffmpeg" -hide_banner -version | head -1
           echo 'console.log("quickjs-macos-ok")' > /tmp/qjs-check.js
           "$res/qjs" /tmp/qjs-check.js
+          file "$res/spotdl"
           "$res/spotdl" --version || echo "Note: spotdl returned non-zero (arch/Rosetta check)"
 
           (cd out && shasum -a 256 *.dmg *.zip > "SHA256SUMS-macos-${{ matrix.arch }}")
