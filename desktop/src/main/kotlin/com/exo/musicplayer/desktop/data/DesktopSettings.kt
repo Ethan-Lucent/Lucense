@@ -20,12 +20,18 @@ import java.util.prefs.Preferences
  */
 object AppDirs {
     val root: File by lazy {
+        val defaultParent = when {
+            com.exo.musicplayer.desktop.system.Platform.isMac ->
+                System.getProperty("user.home") + File.separator + "Library" + File.separator + "Application Support"
+            else ->
+                System.getProperty("user.home") + File.separator + ".local" + File.separator + "share"
+        }
         home(
             File(
-                // Windows' own place; elsewhere the one Linux desktops use.
+                // Windows' own place; XDG_DATA_HOME when overridden (including tests); macOS Application Support / Linux XDG.
                 System.getenv("LOCALAPPDATA")
                     ?: System.getenv("XDG_DATA_HOME")?.takeIf { it.isNotBlank() }
-                    ?: (System.getProperty("user.home") + File.separator + ".local" + File.separator + "share")
+                    ?: defaultParent
             )
         )
     }
@@ -59,12 +65,18 @@ object AppDirs {
      * and cleaners may empty; a folder in Lucense's own on Windows.
      */
     val cache: File by lazy {
-        val base = if (com.exo.musicplayer.desktop.system.Platform.isWindows) {
-            File(root, "cache")
-        } else {
-            val xdg = System.getenv("XDG_CACHE_HOME")?.takeIf { it.isNotBlank() }
-                ?: (System.getProperty("user.home") + File.separator + ".cache")
-            File(xdg, "Lucense")
+        val base = when {
+            com.exo.musicplayer.desktop.system.Platform.isWindows -> File(root, "cache")
+            com.exo.musicplayer.desktop.system.Platform.isMac -> {
+                val parent = System.getenv("XDG_CACHE_HOME")?.takeIf { it.isNotBlank() }
+                    ?: (System.getProperty("user.home") + File.separator + "Library" + File.separator + "Caches")
+                File(parent, "Lucense")
+            }
+            else -> {
+                val xdg = System.getenv("XDG_CACHE_HOME")?.takeIf { it.isNotBlank() }
+                    ?: (System.getProperty("user.home") + File.separator + ".cache")
+                File(xdg, "Lucense")
+            }
         }
         base.also { it.mkdirs() }
     }
@@ -371,10 +383,33 @@ class DesktopSettings(
         get() = ProviderNotes.parse(prefs.get(KEY_LYRICS_OFF, ""))
         set(value) = prefs.put(KEY_LYRICS_OFF, ProviderNotes.write(value))
 
-    /** Optional personal Musixmatch usertoken; blank keeps Musixmatch inactive. */
+    /** Optional personal Musixmatch usertoken; blank keeps Musixmatch inactive. Uses macOS Keychain on Mac. */
     var musixmatchToken: String
-        get() = prefs.get(KEY_MUSIXMATCH_TOKEN, "")
-        set(value) = prefs.put(KEY_MUSIXMATCH_TOKEN, value.trim())
+        get() {
+            if (useMacKeychain) {
+                com.exo.musicplayer.desktop.system.macos.MacKeychain.get(KEY_MUSIXMATCH_TOKEN)?.let { return it }
+            }
+            return prefs.get(KEY_MUSIXMATCH_TOKEN, "")
+        }
+        set(value) {
+            val clean = value.trim()
+            if (useMacKeychain) {
+                val stored = if (clean.isEmpty()) {
+                    com.exo.musicplayer.desktop.system.macos.MacKeychain.delete(KEY_MUSIXMATCH_TOKEN)
+                } else {
+                    com.exo.musicplayer.desktop.system.macos.MacKeychain.set(KEY_MUSIXMATCH_TOKEN, clean)
+                }
+                if (stored) {
+                    // Keep plaintext prefs clear once Keychain holds the token.
+                    prefs.remove(KEY_MUSIXMATCH_TOKEN)
+                    return
+                }
+            }
+            prefs.put(KEY_MUSIXMATCH_TOKEN, clean)
+        }
+
+    private val useMacKeychain: Boolean
+        get() = com.exo.musicplayer.desktop.system.Platform.isMac && System.getenv("XDG_DATA_HOME").isNullOrBlank()
 
     /** Cover services turned off in Settings, by name. */
     var coverProvidersOff: Set<String>

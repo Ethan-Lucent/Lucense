@@ -42,9 +42,17 @@ class DesktopAudioHotplugMonitor(
     private val running = AtomicBoolean(false)
     @Volatile private var worker: Thread? = null
     @Volatile private var process: Process? = null
+    @Volatile private var macMonitor: com.exo.musicplayer.desktop.system.macos.MacAudioMonitor? = null
 
     fun start() {
         if (!running.compareAndSet(false, true)) return
+        if (Platform.isMac) {
+            val native = com.exo.musicplayer.desktop.system.macos.MacAudioMonitor(onDevicesChanged)
+            if (native.start()) {
+                macMonitor = native
+                return
+            }
+        }
         worker = thread(name = "lucense-audio-hotplug", isDaemon = true, priority = Thread.MIN_PRIORITY) {
             if (Platform.isLinux && tryLinuxPactlSubscribe()) {
                 return@thread
@@ -55,6 +63,8 @@ class DesktopAudioHotplugMonitor(
 
     fun stop() {
         if (!running.compareAndSet(true, false)) return
+        macMonitor?.stop()
+        macMonitor = null
         runCatching { process?.destroyForcibly() }
         process = null
         worker?.interrupt()
@@ -210,8 +220,12 @@ class DesktopSystemThemeProvider : ISystemThemeProvider {
     override fun systemPrefersDark(): Boolean? = when {
         Platform.isWindows -> windowsPrefersDark()
         Platform.isLinux -> linuxPrefersDark()
+        Platform.isMac -> macPrefersDark()
         else -> null
     }
+
+    private fun macPrefersDark(): Boolean? =
+        com.exo.musicplayer.desktop.system.macos.MacSystemInfo.prefersDark()
 
     private fun windowsPrefersDark(): Boolean? = runCatching {
         val value = Advapi32Util.registryGetIntValue(
@@ -256,7 +270,8 @@ class DesktopCompatibilityFacade(
     private val selectedOutputsProvider: () -> List<String>,
     private val mediaKeysActive: () -> Boolean,
     private val ignoreExternalPause: () -> Boolean,
-    private val smtcActive: () -> Boolean = { false }
+    private val smtcActive: () -> Boolean = { false },
+    private val macMediaActive: () -> Boolean = { false }
 ) : SystemCompatibilityFacade {
 
     val desktopEnvironment: DesktopEnvironment = DesktopEnvironmentDetector.detectDesktop(
@@ -288,20 +303,21 @@ class DesktopCompatibilityFacade(
         platform = when {
             Platform.isWindows -> PlatformKind.WINDOWS
             Platform.isLinux -> PlatformKind.LINUX
+            Platform.isMac -> PlatformKind.MACOS
             else -> PlatformKind.OTHER
         },
-        mediaSession = Platform.isLinux || Platform.isWindows,
+        mediaSession = Platform.isLinux || Platform.isWindows || Platform.isMac,
         mediaLibraryBrowsing = false,
         backgroundPlayback = true,
         deviceHotplug = true,
         exclusiveAudio = false,
         hardwareSampleRateSwitch = Platform.isLinux,
-        desktopNotifications = Platform.isLinux || Platform.isWindows,
-        systemThemeDetection = Platform.isWindows || Platform.isLinux,
+        desktopNotifications = Platform.isLinux || Platform.isWindows || Platform.isMac,
+        systemThemeDetection = Platform.isWindows || Platform.isLinux || Platform.isMac,
         traySupport = runCatching { java.awt.SystemTray.isSupported() }.getOrDefault(false),
         suspendRecovery = true,
         usbDacDetection = true,
-        bluetoothControls = Platform.isLinux || Platform.isWindows
+        bluetoothControls = Platform.isLinux || Platform.isWindows || Platform.isMac
     )
 
     override val audioDevices: IAudioDeviceManager = object : IAudioDeviceManager {
@@ -360,6 +376,7 @@ class DesktopCompatibilityFacade(
             add(desktopEnvironment.label)
             add(displayServer.label)
             if (Platform.isLinux) add(linuxPackage.label)
+            if (Platform.isMac) add(com.exo.musicplayer.desktop.system.macos.MacSystemInfo.architectureLabel())
             darkPref?.let { add(if (it) "System dark mode" else "System light mode") }
         }.joinToString(" · ")
 
@@ -390,14 +407,18 @@ class DesktopCompatibilityFacade(
                 HealthCheckItem(
                     name = when {
                         Platform.isLinux -> "MPRIS & media keys"
+                        Platform.isMac -> "macOS Now Playing & media controls"
                         smtcActive() -> "Windows SMTC & media controls"
                         else -> "Media keys"
                     },
-                    status = if (mediaKeysActive() || smtcActive()) HealthStatus.OK else HealthStatus.WARNING,
+                    status = if (mediaKeysActive() || smtcActive() || macMediaActive()) HealthStatus.OK else HealthStatus.WARNING,
                     detail = buildString {
-                        append(if (mediaKeysActive() || smtcActive()) "Enabled" else "Disabled in settings")
+                        append(if (mediaKeysActive() || smtcActive() || macMediaActive()) "Enabled" else "Disabled in settings")
                         if (Platform.isWindows) {
                             append(if (smtcActive()) " · System media overlay active" else " · Hotkeys only")
+                        }
+                        if (Platform.isMac) {
+                            append(if (macMediaActive()) " · MediaPlayer Now Playing active" else " · Native bridge not loaded")
                         }
                         if (Platform.isLinux && ignoreExternalPause()) {
                             append(" · External pause guard active")
@@ -447,6 +468,7 @@ class DesktopCompatibilityFacade(
 
     private fun detectAudioBackend(): AudioBackendKind = when {
         Platform.isWindows -> AudioBackendKind.DIRECTSOUND
+        Platform.isMac -> AudioBackendKind.COREAUDIO
         Platform.isLinux -> {
             val pactl = runProcess("pactl", "info")
             DesktopEnvironmentDetector.parseLinuxAudioBackend(pactl)

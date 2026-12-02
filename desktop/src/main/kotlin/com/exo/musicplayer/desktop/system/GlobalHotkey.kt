@@ -30,6 +30,7 @@ class GlobalHotkey {
 
     private var worker: Thread? = null
     private val running = AtomicBoolean(false)
+    private val macHotkey by lazy { com.exo.musicplayer.desktop.system.macos.MacGlobalHotkey() }
 
     @Volatile private var pendingKey: Int = 0
     @Volatile private var pendingModifiers: Int = 0
@@ -44,14 +45,19 @@ class GlobalHotkey {
     /**
      * Binds [virtualKey], replacing any previous binding.
      *
-     * @param virtualKey a Windows virtual-key code.
+     * @param virtualKey a Windows virtual-key code (mapped to Carbon keycodes on macOS).
      * @param onPressed invoked on the hotkey thread, so it must not block.
      */
     fun bind(virtualKey: Int, modifiers: Int = 0, onPressed: () -> Unit) {
         unbind()
         if (virtualKey == 0) return
+        if (Platform.isMac) {
+            isRegistered = macHotkey.bind(virtualKey, onPressed)
+            lastError = macHotkey.lastError
+            return
+        }
         if (!Platform.isWindows) {
-            lastError = "A global hotkey is only possible on Windows."
+            lastError = "A global hotkey is only possible on Windows and macOS."
             return
         }
 
@@ -103,6 +109,7 @@ class GlobalHotkey {
         running.set(false)
         worker?.let { runCatching { it.join(400) } }
         worker = null
+        if (Platform.isMac) macHotkey.unbind()
         isRegistered = false
     }
 }

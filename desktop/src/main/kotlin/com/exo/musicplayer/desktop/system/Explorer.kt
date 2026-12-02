@@ -26,6 +26,10 @@ object Explorer {
     }
 
     fun reveal(file: File) {
+        if (Platform.isMac) {
+            revealOnMac(file.absoluteFile)
+            return
+        }
         if (!Platform.isWindows) {
             revealOnLinux(file.absoluteFile)
             return
@@ -33,6 +37,18 @@ object Explorer {
         val started = runCatching { ProcessBuilder(arguments(file)).start() }.isSuccess
         if (!started) {
             runCatching { Desktop.getDesktop().open(file.absoluteFile.parentFile) }
+        }
+    }
+
+    private fun revealOnMac(target: File) {
+        val cmd = when {
+            target.isFile -> listOf("open", "-R", target.path)
+            target.isDirectory -> listOf("open", target.path)
+            else -> listOf("open", (target.parentFile ?: target).path)
+        }
+        val started = runCatching { ProcessBuilder(cmd).start() }.isSuccess
+        if (!started) {
+            runCatching { Desktop.getDesktop().open(if (target.isDirectory) target else target.parentFile) }
         }
     }
 

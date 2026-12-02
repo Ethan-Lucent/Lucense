@@ -98,12 +98,12 @@ class WindowShortcuts(
     private var spaceHeld = false
 
     fun preview(event: KeyEvent): Boolean {
-        if (!playbackOnly && event.type == KeyEventType.KeyDown && event.isCtrlPressed && !event.isAltPressed &&
+        if (!playbackOnly && event.type == KeyEventType.KeyDown && event.isPrimaryMod && !event.isAltPressed &&
             event.key == Key.F && actions.focusSearch()
         ) {
             return true
         }
-        if (!playbackOnly && event.type == KeyEventType.KeyDown && event.isCtrlPressed && !event.isAltPressed &&
+        if (!playbackOnly && event.type == KeyEventType.KeyDown && event.isPrimaryMod && !event.isAltPressed &&
             event.key == Key.K
         ) {
             actions.openPalette()
@@ -130,11 +130,11 @@ class WindowShortcuts(
                 true
             }
             playbackOnly -> false
-            down && event.isCtrlPressed && event.key == Key.A -> {
+            down && event.isPrimaryMod && event.key == Key.A -> {
                 actions.selectAllVisible()
                 true
             }
-            down && event.isCtrlPressed && event.key == Key.V ->
+            down && event.isPrimaryMod && event.key == Key.V ->
                 PaletteLinks.urlOf(clipboard())?.let { link ->
                     actions.openPalette(link)
                     true
@@ -149,8 +149,8 @@ class WindowShortcuts(
         // Back from an album's page. A text box takes the first Escape itself, to
         // let go of the keyboard; the next one comes here.
         if (event.key == Key.Escape) return !playbackOnly && actions.closeGroupPage()
-        if (Typing.active || event.isAltPressed || event.isMetaPressed) return false
-        if (event.isCtrlPressed) {
+        if (Typing.active || event.isAltPressed || (!Platform.isMac && event.isMetaPressed)) return false
+        if (event.isPrimaryMod) {
             return when (event.key) {
                 Key.DirectionRight -> act { actions.next() }
                 Key.DirectionLeft -> act { actions.previous() }
@@ -197,6 +197,9 @@ class WindowShortcuts(
         action()
         return true
     }
+
+    private val KeyEvent.isPrimaryMod: Boolean
+        get() = if (Platform.isMac) isMetaPressed || isCtrlPressed else isCtrlPressed
 
     private val KeyEvent.withCommandKeys: Boolean
         get() = isCtrlPressed || isAltPressed || isMetaPressed

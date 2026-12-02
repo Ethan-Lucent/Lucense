@@ -57,6 +57,17 @@ object ToolPaths {
             return File("desktop/resources/windows-x64/$name").takeIf { it.isFile }
         }
 
+    /** Native macOS Apple-frameworks bridge dylib packaged inside desktop resources (when built on macOS). */
+    val macBridgeDylib: File?
+        get() {
+            if (!Platform.isMac) return null
+            val name = "liblucense-macos.dylib"
+            bundledDir?.let { File(it, name) }?.takeIf { it.isFile }?.let { return it }
+            val arch = System.getProperty("os.arch").orEmpty().lowercase()
+            val folder = if (arch == "aarch64" || arch == "arm64") "macos-arm64" else "macos-x64"
+            return File("desktop/resources/$folder/$name").takeIf { it.isFile }
+        }
+
     /** True once a writable copy exists, i.e. the tool can update itself. */
     fun isUpdatable(name: String): Boolean = File(AppDirs.tools, name).isFile
 

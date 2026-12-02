@@ -88,6 +88,7 @@ tasks.test {
 
 /** The Linux build is made on Linux; jpackage only packages for the system it runs on. */
 val buildingOnLinux = System.getProperty("os.name").startsWith("Linux")
+val buildingOnMac = System.getProperty("os.name").lowercase().let { it.contains("mac") || it.contains("darwin") }
 
 compose.desktop {
     application {
@@ -111,6 +112,8 @@ compose.desktop {
         // So is asking the window manager to move and size it (LinuxFrame), which
         // has to hold AWT's lock on that toolkit's connection.
         if (buildingOnLinux) jvmArgs("--add-exports=java.desktop/sun.awt=ALL-UNNAMED")
+        // Use Metal GPU rendering on Apple Silicon & Intel Macs.
+        if (buildingOnMac) jvmArgs("-Dsun.java2d.metal=true")
 
         // Memory behaviour, deliberately without -Xmx.
         //
@@ -140,7 +143,7 @@ compose.desktop {
         jvmArgs("-Dkotlinx.coroutines.io.parallelism=24")
 
         nativeDistributions {
-            targetFormats(TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Deb, TargetFormat.Rpm)
+            targetFormats(TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Deb, TargetFormat.Rpm, TargetFormat.Dmg)
             packageName = "Lucense"
             // The publisher Windows lists under Apps, and the .deb's maintainer.
             vendor = "Lucense"
@@ -203,6 +206,39 @@ compose.desktop {
                     "m4a" to "audio/mp4", "aac" to "audio/aac", "wav" to "audio/x-wav", "aiff" to "audio/x-aiff"
                 )) {
                     fileAssociation(mimeType = mime, extension = extension, description = "Music")
+                }
+            }
+            macOS {
+                bundleID = "com.exo.musicplayer.lucense"
+                iconFile.set(project.layout.projectDirectory.file("icons/lucense.icns"))
+                appCategory = "public.app-category.music"
+                infoPlist {
+                    extraKeysRawXml = """
+                        <key>NSHighResolutionCapable</key>
+                        <true/>
+                        <key>CFBundleDocumentTypes</key>
+                        <array>
+                            <dict>
+                                <key>CFBundleTypeName</key>
+                                <string>Audio File</string>
+                                <key>CFBundleTypeRole</key>
+                                <string>Viewer</string>
+                                <key>LSHandlerRank</key>
+                                <string>Alternate</string>
+                                <key>CFBundleTypeExtensions</key>
+                                <array>
+                                    <string>mp3</string>
+                                    <string>flac</string>
+                                    <string>ogg</string>
+                                    <string>opus</string>
+                                    <string>m4a</string>
+                                    <string>aac</string>
+                                    <string>wav</string>
+                                    <string>aiff</string>
+                                </array>
+                            </dict>
+                        </array>
+                    """.trimIndent()
                 }
             }
         }
@@ -276,16 +312,21 @@ val packageSetup by tasks.registering(Exec::class) {
 tasks.matching { it.name == "createDistributable" || it.name == "createReleaseDistributable" }.configureEach {
     val image = (this as org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask).destinationDir
     // Kept inside the task: a value of the script itself can't go in the configuration cache.
-    val linuxTools = listOf("yt-dlp", "ffmpeg", "qjs", "spotdl")
+    val bundledTools = listOf("yt-dlp", "ffmpeg", "qjs", "spotdl")
     doLast {
         val osName = System.getProperty("os.name").lowercase()
         val isLinux = osName.contains("linux")
         val isWindows = osName.contains("windows")
-        if (!isLinux && !isWindows) return@doLast
+        val isMac = osName.contains("mac") || osName.contains("darwin")
         if (isLinux) {
             val resources = image.get().asFile.resolve("Lucense/lib/app/resources")
-            linuxTools.map { resources.resolve(it) }.filter { it.isFile }.forEach { it.setExecutable(true, false) }
+            bundledTools.map { resources.resolve(it) }.filter { it.isFile }.forEach { it.setExecutable(true, false) }
         }
+        if (isMac) {
+            val resources = image.get().asFile.resolve("Lucense.app/Contents/app/resources")
+            bundledTools.map { resources.resolve(it) }.filter { it.isFile }.forEach { it.setExecutable(true, false) }
+        }
+        if (!isLinux && !isWindows) return@doLast
 
         // A faster start: a class archive (AppCDS) for the packaged runtime on both Linux and Windows.
         //
@@ -379,6 +420,14 @@ listOf("", "Release").forEach { variant ->
             // Package the already-built app image so the Windows installer ships the AppCDS
             // class archive (runtime/bin/server/classes.jsa) too.
             appImage.set(image.flatMap { it.destinationDir.dir("Lucense") })
+        }
+    }
+    tasks.matching { it.name == "package${variant}Dmg" }.configureEach {
+        val image = tasks.named<org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask>("create${variant}Distributable")
+        (this as org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask).apply {
+            dependsOn(image)
+            // Package the already-built Lucense.app so the DMG keeps the +x bits on the bundled tools.
+            appImage.set(image.flatMap { it.destinationDir.dir("Lucense.app") })
         }
     }
 }
