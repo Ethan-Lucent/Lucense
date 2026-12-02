@@ -287,7 +287,8 @@ class KeyboardTest {
         val readsBefore = reads
         val box = onAllNodes(hasSetTextAction())[0]
         box.performSemanticsAction(SemanticsActions.RequestFocus)
-        box.performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.V) } }
+        val pasteMod = if (com.exo.musicplayer.desktop.system.Platform.isMac) Key.MetaLeft else Key.CtrlLeft
+        box.performKeyInput { withKeyDown(pasteMod) { pressKey(Key.V) } }
         waitForIdle()
         assertEquals(1, recorder.calls.size, "the window left the box's paste alone")
         assertEquals(readsBefore, reads, "the window didn't even look")
