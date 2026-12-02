@@ -458,6 +458,10 @@ internal class Downloader(
             downloadSpotify(entry, url)
             return
         }
+        if (song == null && LinkResolver.isAppleMusic(url)) {
+            downloadAppleMusic(entry, url)
+            return
+        }
 
         // A song name rather than a link: found on YouTube first, and the
         // link that was found is what yt-dlp is given.
@@ -731,6 +735,83 @@ internal class Downloader(
                         it.failed = true
                         it.status = outcome.message
                     }
+                }
+            }
+        }
+    }
+
+    /**
+     * Resolves an Apple Music song, album, or playlist directly via Apple's iTunes Lookup API
+     * and web metadata, then matches each track on YouTube ([YouTubeLinkFinder]) and downloads
+     * via yt-dlp in parallel with [DownloadArchive] resume and high-res Apple cover art.
+     */
+    private suspend fun downloadAppleMusic(entry: DownloadEntry, url: String) {
+        update(entry.id) {
+            it.status = "Reading Apple Music…"
+            it.note = "Apple Music's audio is DRM protected, so Lucense reads the track names " +
+                "and fetches the matching recordings from YouTube via yt-dlp."
+        }
+        when (val outcome = engine.readLink(url)) {
+            is PlaylistLinks.Outcome.Read -> {
+                val entries = outcome.playlist.entries
+                if (entries.size == 1) {
+                    val track = entries.first()
+                    val wanted = YouTubeLinkFinder.Wanted(
+                        title = track.title,
+                        artist = track.artist,
+                        durationMs = track.durationMs.takeIf { it > 0 }
+                    )
+                    val hint = CoverHint(
+                        query = wanted.query,
+                        artworkUrl = track.coverUrl,
+                        provider = "Apple Music"
+                    )
+                    update(entry.id) {
+                        it.display = "Apple Music · ${track.display}"
+                        it.status = "Finding it on YouTube…"
+                    }
+                    val ytUrl = findYouTubeLink(entry.id, wanted) ?: return
+                    update(entry.id) { it.status = "Starting…" }
+                    val result = fetch(ytUrl, wholePlaylist = false) { progress ->
+                        onDownloadProgress(entry.id, progress)
+                    }.result
+                    result.fold(
+                        onSuccess = { files ->
+                            update(entry.id) {
+                                it.done = true
+                                it.percent = 1f
+                                it.files = files
+                                it.status = if (files.isEmpty()) {
+                                    "Finished, but nothing was produced."
+                                } else {
+                                    "Saved ${files.size} file${if (files.size == 1) "" else "s"}"
+                                }
+                            }
+                            landed(entry.id, files, hint)
+                        },
+                        onFailure = { error ->
+                            update(entry.id) {
+                                it.done = true
+                                it.failed = true
+                                it.status = error.message ?: "Download failed."
+                            }
+                        }
+                    )
+                } else {
+                    downloadEntriesOf(
+                        entry = entry,
+                        service = "Apple Music",
+                        title = outcome.playlist.name,
+                        entries = entries,
+                        extraNote = outcome.note
+                    )
+                }
+            }
+            is PlaylistLinks.Outcome.Problem -> {
+                update(entry.id) {
+                    it.done = true
+                    it.failed = true
+                    it.status = outcome.message
                 }
             }
         }

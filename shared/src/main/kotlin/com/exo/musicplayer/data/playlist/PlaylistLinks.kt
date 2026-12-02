@@ -56,7 +56,8 @@ object PlaylistLinks {
         return when {
             host == "spotify.com" || host.endsWith(".spotify.com") || host == "spotify.link" || host == "spoti.fi" ->
                 Service.SPOTIFY
-            host == "music.apple.com" || host == "itunes.apple.com" ->
+            host == "music.apple.com" || host.endsWith(".music.apple.com") ||
+                host == "itunes.apple.com" || host.endsWith(".itunes.apple.com") ->
                 Service.APPLE_MUSIC
             host == "youtube.com" || host.endsWith(".youtube.com") || host == "youtu.be" ->
                 Service.YOUTUBE
@@ -509,70 +510,229 @@ object PlaylistLinks {
     // ---- Apple Music -------------------------------------------------------------
 
     private fun apple(link: String, proxy: Proxy?): Outcome {
-        val uri = URI(link)
+        val uri = runCatching { URI(link) }.getOrNull()
+            ?: return Outcome.Problem("That doesn't look like a valid Apple Music link.")
         val path = uri.path.orEmpty().split('/').filter { it.isNotBlank() }
-        val storefront = path.firstOrNull()?.takeIf { it.length == 2 } ?: "us"
+        val storefront = path.firstOrNull()?.takeIf { it.length == 2 && it.all(Char::isLetter) }?.lowercase() ?: "us"
+        val querySongId = uri.rawQuery.orEmpty()
+            .split('&')
+            .firstOrNull { it.startsWith("i=") }
+            ?.substringAfter('=')
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() && it.all(Char::isDigit) }
+
         return when {
-            "album" in path -> appleAlbum(path.last().removePrefix("id"), storefront, proxy)
+            "song" in path -> {
+                val songId = extractAppleNumericId(path)
+                if (songId != null) appleSong(songId, storefront, link, proxy)
+                else applePageFallback(link, proxy)
+            }
+            "album" in path && querySongId != null -> appleSong(querySongId, storefront, link, proxy)
+            "album" in path -> {
+                val albumId = extractAppleNumericId(path)
+                if (albumId != null) appleAlbum(albumId, storefront, proxy)
+                else Outcome.Problem("That Apple Music album link has no album number in it.")
+            }
             "playlist" in path -> applePlaylist(link, proxy)
-            else -> Outcome.Problem("That Apple Music link isn't a playlist or an album.")
+            else -> Outcome.Problem("That Apple Music link isn't a song, album, or playlist.")
         }
+    }
+
+    internal fun extractAppleNumericId(pathSegments: List<String>): String? =
+        pathSegments.asReversed()
+            .map { it.removePrefix("id") }
+            .firstOrNull { it.isNotEmpty() && it.all(Char::isDigit) }
+
+    private fun appleSong(songId: String, storefront: String, originalLink: String, proxy: Proxy?): Outcome {
+        val countries = if (storefront == "us") listOf("us") else listOf(storefront, "us")
+        for (country in countries) {
+            val json = Http.get(
+                "https://itunes.apple.com/lookup?id=$songId&country=" + URLEncoder.encode(country, "UTF-8"),
+                proxy = proxy
+            ) ?: continue
+            val results = runCatching { JSONObject(json).optJSONArray("results") }.getOrNull() ?: continue
+            for (i in 0 until results.length()) {
+                val r = results.optJSONObject(i) ?: continue
+                if (r.optString("wrapperType") == "track" || r.has("trackName")) {
+                    val title = cleanText(r.optString("trackName")) ?: continue
+                    val artist = cleanText(r.optString("artistName"))
+                    val durationMs = r.optLong("trackTimeMillis", 0L).coerceAtLeast(0L)
+                    val art = r.optString("artworkUrl100").takeIf { it.isNotBlank() }?.replace("100x100bb", "500x500bb")
+                    val id = r.optLong("trackId", 0L).takeIf { it > 0L }?.let { "apple:$it" } ?: "apple:$songId"
+                    val entry = PlaylistEntry(artist, title, durationMs, coverUrl = art, externalId = id)
+                    return Outcome.Read(ParsedPlaylist(entry.title, listOf(entry)))
+                }
+            }
+        }
+        return applePageFallback(originalLink, proxy)
     }
 
     private fun appleAlbum(id: String, storefront: String, proxy: Proxy?): Outcome {
         if (id.isBlank() || !id.all(Char::isDigit)) return Outcome.Problem("That Apple Music album link has no album number in it.")
-        val json = Http.get(
-            "https://itunes.apple.com/lookup?id=$id&entity=song&limit=300&country=" + URLEncoder.encode(storefront, "UTF-8"),
-            proxy = proxy
-        ) ?: return Outcome.Problem("Apple didn't answer.")
-        val results = JSONObject(json).optJSONArray("results") ?: JSONArray()
-        var name = "Apple Music album"
-        val entries = ArrayList<PlaylistEntry>()
-        for (i in 0 until results.length()) {
-            val r = results.optJSONObject(i) ?: continue
-            when (r.optString("wrapperType")) {
-                "collection" -> name = r.optString("collectionName").ifBlank { name }
-                "track" -> r.optString("trackName").takeIf { it.isNotBlank() }?.let { title ->
-                    val art = r.optString("artworkUrl100").takeIf { it.isNotBlank() }?.replace("100x100bb", "500x500bb")
-                    entries += PlaylistEntry(
-                        r.optString("artistName").takeIf { it.isNotBlank() },
-                        title,
-                        r.optLong("trackTimeMillis", 0L),
-                        coverUrl = art
-                    )
+        val countries = if (storefront == "us") listOf("us") else listOf(storefront, "us")
+        var hadReply = false
+        for (country in countries) {
+            val json = Http.get(
+                "https://itunes.apple.com/lookup?id=$id&entity=song&limit=300&country=" + URLEncoder.encode(country, "UTF-8"),
+                proxy = proxy
+            ) ?: continue
+            hadReply = true
+            val results = runCatching { JSONObject(json).optJSONArray("results") }.getOrNull() ?: continue
+            var name = "Apple Music album"
+            val entries = ArrayList<PlaylistEntry>()
+            for (i in 0 until results.length()) {
+                val r = results.optJSONObject(i) ?: continue
+                when (r.optString("wrapperType")) {
+                    "collection" -> name = cleanText(r.optString("collectionName")) ?: name
+                    "track" -> cleanText(r.optString("trackName"))?.let { title ->
+                        val art = r.optString("artworkUrl100").takeIf { it.isNotBlank() }?.replace("100x100bb", "500x500bb")
+                        val trackId = r.optLong("trackId", 0L).takeIf { it > 0L }?.let { "apple:$it" }
+                        entries += PlaylistEntry(
+                            cleanText(r.optString("artistName")),
+                            title,
+                            r.optLong("trackTimeMillis", 0L).coerceAtLeast(0L),
+                            coverUrl = art,
+                            externalId = trackId
+                        )
+                    }
                 }
             }
+            if (entries.isNotEmpty()) return Outcome.Read(ParsedPlaylist(name, entries))
         }
-        if (entries.isEmpty()) return Outcome.Problem("Apple has no songs listed for that album here.")
-        return Outcome.Read(ParsedPlaylist(name, entries))
+        return if (!hadReply) {
+            Outcome.Problem("Apple didn't answer.")
+        } else {
+            Outcome.Problem("Apple has no songs listed for that album here.")
+        }
+    }
+
+    private fun applePageFallback(link: String, proxy: Proxy?): Outcome {
+        val outcome = applePlaylist(link, proxy)
+        if (outcome is Outcome.Read && outcome.playlist.entries.isNotEmpty()) {
+            val first = outcome.playlist.entries.first()
+            return Outcome.Read(ParsedPlaylist(first.title, listOf(first)))
+        }
+        return Outcome.Problem("Couldn't read that Apple Music song.")
     }
 
     private fun applePlaylist(link: String, proxy: Proxy?): Outcome {
         val page = Http.get(link, mapOf("User-Agent" to BROWSER), proxy)
             ?: return Outcome.Problem("Apple Music didn't answer. A private playlist can't be read; share it publicly first.")
+        return parseApplePlaylistHtml(page)
+    }
+
+    /** Parses an Apple Music web page (serialized-server-data + JSON-LD fallback). */
+    internal fun parseApplePlaylistHtml(page: String): Outcome {
+        val songs = LinkedHashMap<String, PlaylistEntry>()
         val serialized = Regex(
             """<script[^>]*id="serialized-server-data"[^>]*>(.*?)</script>""",
             RegexOption.DOT_MATCHES_ALL
-        ).find(page)?.groupValues?.get(1)
-            ?: return Outcome.Problem("Apple Music's page has changed and couldn't be read.")
-        val songs = LinkedHashMap<String, PlaylistEntry>()
-        walk(JSONArray("[$serialized]")) { node ->
-            val kind = node.optJSONObject("contentDescriptor")?.optString("kind")
-            if (kind == "song" && node.has("title") && node.has("artistName")) {
-                val id = node.optJSONObject("contentDescriptor")?.optJSONObject("identifiers")?.optString("storeAdamID")
-                val title = node.optString("title")
-                val key = id?.takeIf { it.isNotBlank() } ?: "$title|${node.optString("artistName")}"
-                if (title.isNotBlank() && key !in songs) {
-                    songs[key] = PlaylistEntry(node.optString("artistName").takeIf { it.isNotBlank() }, title, node.optLong("duration", 0L))
+        ).find(page)?.groupValues?.get(1)?.trim()
+
+        if (!serialized.isNullOrEmpty()) {
+            val root = runCatching { org.json.JSONTokener(serialized).nextValue() }.getOrNull()
+            walk(root) { node ->
+                val cd = node.optJSONObject("contentDescriptor")
+                val kind = cd?.optString("kind")
+                if (kind == "song" && node.has("title")) {
+                    val title = cleanText(node.optString("title")) ?: return@walk
+                    val artist = cleanText(node.optString("artistName"))
+                        ?: node.optJSONArray("subtitleLinks")?.optJSONObject(0)?.optString("title")?.let(::cleanText)
+                    val adamId = cd.optJSONObject("identifiers")?.optString("storeAdamID")?.takeIf { it.isNotBlank() }
+                    val key = adamId ?: "$title|${artist.orEmpty()}"
+                    if (key !in songs) {
+                        val art = extractAppleArtworkUrl(node.optJSONObject("artwork"))
+                        songs[key] = PlaylistEntry(
+                            artist = artist,
+                            title = title,
+                            durationMs = node.optLong("duration", 0L).coerceAtLeast(0L),
+                            coverUrl = art,
+                            externalId = adamId?.let { "apple:$it" }
+                        )
+                    }
+                    return@walk
+                }
+                // Newer Apple Music API song objects: { type: "songs", id: "...", attributes: { name, artistName, ... } }
+                if (node.optString("type") == "songs" && node.has("attributes")) {
+                    val attrs = node.optJSONObject("attributes") ?: return@walk
+                    val title = cleanText(attrs.optString("name")) ?: return@walk
+                    val artist = cleanText(attrs.optString("artistName"))
+                    val adamId = node.optString("id").takeIf { it.isNotBlank() }
+                    val key = adamId ?: "$title|${artist.orEmpty()}"
+                    if (key !in songs) {
+                        val art = extractAppleArtworkUrl(attrs.optJSONObject("artwork"))
+                        songs[key] = PlaylistEntry(
+                            artist = artist,
+                            title = title,
+                            durationMs = attrs.optLong("durationInMillis", 0L).coerceAtLeast(0L),
+                            coverUrl = art,
+                            externalId = adamId?.let { "apple:$it" }
+                        )
+                    }
                 }
             }
         }
+
+        // JSON-LD fallback (<script type="application/ld+json"> with "@type": "MusicPlaylist")
+        if (songs.isEmpty()) {
+            val ldRegex = Regex(
+                """<script[^>]*type="application/ld\+json"[^>]*>(.*?)</script>""",
+                RegexOption.DOT_MATCHES_ALL
+            )
+            for (match in ldRegex.findAll(page)) {
+                val obj = runCatching { JSONObject(match.groupValues[1].trim()) }.getOrNull() ?: continue
+                val tracks = obj.optJSONArray("track") ?: continue
+                for (i in 0 until tracks.length()) {
+                    val t = tracks.optJSONObject(i) ?: continue
+                    val title = cleanText(t.optString("name")) ?: continue
+                    val artistObj = t.opt("byArtist")
+                    val artist = when (artistObj) {
+                        is JSONObject -> cleanText(artistObj.optString("name"))
+                        is JSONArray -> cleanText(artistObj.optJSONObject(0)?.optString("name"))
+                        is String -> cleanText(artistObj)
+                        else -> null
+                    }
+                    val url = t.optString("url")
+                    val adamId = url.substringAfterLast('/').takeIf { it.isNotEmpty() && it.all(Char::isDigit) }
+                    val key = adamId ?: "$title|${artist.orEmpty()}"
+                    if (key !in songs) {
+                        songs[key] = PlaylistEntry(
+                            artist = artist,
+                            title = title,
+                            durationMs = parseIsoDurationMs(t.optString("duration")),
+                            externalId = adamId?.let { "apple:$it" }
+                        )
+                    }
+                }
+            }
+        }
+
         val name = Regex(""""@type"\s*:\s*"MusicPlaylist"\s*,\s*"name"\s*:\s*"((?:[^"\\]|\\.)*)"""").find(page)?.groupValues?.get(1)
             ?.let { runCatching { JSONArray("[\"$it\"]").getString(0) }.getOrNull() }
             ?: Regex("""<meta property="og:title" content="([^"]*)"""").find(page)?.groupValues?.get(1)?.let(::unescape)
             ?: "Apple Music playlist"
         if (songs.isEmpty()) return Outcome.Problem("That Apple Music playlist has no songs that can be read.")
         return Outcome.Read(ParsedPlaylist(name, songs.values.toList()))
+    }
+
+    private fun extractAppleArtworkUrl(artwork: JSONObject?): String? {
+        if (artwork == null) return null
+        val raw = artwork.optJSONObject("dictionary")?.optString("url")?.takeIf { it.isNotBlank() }
+            ?: artwork.optString("url").takeIf { it.isNotBlank() }
+            ?: return null
+        return raw
+            .replace("{w}", "500")
+            .replace("{h}", "500")
+            .replace("{f}", "jpg")
+            .replace("{c}", "bb")
+    }
+
+    private fun parseIsoDurationMs(iso: String): Long {
+        val m = Regex("""PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?""").find(iso.trim()) ?: return 0L
+        val h = m.groupValues[1].toLongOrNull() ?: 0L
+        val min = m.groupValues[2].toLongOrNull() ?: 0L
+        val s = m.groupValues[3].toLongOrNull() ?: 0L
+        return ((h * 3600L) + (min * 60L) + s) * 1000L
     }
 
     private fun walk(node: Any?, visit: (JSONObject) -> Unit) {

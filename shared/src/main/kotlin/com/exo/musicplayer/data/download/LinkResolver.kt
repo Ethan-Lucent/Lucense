@@ -11,7 +11,15 @@ sealed interface ResolvedLink {
      * The service can't be downloaded from, but its metadata was readable, so
      * the track is looked up by name instead.
      */
-    data class Search(val query: String, val display: String, val note: String) : ResolvedLink
+    data class Search(
+        val query: String,
+        val display: String,
+        val note: String,
+        val artist: String? = null,
+        val title: String? = null,
+        val durationMs: Long? = null,
+        val coverUrl: String? = null
+    ) : ResolvedLink
 
     data class Unsupported(val reason: String) : ResolvedLink
 }
@@ -47,6 +55,14 @@ object LinkResolver {
 
     private fun isSpotifyHost(host: String): Boolean =
         host == "spotify.com" || host.endsWith(".spotify.com") || host == "spotify.link" || host == "spoti.fi"
+
+    /** An Apple Music or iTunes link (`music.apple.com`, `geo.music.apple.com`, `itunes.apple.com`). */
+    fun isAppleMusic(url: String): Boolean =
+        isAppleMusicHost(runCatching { java.net.URI(url.trim()).host.orEmpty().lowercase() }.getOrDefault(""))
+
+    private fun isAppleMusicHost(host: String): Boolean =
+        host == "music.apple.com" || host.endsWith(".music.apple.com") ||
+            host == "itunes.apple.com" || host.endsWith(".itunes.apple.com")
 
     /** A SoundCloud link, including `on.soundcloud.com` mobile share links. */
     fun isSoundCloud(url: String): Boolean =
@@ -87,12 +103,38 @@ object LinkResolver {
 
         return when {
             isSpotifyHost(host) -> resolveSpotify(url)
+            isAppleMusicHost(host) -> resolveAppleMusic(url)
             isSoundCloudHost(host) -> ResolvedLink.Direct(url, "SoundCloud")
             isYouTubeHost(host) -> ResolvedLink.Direct(url, "YouTube")
             host.contains("bandcamp.com") -> ResolvedLink.Direct(url, "Bandcamp")
             // yt-dlp supports well over a thousand sites; anything unrecognised
             // is worth handing over rather than refusing up front.
             else -> ResolvedLink.Direct(url, "link")
+        }
+    }
+
+    private fun resolveAppleMusic(url: String): ResolvedLink {
+        return when (val outcome = com.exo.musicplayer.data.playlist.PlaylistLinks.readBlocking(url)) {
+            is com.exo.musicplayer.data.playlist.PlaylistLinks.Outcome.Read -> {
+                val entries = outcome.playlist.entries
+                if (entries.isEmpty()) {
+                    ResolvedLink.Unsupported("Couldn't find any songs in that Apple Music link.")
+                } else {
+                    val entry = entries.first()
+                    val query = listOfNotNull(entry.artist?.takeIf { it.isNotBlank() }, entry.title).joinToString(" ")
+                    ResolvedLink.Search(
+                        query = query,
+                        display = entry.display,
+                        note = "Apple Music can't be downloaded from directly, so this fetches the matching recording from YouTube.",
+                        artist = entry.artist,
+                        title = entry.title,
+                        durationMs = entry.durationMs.takeIf { it > 0L },
+                        coverUrl = entry.coverUrl
+                    )
+                }
+            }
+            is com.exo.musicplayer.data.playlist.PlaylistLinks.Outcome.Problem ->
+                ResolvedLink.Unsupported(outcome.message)
         }
     }
 
@@ -106,7 +148,11 @@ object LinkResolver {
                 query = query,
                 display = entry.display,
                 note = "Spotify can't be downloaded from directly, so this searches for " +
-                    "the same track elsewhere. Check the result is the version you wanted."
+                    "the same track elsewhere. Check the result is the version you wanted.",
+                artist = entry.artist,
+                title = entry.title,
+                durationMs = entry.durationMs.takeIf { it > 0L },
+                coverUrl = entry.coverUrl
             )
         }
 

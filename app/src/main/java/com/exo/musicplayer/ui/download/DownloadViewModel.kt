@@ -239,10 +239,12 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
                 return@launch
             }
 
-            // Spotify or Apple Music playlist/album links read directly via shared PlaylistLinks
+            // Spotify or Apple Music links (songs, albums, and playlists) read directly via PlaylistLinks
             val service = PlaylistLinks.serviceOf(input)
-            if (service != null && service != PlaylistLinks.Service.SOUNDCLOUD && PaletteLinkClassifier.isList(input)) {
-                _state.value = _state.value.copy(stage = "Reading ${service.label} list…")
+            if (service == PlaylistLinks.Service.APPLE_MUSIC ||
+                (service != null && service != PlaylistLinks.Service.SOUNDCLOUD && PaletteLinkClassifier.isList(input))
+            ) {
+                _state.value = _state.value.copy(stage = "Reading ${service.label}…")
                 when (val read = readPlaylistLink(input)) {
                     is PlaylistLinks.Outcome.Read -> {
                         val reqs = read.playlist.entries.map { e ->
@@ -250,7 +252,7 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
                                 downloadUrl = e.link,
                                 artist = e.artist,
                                 title = e.title,
-                                durationMs = e.durationMs,
+                                durationMs = e.durationMs.takeIf { it > 0L },
                                 coverUrl = e.coverUrl
                             )
                         }
@@ -557,6 +559,7 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
         coverUrlHint: String? = null
     ): ItemOutcome {
         var directPeekUrl: String? = null
+        var resolvedCoverHint: String? = coverUrlHint
         val picked: Picked = if (downloader.looksLikeUrl(input)) {
             _state.value = _state.value.copy(stage = "Reading the link…")
             updateEntry(entryId) { it.copy(status = "Reading the link…") }
@@ -566,13 +569,20 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
                     Picked(resolved.url, null, null)
                 }
 
-                is ResolvedLink.Search ->
-                    when (val found = findLink(YouTubeLinkFinder.Wanted(title = resolved.query))) {
+                is ResolvedLink.Search -> {
+                    if (!resolved.coverUrl.isNullOrBlank()) resolvedCoverHint = resolved.coverUrl
+                    val searchWanted = YouTubeLinkFinder.Wanted(
+                        title = resolved.title ?: resolved.query,
+                        artist = resolved.artist,
+                        durationMs = resolved.durationMs
+                    )
+                    when (val found = findLink(searchWanted)) {
                         is LinkResult.Ok -> found.picked.copy(
                             note = listOfNotNull(resolved.note, found.picked.note).joinToString("\n")
                         )
                         is LinkResult.None -> return ItemOutcome.Failed(found.message, found.offerUpdate)
                     }
+                }
 
                 is ResolvedLink.Unsupported -> return ItemOutcome.Failed(resolved.reason, offerUpdate = false)
             }
@@ -655,7 +665,7 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
                                 genre = mergedGenre
                             )
                         }
-                        val bestArtHint = outcome.artworkUrl?.takeIf { it.isNotBlank() } ?: coverUrlHint
+                        val bestArtHint = outcome.artworkUrl?.takeIf { it.isNotBlank() } ?: resolvedCoverHint
                         val coverNote = when {
                             !prefs.downloadEmbedArt.value -> null
                             importedTrack.artPath != null -> "Cover added"
