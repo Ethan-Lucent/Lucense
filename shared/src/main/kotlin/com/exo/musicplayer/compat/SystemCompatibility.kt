@@ -5,6 +5,7 @@ enum class PlatformKind(val label: String) {
     ANDROID("Android"),
     LINUX("Linux"),
     WINDOWS("Windows"),
+    MACOS("macOS"),
     OTHER("Other")
 }
 
@@ -20,6 +21,7 @@ enum class AudioBackendKind(val label: String) {
     WASAPI_SHARED("WASAPI (Shared)"),
     WASAPI_EXCLUSIVE("WASAPI (Exclusive)"),
     DIRECTSOUND("DirectSound"),
+    COREAUDIO("CoreAudio"),
     JAVA_SOUND("Java Sound"),
     UNKNOWN("Unknown")
 }
@@ -163,6 +165,7 @@ enum class DesktopEnvironment(val label: String) {
     HYPRLAND("Hyprland"),
     SWAY("Sway"),
     WINDOWS("Windows"),
+    MACOS("macOS Aqua"),
     GENERIC_FREEDESKTOP("Freedesktop"),
     UNKNOWN("Unknown")
 }
@@ -171,6 +174,7 @@ enum class DisplayServer(val label: String) {
     WAYLAND("Wayland"),
     X11("X11"),
     WIN32("Win32"),
+    QUARTZ("Quartz / Metal"),
     UNKNOWN("Unknown")
 }
 
@@ -189,6 +193,9 @@ object DesktopEnvironmentDetector {
         desktopSession: String? = null
     ): DesktopEnvironment {
         if (osName.startsWith("Windows", ignoreCase = true)) return DesktopEnvironment.WINDOWS
+        if (osName.startsWith("Mac", ignoreCase = true) || osName.contains("Darwin", ignoreCase = true)) {
+            return DesktopEnvironment.MACOS
+        }
         val combined = listOfNotNull(xdgCurrentDesktop, desktopSession)
             .joinToString(":")
             .lowercase()
@@ -214,6 +221,9 @@ object DesktopEnvironmentDetector {
         x11Display: String? = null
     ): DisplayServer {
         if (osName.startsWith("Windows", ignoreCase = true)) return DisplayServer.WIN32
+        if (osName.startsWith("Mac", ignoreCase = true) || osName.contains("Darwin", ignoreCase = true)) {
+            return DisplayServer.QUARTZ
+        }
         val session = xdgSessionType?.trim()?.lowercase().orEmpty()
         return when {
             session == "wayland" || !waylandDisplay.isNullOrBlank() -> DisplayServer.WAYLAND

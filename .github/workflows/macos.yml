@@ -1,0 +1,153 @@
+# The macOS build (Apple Silicon arm64 + Intel x64).
+# Compiles Lucense's native Apple-frameworks bridge (liblucense-macos.dylib),
+# bundles macOS CLI tools, runs unit + native bridge tests, packages .dmg and
+# portable .zip archives, smoke-checks every bundled binary inside the mounted
+# DMG, and attaches release files on v* tags (or manual tag dispatch).
+name: macOS
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Optional release tag to build and attach macOS files to (e.g. v1.59.10). Leave blank to test-build current branch."
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-15
+            clang_arch: arm64
+          - arch: x64
+            runner: macos-15-intel
+            clang_arch: x86_64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Which release
+        run: |
+          version=$(grep '^lucenseVersion=' gradle.properties | cut -d= -f2 | tr -d '\r')
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          tag="${{ inputs.tag }}"
+          if [ -z "$tag" ] && [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            tag="${GITHUB_REF#refs/tags/}"
+          fi
+          echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
+          echo "Building Lucense $version for macos-${{ matrix.arch }} (release tag: ${tag:-none})"
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: "8.9"
+
+      - name: Fetch bundled macOS tools (${{ matrix.arch }})
+        run: bash tools/fetch-tools.sh "macos-${{ matrix.arch }}"
+
+      - name: Build native macOS bridge (liblucense-macos.dylib)
+        run: |
+          dest="desktop/resources/macos-${{ matrix.arch }}"
+          mkdir -p "$dest"
+          clang++ -std=c++17 -fobjc-arc -ObjC++ -dynamiclib -O2 -Wall -Wextra \
+            -arch "${{ matrix.clang_arch }}" \
+            -mmacosx-version-min=11.0 \
+            -framework Foundation \
+            -framework AppKit \
+            -framework MediaPlayer \
+            -framework CoreAudio \
+            -framework IOKit \
+            -framework Carbon \
+            -framework Security \
+            -framework UserNotifications \
+            -o "$dest/liblucense-macos.dylib" \
+            desktop/native/lucense_macos.mm
+          codesign --force --sign - "$dest/liblucense-macos.dylib"
+          file "$dest/liblucense-macos.dylib"
+          ls -lh "$dest"
+
+      - name: Run unit & native macOS bridge tests
+        run: gradle :shared:test :desktop:test --console=plain
+
+      - name: Package Lucense.app and DMG
+        run: gradle :desktop:createDistributable :desktop:packageDmg --console=plain
+
+      - name: Verify DMG, bundled tools, and assemble release files
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          dmg_src=$(ls desktop/build/compose/binaries/main/dmg/*.dmg | head -1)
+          dmg_out="out/Lucense-${VERSION}-macos-${{ matrix.arch }}.dmg"
+          zip_out="out/Lucense-${VERSION}-macos-${{ matrix.arch }}.zip"
+          cp "$dmg_src" "$dmg_out"
+
+          app_dir="desktop/build/compose/binaries/main/app/Lucense.app"
+          test -d "$app_dir"
+          ditto -c -k --sequesterRsrc --keepParent "$app_dir" "$zip_out"
+
+          # Mount the DMG and smoke-test Lucense.app + every bundled binary.
+          mount_dir="/tmp/lucense-dmg-${{ matrix.arch }}"
+          mkdir -p "$mount_dir"
+          cleanup() { hdiutil detach "$mount_dir" -force >/dev/null 2>&1 || true; }
+          trap cleanup EXIT
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount_dir" "$dmg_out"
+
+          app="$mount_dir/Lucense.app"
+          test -x "$app/Contents/MacOS/Lucense"
+          test -f "$app/Contents/Resources/Lucense.icns"
+          res="$app/Contents/app/resources"
+          ls -la "$res"
+          test -f "$res/liblucense-macos.dylib"
+          for tool in yt-dlp ffmpeg qjs spotdl; do
+            test -x "$res/$tool"
+          done
+
+          echo "---- Smoke-checking bundled macOS tools ----"
+          "$res/yt-dlp" --version
+          "$res/ffmpeg" -hide_banner -version | head -1
+          echo 'console.log("quickjs-macos-ok")' > /tmp/qjs-check.js
+          "$res/qjs" /tmp/qjs-check.js
+          "$res/spotdl" --version || echo "Note: spotdl returned non-zero (arch/Rosetta check)"
+
+          (cd out && shasum -a 256 *.dmg *.zip > "SHA256SUMS-macos-${{ matrix.arch }}")
+          (cd out && shasum -a 256 -c "SHA256SUMS-macos-${{ matrix.arch }}")
+          ls -lh out
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: lucense-macos-${{ matrix.arch }}
+          path: out/
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: test-reports-macos-${{ matrix.arch }}
+          path: desktop/build/reports/tests/
+
+      - name: Attach macOS assets to GitHub Release
+        if: env.RELEASE_TAG != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Wait briefly if the release is being created concurrently by a tag push.
+          for i in 1 2 3 4 5 6; do
+            if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+              break
+            fi
+            sleep 5
+          done
+          gh release upload "$RELEASE_TAG" out/* --clobber

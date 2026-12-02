@@ -1985,12 +1985,35 @@ class DesktopController(parent: CoroutineScope) {
     /** Windows 10/11 SMTC media overlay & taskbar controls bound to the main HWND. */
     private val windowsSmtc: WindowsSmtc? = if (!Platform.isWindows) null else WindowsSmtc(desktopMediaActions)
 
+    /** macOS native Now Playing & Remote Command Center integration (MediaPlayer.framework). */
+    private val macMediaControls: com.exo.musicplayer.desktop.system.macos.MacMediaControls? =
+        if (!Platform.isMac) null else com.exo.musicplayer.desktop.system.macos.MacMediaControls(desktopMediaActions)
+
+    /** macOS native IOKit power assertion + NSWorkspace sleep/wake monitor. */
+    private val macPowerManager: com.exo.musicplayer.desktop.system.macos.MacPowerManager? =
+        if (!Platform.isMac) null else com.exo.musicplayer.desktop.system.macos.MacPowerManager(
+            onWillSleep = {
+                scope.launch {
+                    if (engine.status.value.playing) {
+                        System.err.println("Lucense: pausing playback before macOS sleep")
+                        togglePlay()
+                    }
+                }
+            },
+            onDidWake = {
+                System.err.println("Lucense: macOS wake detected; refreshing audio outputs")
+                refreshOutputs(reopenDefaultIfPlaying = true)
+            }
+        )
+
     fun attachWindow(window: java.awt.Window) {
         attachedWindow = window
-        if (Platform.isWindows) applyMediaKeys()
+        if (Platform.isWindows || Platform.isMac) applyMediaKeys()
     }
 
     private val songNotifications: SongNotifications? = if (Platform.isLinux) SongNotifications() else null
+    private val macNotifications: com.exo.musicplayer.desktop.system.macos.MacNotifications? =
+        if (Platform.isMac) com.exo.musicplayer.desktop.system.macos.MacNotifications() else null
 
     private val notifySongsState = mutableStateOf(settings.notifySongs)
 
@@ -2005,12 +2028,15 @@ class DesktopController(parent: CoroutineScope) {
     /** The song last announced, so each is announced once. */
     private var notifiedKey: String? = null
 
-    /** Tells the Linux (MPRIS) or Windows (SMTC) desktop what is playing, for OS media controls. */
+    /** Tells the Linux (MPRIS), Windows (SMTC), or macOS (MediaPlayer) desktop what is playing. */
     private fun tellDesktopPlayer() {
+        val status = engine.status.value
+        macPowerManager?.setPreventIdleSleep(status.playing)
         val bus = mpris
         val smtc = windowsSmtc
-        if (bus == null && (smtc == null || !smtc.running)) return
-        val status = engine.status.value
+        val macMedia = macMediaControls
+        val anyMedia = bus != null || (smtc != null && smtc.running) || (macMedia != null && macMedia.running)
+        if (!anyMedia && !notifySongs) return
         val track = status.track
         val key = track?.file?.absolutePath
         val coverPath = key?.let { desktopCovers[it] }
@@ -2047,11 +2073,24 @@ class DesktopController(parent: CoroutineScope) {
             positionMs = status.positionMs,
             durationMs = durationMs
         )
+        macMedia?.update(
+            playing = status.playing,
+            hasTrack = track != null,
+            canPrevious = hasNextIn(forward = false),
+            canNext = hasNextIn(forward = true),
+            title = track?.title.orEmpty(),
+            artist = track?.displayArtist.orEmpty(),
+            album = track?.album.orEmpty(),
+            coverPath = coverPath.orEmpty(),
+            positionMs = status.positionMs,
+            durationMs = durationMs
+        )
         // Once per song, while it plays - not for the one put back at startup - and
         // once its cover has been looked for: null is "not yet", blank is "none".
         if (notifySongs && track != null && key != null && key != notifiedKey && status.playing && coverPath != null) {
             notifiedKey = key
             songNotifications?.show(track.title, track.displayArtist, coverUri)
+            macNotifications?.show(track.title, track.displayArtist, coverPath)
         }
         if (track != null && key != null && coverPath == null) {
             if (desktopCovers.size > DESKTOP_COVERS_KEPT * 2) desktopCovers.clear()
@@ -2101,6 +2140,14 @@ class DesktopController(parent: CoroutineScope) {
             if (!mediaKeysEnabled) {
                 bus.stop()
             } else if (bus.start()) {
+                tellDesktopPlayer()
+            }
+            return
+        }
+        macMediaControls?.let { mac ->
+            if (!mediaKeysEnabled) {
+                mac.stop()
+            } else if (mac.start()) {
                 tellDesktopPlayer()
             }
             return
@@ -5794,7 +5841,8 @@ class DesktopController(parent: CoroutineScope) {
             selectedOutputsProvider = { selectedOutputs },
             mediaKeysActive = { mediaKeysEnabled },
             ignoreExternalPause = { ignoreExternalPause },
-            smtcActive = { windowsSmtc?.running == true }
+            smtcActive = { windowsSmtc?.running == true },
+            macMediaActive = { macMediaControls?.running == true }
         )
     }
 
@@ -5923,6 +5971,7 @@ class DesktopController(parent: CoroutineScope) {
         }
         audioHotplug.start()
         wakeMonitor.start()
+        macPowerManager?.start()
         pushVolume()
         engine.crossfadeMs = settings.crossfadeMs
         applyDuckBinding()
@@ -5953,6 +6002,7 @@ class DesktopController(parent: CoroutineScope) {
         lanSyncServer.stop()
         audioHotplug.stop()
         wakeMonitor.stop()
+        macPowerManager?.stop()
         presence.stop()
         watcher.stop()
         preview.release()
@@ -5962,6 +6012,7 @@ class DesktopController(parent: CoroutineScope) {
         rememberPlace(syncQueue = true)
         mediaKeys.unbind()
         windowsSmtc?.stop()
+        macMediaControls?.stop()
         hotkey.unbind()
         // Close MPRIS D-Bus cleanly on Linux so dbus-java's non-daemon threads never leave a zombie JVM.
         mpris?.stop()

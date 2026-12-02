@@ -65,8 +65,23 @@ object OwnSignIn {
      * The default browser, as Windows opens a web link; Edge, or another
      * Chrome-family browser, when the default is one this can't use.
      */
-    fun browser(): Browser? =
-        if (Platform.isWindows) defaultBrowser() ?: fallback() else linuxDefaultBrowser() ?: linuxFallback()
+    fun browser(): Browser? = when {
+        Platform.isWindows -> defaultBrowser() ?: fallback()
+        Platform.isMac -> macFallback()
+        else -> linuxDefaultBrowser() ?: linuxFallback()
+    }
+
+    private fun macFallback(): Browser? {
+        val candidates = listOf(
+            Browser("Chrome", File("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"), Family.CHROMIUM),
+            Browser("Brave", File("/Applications/Brave Browser.app/Contents/MacOS/Brave Browser"), Family.CHROMIUM),
+            Browser("Microsoft Edge", File("/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"), Family.CHROMIUM),
+            Browser("Vivaldi", File("/Applications/Vivaldi.app/Contents/MacOS/Vivaldi"), Family.CHROMIUM),
+            Browser("Opera", File("/Applications/Opera.app/Contents/MacOS/Opera"), Family.CHROMIUM),
+            Browser("Firefox", File("/Applications/Firefox.app/Contents/MacOS/firefox"), Family.FIREFOX)
+        )
+        return candidates.firstOrNull { it.exe.isFile }
+    }
 
     private fun defaultBrowser(): Browser? = runCatching {
         val progId = Advapi32Util.registryGetStringValue(
@@ -644,11 +659,30 @@ object OwnSignIn {
 
     /**
      * The processes started with [profile] in their command line, and their
-     * arguments, read from /proc. Linux only; this one isn't among them.
+     * arguments. Reads /proc on Linux and `ps` on macOS; this one isn't among them.
      */
     private fun processesUsing(profile: File): List<Pair<Long, List<String>>> {
         val path = profile.absolutePath
         val self = ProcessHandle.current().pid()
+        if (Platform.isMac) {
+            val out = runCatching {
+                val p = ProcessBuilder("ps", "-ax", "-o", "pid=,args=")
+                    .redirectErrorStream(true).start()
+                val text = p.inputStream.bufferedReader().readText()
+                p.waitFor(5, TimeUnit.SECONDS)
+                text
+            }.getOrNull() ?: return emptyList()
+            return out.lineSequence().mapNotNull { raw ->
+                val line = raw.trim()
+                if (line.isEmpty() || path !in line) return@mapNotNull null
+                val sp = line.indexOfFirst(Char::isWhitespace)
+                if (sp <= 0) return@mapNotNull null
+                val pid = line.substring(0, sp).toLongOrNull() ?: return@mapNotNull null
+                if (pid == self) return@mapNotNull null
+                val args = line.substring(sp).trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+                pid to args
+            }.toList()
+        }
         return File("/proc").listFiles { file -> file.name.all(Char::isDigit) }.orEmpty().mapNotNull { folder ->
             val pid = folder.name.toLongOrNull() ?: return@mapNotNull null
             if (pid == self) return@mapNotNull null

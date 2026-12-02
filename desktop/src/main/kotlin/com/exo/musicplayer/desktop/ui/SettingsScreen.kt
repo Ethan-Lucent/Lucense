@@ -139,6 +139,8 @@ internal val settingsIndex: List<SettingEntry> = buildList {
     add(SettingEntry("Show the mini player while it's in the tray", "small window on top", playback))
     if (Platform.isWindows) {
         add(SettingEntry("Offer Lucense for music files in Explorer", "open with default app", playback))
+    }
+    if (Platform.isWindows || Platform.isMac) {
         add(SettingEntry("Game ducking", "turn the music down with a hotkey while gaming", playback, true) { it.duckEnabled })
     }
     add(SettingEntry("Theme", "Dark or light, accent colour, swatches, light mode, dark mode", look))
@@ -164,7 +166,7 @@ internal val settingsIndex: List<SettingEntry> = buildList {
     add(SettingEntry("Downloads folder", "where downloaded songs go", downloads))
     add(SettingEntry("Write tags and cover art into files", "leave your files untouched", downloads))
     add(SettingEntry("Proxy", "connect through a proxy, socks, http, vpn", downloads, true) { it.proxyChanged() })
-    if (Platform.isLinux) add(SettingEntry("Show each song as it starts", "desktop notification", links))
+    if (Platform.isLinux || Platform.isMac) add(SettingEntry("Show each song as it starts", "desktop notification", links))
     add(SettingEntry("Show what you're playing on Discord", "rich presence, sharing", links))
     add(SettingEntry("Scrobbling (Last.fm & ListenBrainz)", "scrobble last.fm listenbrainz history now playing", links))
     add(SettingEntry("Keyboard shortcuts", "keys, hotkeys", SettingsTab.KEYS))
@@ -286,7 +288,7 @@ fun SettingsScreen(controller: DesktopController, onChooseFolder: () -> File?) {
                         ProxySettings(controller)
                     }
                     SettingsTab.INTEGRATIONS -> {
-                        if (Platform.isLinux) DesktopNotificationSettings(controller)
+                        if (Platform.isLinux || Platform.isMac) DesktopNotificationSettings(controller)
                         SharingSettings(controller)
                         ScrobblingSettings(controller)
                     }
@@ -663,8 +665,8 @@ private fun AppearanceSettings(controller: DesktopController) {
 @Composable
 private fun GameDuckingSettings(controller: DesktopController) {
 
-    // A global hotkey is a Windows thing; Linux desktops keep the keyboard to themselves.
-    if (Platform.isWindows && rowShown(Advanced.on, controller.duckEnabled)) {
+    // Global hotkeys use Win32 RegisterHotKey on Windows and Carbon RegisterEventHotKey on macOS.
+    if ((Platform.isWindows || Platform.isMac) && rowShown(Advanced.on, controller.duckEnabled)) {
 
         Panel(Modifier.fillMaxWidth()) {
             SectionTitle("Game ducking")
@@ -807,12 +809,15 @@ private fun PlaybackOptionsSettings(controller: DesktopController) {
         CheckRow(
             label = "Media keys",
             checked = controller.mediaKeysEnabled,
-            note = if (Platform.isWindows) {
-                "Play, pause, next and previous on the keyboard, from anywhere. " +
-                    "While this is on, other players won't see those keys."
-            } else {
-                "Play, pause, next and previous on the keyboard, and Lucense in the desktop's " +
-                    "media controls with the song playing and its cover."
+            note = when {
+                Platform.isWindows ->
+                    "Play, pause, next and previous on the keyboard, from anywhere. " +
+                        "While this is on, other players won't see those keys."
+                Platform.isMac ->
+                    "Play, pause, next and previous on the keyboard when supported by macOS."
+                else ->
+                    "Play, pause, next and previous on the keyboard, and Lucense in the desktop's " +
+                        "media controls with the song playing and its cover."
             }
         ) { controller.mediaKeysEnabled = it }
         if (Platform.isLinux) {
@@ -1495,11 +1500,12 @@ private fun ProxySettings(controller: DesktopController) {
         when (proxy.mode) {
             ProxyMode.SYSTEM ->
                 Hint(
-                    if (Platform.isWindows) {
-                        "Follows Windows: Settings, Network & internet, Proxy."
-                    } else {
-                        // Java's system proxy on Linux is GNOME's; it doesn't read http_proxy.
-                        "Follows the desktop's proxy: Settings, Network, Network Proxy (GNOME)."
+                    when {
+                        Platform.isWindows -> "Follows Windows: Settings, Network & internet, Proxy."
+                        Platform.isMac -> "Follows macOS: System Settings, Network, Proxies."
+                        else ->
+                            // Java's system proxy on Linux is GNOME's; it doesn't read http_proxy.
+                            "Follows the desktop's proxy: Settings, Network, Network Proxy (GNOME)."
                     }
                 )
             ProxyMode.DIRECT ->

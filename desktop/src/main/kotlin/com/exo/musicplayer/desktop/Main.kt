@@ -105,6 +105,11 @@ import com.exo.musicplayer.desktop.system.Platform
  * animations and shadow.
  */
 fun main(args: Array<String>) {
+    if (Platform.isMac) {
+        // Set before AWT/Swing initializes so macOS menu bar & Dock show "Lucense" and follow system appearance.
+        System.setProperty("apple.awt.application.name", "Lucense")
+        System.setProperty("apple.awt.application.appearance", "system")
+    }
     // Before the first connection anywhere: the JDK reads its keep-alive pool size once.
     Http.keepConnections()
     // Already running - perhaps out of sight in the tray: that one takes the
@@ -236,9 +241,10 @@ private fun lucense(args: Array<String>) = application {
         title = "Lucense",
         icon = painterResource(FALLBACK_ICON),
         state = mainWindow,
-        // Lucense draws its own title strip and edges (WindowFrame), and
-        // Windows 11 rounds the corners.
-        undecorated = true,
+        // Lucense draws its own title strip and edges on Windows/Linux; on macOS a native
+        // decorated window with fullWindowContent + transparentTitleBar gives authentic
+        // traffic lights, native resizing, and native macOS fullscreen.
+        undecorated = !Platform.isMac,
         // Window level, not view level: the keys have to work whether or not
         // the track table happens to hold focus. Which keys are taken before
         // the focus sees them, and which only after, is in WindowShortcuts.
@@ -282,13 +288,19 @@ private fun lucense(args: Array<String>) = application {
         // The title strip's close button, like the window's: into the tray when that is chosen.
         val frame = remember { WindowFrame(window) { closeMain() } }
         LaunchedEffect(Unit) {
-            // Windows - on Linux, the window manager - moves, sizes and snaps it
-            // from here on; Compose's own resize border along the edges would only
-            // be in the way. On Linux, WindowEdges below takes its place.
-            if (NativeFrame.install(window, frame) || LinuxFrame.install(window, frame)) {
-                window.undecoratedResizerThickness = 0.dp
+            if (Platform.isMac) {
+                window.rootPane.putClientProperty("apple.awt.fullWindowContent", true)
+                window.rootPane.putClientProperty("apple.awt.transparentTitleBar", true)
+                window.rootPane.putClientProperty("apple.awt.windowTitleVisible", false)
+            } else {
+                // Windows - on Linux, the window manager - moves, sizes and snaps it
+                // from here on; Compose's own resize border along the edges would only
+                // be in the way. On Linux, WindowEdges below takes its place.
+                if (NativeFrame.install(window, frame) || LinuxFrame.install(window, frame)) {
+                    window.undecoratedResizerThickness = 0.dp
+                }
+                WindowCorners.round(window)
             }
-            WindowCorners.round(window)
         }
         // The mouse's side buttons, over the whole window: see MouseButtons.kt.
         SideButtonsHost(window, shortcuts) {

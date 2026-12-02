@@ -10,8 +10,10 @@
 #
 # Run once after cloning, before building the desktop app:
 #
-#     bash tools/fetch-tools.sh          # Windows: desktop/resources/windows-x64/
-#     bash tools/fetch-tools.sh linux    # Linux:   desktop/resources/linux-x64/
+#     bash tools/fetch-tools.sh              # Windows:     desktop/resources/windows-x64/
+#     bash tools/fetch-tools.sh linux        # Linux:       desktop/resources/linux-x64/
+#     bash tools/fetch-tools.sh macos-arm64  # macOS arm64: desktop/resources/macos-arm64/
+#     bash tools/fetch-tools.sh macos-x64    # macOS x64:   desktop/resources/macos-x64/
 #
 # The Compose plugin's appResourcesRootDir packages the folder for the system
 # being built on.
@@ -25,6 +27,7 @@ PLATFORM="${1:-windows}"
 # downloader passes --bitrate and --output templates. yt-dlp and ffmpeg track
 # latest on purpose: both are expected to move faster than this project.
 SPOTDL_VERSION="4.5.2"
+FFMPEG_IS_ARCHIVE=1
 
 case "$PLATFORM" in
   windows)
@@ -44,8 +47,26 @@ case "$PLATFORM" in
     QJS_URL="https://github.com/quickjs-ng/quickjs/releases/latest/download/qjs-linux-x86_64"
     SPOTDL_URL="https://github.com/spotDL/spotify-downloader/releases/download/v${SPOTDL_VERSION}/spotdl-${SPOTDL_VERSION}-linux"
     ;;
+  macos|macos-arm64)
+    DEST="$ROOT/desktop/resources/macos-arm64"
+    EXT=""
+    FFMPEG_IS_ARCHIVE=0
+    YTDLP_URL="https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos"
+    FFMPEG_URL="https://github.com/eugeneware/ffmpeg-static/releases/latest/download/ffmpeg-darwin-arm64"
+    QJS_URL="https://github.com/quickjs-ng/quickjs/releases/latest/download/qjs-darwin-arm64"
+    SPOTDL_URL="https://github.com/spotDL/spotify-downloader/releases/download/v${SPOTDL_VERSION}/spotdl-${SPOTDL_VERSION}-darwin"
+    ;;
+  macos-x64)
+    DEST="$ROOT/desktop/resources/macos-x64"
+    EXT=""
+    FFMPEG_IS_ARCHIVE=0
+    YTDLP_URL="https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos"
+    FFMPEG_URL="https://github.com/eugeneware/ffmpeg-static/releases/latest/download/ffmpeg-darwin-x64"
+    QJS_URL="https://github.com/quickjs-ng/quickjs/releases/latest/download/qjs-darwin-x86_64"
+    SPOTDL_URL="https://github.com/spotDL/spotify-downloader/releases/download/v${SPOTDL_VERSION}/spotdl-${SPOTDL_VERSION}-darwin"
+    ;;
   *)
-    echo "usage: $0 [windows|linux]" >&2
+    echo "usage: $0 [windows|linux|macos-arm64|macos-x64]" >&2
     exit 2
     ;;
 esac
@@ -111,7 +132,11 @@ fetch "$YTDLP_URL" "$DEST/yt-dlp$EXT" "yt-dlp" & pids+=($!)
 # QuickJS-NG is supported too and is 2 MB.
 fetch "$QJS_URL" "$DEST/qjs$EXT" "quickjs" & pids+=($!)
 fetch "$SPOTDL_URL" "$DEST/spotdl$EXT" "spotdl" & pids+=($!)
-fetch_ffmpeg & pids+=($!)
+if [ "$FFMPEG_IS_ARCHIVE" -eq 1 ]; then
+  fetch_ffmpeg & pids+=($!)
+else
+  fetch "$FFMPEG_URL" "$DEST/ffmpeg$EXT" "ffmpeg" & pids+=($!)
+fi
 
 status=0
 for pid in "${pids[@]}"; do

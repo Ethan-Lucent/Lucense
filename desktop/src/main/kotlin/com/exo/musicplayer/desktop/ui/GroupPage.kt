@@ -356,7 +356,7 @@ private val BAR_HEIGHT = 64.dp
 /** For a cover that is all greys: a neutral the white writing still reads on. */
 private val NEUTRAL_BANNER = Color(0xFF44444E)
 
-private val SHOW_IN_FOLDER = if (Platform.isWindows) "Show in Explorer" else "Show in folder"
+private val SHOW_IN_FOLDER = Platform.showInFolder
 
 /** The banner's colour a step darker: its lower edge, and the bar along the top. */
 private fun shade(colour: Color): Color = lerp(colour, Color.Black, 0.35f)

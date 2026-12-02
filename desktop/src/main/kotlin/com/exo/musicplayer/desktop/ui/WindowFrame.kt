@@ -213,6 +213,11 @@ val TITLE_BAR = 34.dp
 @Composable
 fun WindowTitleBar(modifier: Modifier = Modifier, background: Color = Color.Transparent) {
     val frame = LocalWindowFrame.current
+    if (com.exo.musicplayer.desktop.system.Platform.isMac) {
+        // Native macOS traffic lights, drag, double-click zoom, and fullscreen live in the transparent title bar.
+        Box(modifier.fillMaxWidth().height(TITLE_BAR).background(background))
+        return
+    }
     Row(
         modifier.fillMaxWidth().height(TITLE_BAR).background(background),
         verticalAlignment = Alignment.CenterVertically
