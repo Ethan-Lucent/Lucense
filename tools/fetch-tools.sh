@@ -63,7 +63,8 @@ case "$PLATFORM" in
     YTDLP_URL="https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos"
     FFMPEG_URL="https://github.com/eugeneware/ffmpeg-static/releases/latest/download/ffmpeg-darwin-x64"
     QJS_URL="https://github.com/quickjs-ng/quickjs/releases/latest/download/qjs-darwin-x86_64"
-    SPOTDL_URL="https://github.com/spotDL/spotify-downloader/releases/download/v${SPOTDL_VERSION}/spotdl-${SPOTDL_VERSION}-darwin"
+    # spotDL switched its single macOS release binary from x86_64 to arm64 after v4.2.5.
+    SPOTDL_URL="https://github.com/spotDL/spotify-downloader/releases/download/v4.2.5/spotdl-4.2.5-darwin"
     ;;
   *)
     echo "usage: $0 [windows|linux|macos-arm64|macos-x64]" >&2
