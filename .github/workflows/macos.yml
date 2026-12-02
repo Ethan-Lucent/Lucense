@@ -66,6 +66,7 @@ jobs:
           clang++ -std=c++17 -fobjc-arc -ObjC++ -dynamiclib -O2 -Wall -Wextra \
             -arch "${{ matrix.clang_arch }}" \
             -mmacosx-version-min=11.0 \
+            -install_name @rpath/liblucense-macos.dylib \
             -framework Foundation \
             -framework AppKit \
             -framework MediaPlayer \
@@ -135,8 +136,8 @@ jobs:
           "$res/ffmpeg" -hide_banner -version | head -1
           echo 'console.log("quickjs-macos-ok")' > /tmp/qjs-check.js
           "$res/qjs" /tmp/qjs-check.js
-          file "$res/spotdl"
-          "$res/spotdl" --version || echo "Note: spotdl returned non-zero (arch/Rosetta check)"
+          file "$res/spotdl" | grep -q "${{ matrix.clang_arch }}"
+          "$res/spotdl" --version
 
           (cd out && shasum -a 256 *.dmg *.zip > "SHA256SUMS-macos-${{ matrix.arch }}")
           (cd out && shasum -a 256 -c "SHA256SUMS-macos-${{ matrix.arch }}")
@@ -158,8 +159,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # Wait briefly if the release is being created concurrently by a tag push.
-          for i in 1 2 3 4 5 6; do
+          # Wait if the release is being created concurrently by a tag push.
+          for i in $(seq 1 30); do
             if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
               break
             fi
