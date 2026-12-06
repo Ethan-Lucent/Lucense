@@ -161,6 +161,7 @@ class SettingsActions(
     val onBackUp: () -> Unit,
     val onRestore: () -> Unit,
     val onSyncWithPc: () -> Unit = {},
+    val onOpenListeningParty: () -> Unit = {},
     val onAddWatchedFolder: () -> Unit = {},
     val onRemoveWatchedFolder: (String) -> Unit = {},
     val onScanWatchedFolders: () -> Unit = {},
@@ -210,6 +211,7 @@ private val ANDROID_SETTINGS_INDEX: List<SettingIndexEntry> = listOf(
     SettingIndexEntry("Updates", "check for a new version", SettingsTab.ABOUT),
     SettingIndexEntry("Tell me when an update is available", "update notice, banner, notification", SettingsTab.ABOUT),
     SettingIndexEntry("Backups & LAN Sync", "back up favourites, ratings, plays and playlists, restore, sync with pc wifi", SettingsTab.ABOUT),
+    SettingIndexEntry("Listening Party", "listen together host join pc wifi multi device", SettingsTab.ABOUT),
     SettingIndexEntry("System health", "diagnostics audio hardware compatibility permissions", SettingsTab.ABOUT),
     SettingIndexEntry("Logs", "log files for bug reports", SettingsTab.ABOUT, true),
     SettingIndexEntry("Contact me", "telegram, bugs, requests", SettingsTab.ABOUT),
@@ -813,8 +815,13 @@ private fun AboutSettingsTab(values: SettingsValues, actions: SettingsActions) {
             }
         }
         Spacer(Modifier.height(8.dp))
-        OutlinedButton(onClick = actions.onSyncWithPc) {
-            Text("Sync with PC over Wi-Fi…")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = actions.onSyncWithPc) {
+                Text("Sync with PC over Wi-Fi…")
+            }
+            OutlinedButton(onClick = actions.onOpenListeningParty) {
+                Text("Listening Party…")
+            }
         }
     }
 

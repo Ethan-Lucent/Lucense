@@ -638,4 +638,30 @@ class DesktopCompatTest {
             )
         }
     }
+
+    @Test
+    fun `fullscreenWindowSpec uses EWMH promotion on Linux compositors and full bounds elsewhere`() {
+        val screen = java.awt.Rectangle(1920, 0, 2560, 1440)
+
+        val linuxCosmic = fullscreenWindowSpec(isLinux = true, ewmhFullscreen = true, screen = screen)
+        assertFalse(linuxCosmic.alwaysOnTop)
+        assertTrue(linuxCosmic.useLinuxEwmh)
+        assertEquals(androidx.compose.ui.window.WindowPosition(androidx.compose.ui.Alignment.Center), linuxCosmic.position)
+        assertTrue(linuxCosmic.size.width.value < screen.width)
+        assertTrue(linuxCosmic.size.height.value < screen.height)
+
+        val linuxBare = fullscreenWindowSpec(isLinux = true, ewmhFullscreen = false, screen = screen)
+        assertTrue(linuxBare.alwaysOnTop)
+        assertFalse(linuxBare.useLinuxEwmh)
+        assertEquals(screen.x.toFloat(), (linuxBare.position as androidx.compose.ui.window.WindowPosition.Absolute).x.value, 0.01f)
+        assertEquals(screen.width.toFloat(), linuxBare.size.width.value, 0.01f)
+        assertEquals(screen.height.toFloat(), linuxBare.size.height.value, 0.01f)
+
+        val windowsSpec = fullscreenWindowSpec(isLinux = false, ewmhFullscreen = true, screen = screen)
+        assertTrue(windowsSpec.alwaysOnTop)
+        assertFalse(windowsSpec.useLinuxEwmh)
+        assertEquals(screen.x.toFloat(), (windowsSpec.position as androidx.compose.ui.window.WindowPosition.Absolute).x.value, 0.01f)
+        assertEquals(screen.width.toFloat(), windowsSpec.size.width.value, 0.01f)
+        assertEquals(screen.height.toFloat(), windowsSpec.size.height.value, 0.01f)
+    }
 }

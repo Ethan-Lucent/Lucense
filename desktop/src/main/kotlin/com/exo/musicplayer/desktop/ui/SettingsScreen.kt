@@ -174,6 +174,7 @@ internal val settingsIndex: List<SettingEntry> = buildList {
     add(SettingEntry("Tell me when an update is available", "update notice, new version at start, launch, notification, off", SettingsTab.ABOUT))
     add(SettingEntry("Backups", "back up favourites and playlists, restore", SettingsTab.ABOUT))
     add(SettingEntry("LAN Sync (Phone ↔ PC)", "sync android phone wifi favourites playlists ratings pin", SettingsTab.ABOUT))
+    add(SettingEntry("Listening Party", "listen together multi pc phone host join lan wifi", SettingsTab.ABOUT))
     add(SettingEntry("Data folder", "where Lucense keeps its files", SettingsTab.ABOUT))
     add(SettingEntry("Logs", "log files for bug reports", SettingsTab.ABOUT, true))
 }
@@ -1290,6 +1291,26 @@ private fun AboutSettings(controller: DesktopController) {
             GhostButton(if (controller.lanSyncBusy) "Syncing…" else "Sync with PC") {
                 controller.syncWithPeerPc(peerAddr, peerPin)
             }
+        }
+
+        Spacer(Modifier.height(14.dp))
+        Text("Listening Party (Multi-PC & Phone)", style = MaterialTheme.typography.bodyMedium, color = Palette.Text)
+        Spacer(Modifier.height(4.dp))
+        Hint(
+            if (controller.partyHosting) {
+                "Hosting on ${controller.lanSyncAddress} · PIN ${controller.lanSyncPin} (${controller.partyHostListeners.size} listening)."
+            } else {
+                "Host or join a synchronised LAN listening party across PCs and Android phones."
+            }
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (controller.partyHosting) {
+                GhostButton("Stop Hosting") { controller.stopPartyHosting() }
+            } else {
+                GhostButton("Host Listening Party") { controller.startPartyHosting() }
+            }
+            GhostButton("Open Party Panel") { controller.togglePanel(SidePanelKind.PARTY) }
         }
 
         Spacer(Modifier.height(16.dp))

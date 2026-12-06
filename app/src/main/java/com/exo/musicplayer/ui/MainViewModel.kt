@@ -27,7 +27,11 @@ import com.exo.musicplayer.data.library.DuplicateGroup
 import com.exo.musicplayer.data.library.GroupKeys
 import com.exo.musicplayer.data.library.LoudnessMeter
 import com.exo.musicplayer.data.library.PhoneBackup
+import com.exo.musicplayer.data.sync.AndroidPartyState
+import com.exo.musicplayer.data.sync.DiscoveredParty
+import com.exo.musicplayer.data.sync.LanPartyScanner
 import com.exo.musicplayer.data.sync.LanSyncClient
+import com.exo.musicplayer.data.sync.PartyAction
 import com.exo.musicplayer.data.library.SearchQuery
 import com.exo.musicplayer.data.library.TelegramName
 import com.exo.musicplayer.data.lyrics.LrcParser
@@ -2041,6 +2045,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             res.onSuccess { _notice.value = it.describe() }
             onDone(res)
         }
+
+    val partyState: StateFlow<AndroidPartyState> = app.listeningParty.state
+
+    fun joinListeningParty(address: String, pin: String, deviceName: String) {
+        playback.pause()
+        app.listeningParty.join(address, pin, deviceName)
+    }
+
+    fun leaveListeningParty() {
+        app.listeningParty.leave()
+    }
+
+    fun sendPartyCommand(action: PartyAction, positionMs: Long = 0L) {
+        app.listeningParty.sendCommand(action, positionMs)
+    }
+
+    fun resyncListeningParty() {
+        app.listeningParty.resyncNow()
+    }
+
+    fun scanListeningParties(onDone: (List<DiscoveredParty>) -> Unit) = viewModelScope.launch {
+        val found = withContext(Dispatchers.IO) { LanPartyScanner.scan() }
+        onDone(found)
+    }
 
     // ---- Updates ----------------------------------------------------------------------------
 

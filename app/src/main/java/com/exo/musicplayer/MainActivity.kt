@@ -117,6 +117,8 @@ import com.exo.musicplayer.ui.common.EditTrackDialog
 import com.exo.musicplayer.ui.common.FixDialog
 import com.exo.musicplayer.ui.common.FixTagsDialog
 import com.exo.musicplayer.ui.common.LibraryToolsSheet
+import com.exo.musicplayer.ui.common.ListeningPartyBar
+import com.exo.musicplayer.ui.common.ListeningPartyDialog
 import com.exo.musicplayer.ui.common.LocalTrackActions
 import com.exo.musicplayer.ui.common.PreviewBar
 import com.exo.musicplayer.ui.common.RateDialog
@@ -367,6 +369,10 @@ private fun AppScaffold(
     var lanSyncPin by remember { mutableStateOf("") }
     var lanSyncBusy by remember { mutableStateOf(false) }
     var lanSyncStatus by remember { mutableStateOf<String?>(null) }
+    val partyState by viewModel.partyState.collectAsStateWithLifecycle()
+    var showPartyDialog by remember { mutableStateOf(false) }
+    var partyDiscovered by remember { mutableStateOf<List<com.exo.musicplayer.data.sync.DiscoveredParty>>(emptyList()) }
+    var partyScanning by remember { mutableStateOf(false) }
     var signingInToYouTube by remember { mutableStateOf(false) }
     val youtubeSignedIn by context.musicApp.youtubeCookies.signedIn.collectAsStateWithLifecycle()
     val watchedFolders by context.musicApp.watchedFolders.folders.collectAsStateWithLifecycle()
@@ -780,8 +786,15 @@ private fun AppScaffold(
         }
     }
 
-    // Starting the library's own music stops a preview, rather than playing over it.
-    LaunchedEffect(isPlaying) { if (isPlaying) recognition.stopPreview() }
+    // Starting the library's own music stops a preview or leaves a Listening Party, rather than playing over it.
+    LaunchedEffect(isPlaying) {
+        if (isPlaying) {
+            recognition.stopPreview()
+            if (partyState.connected || partyState.connecting) {
+                viewModel.leaveListeningParty()
+            }
+        }
+    }
 
     fun share(songs: List<Track>) {
         val intent = ShareTracks.intentFor(context, songs)
@@ -885,6 +898,12 @@ private fun AppScaffold(
                             }
                         }
                     )
+                    ListeningPartyBar(
+                        state = partyState,
+                        onOpen = { showPartyDialog = true },
+                        onTogglePlay = { viewModel.sendPartyCommand(com.exo.musicplayer.data.sync.PartyAction.TOGGLE_PLAY) },
+                        onLeave = { viewModel.leaveListeningParty() }
+                    )
                     MiniPlayer(
                         track = currentTrack,
                         state = state,
@@ -962,6 +981,8 @@ private fun AppScaffold(
                         onOpenDownload = { showDownload = true },
                         onOpenTools = { showTools = true },
                         onOpenSettings = { settingsRoute = SettingsRoute.HOME },
+                        partyActive = partyState.connected,
+                        onOpenListeningParty = { showPartyDialog = true },
                         onPlayFrom = { list, index -> viewModel.playFrom(list, index) },
                         onShuffle = { list -> if (list.isNotEmpty()) viewModel.playFrom(list.shuffled(), 0) },
                         onToggleSelect = { viewModel.toggleSelected(it.id) },
@@ -1636,6 +1657,7 @@ private fun AppScaffold(
                                         lanSyncStatus = null
                                         showLanSyncDialog = true
                                     },
+                                    onOpenListeningParty = { showPartyDialog = true },
                                     onAddWatchedFolder = {
                                         watchFolderLauncher.launchOrExplain(null, context)
                                     },
@@ -2018,6 +2040,36 @@ private fun AppScaffold(
                         onClick = { showLanSyncDialog = false }
                     ) { Text("Close") }
                 }
+            )
+        }
+
+        if (showPartyDialog) {
+            val savedPartyAddr = remember {
+                lanSyncPrefs.getString("last_party_address", "").orEmpty()
+                    .ifBlank { lanSyncPrefs.getString("last_address", "").orEmpty() }
+            }
+            ListeningPartyDialog(
+                state = partyState,
+                initialAddress = savedPartyAddr,
+                discovered = partyDiscovered,
+                scanning = partyScanning,
+                onScan = {
+                    if (!partyScanning) {
+                        partyScanning = true
+                        viewModel.scanListeningParties { found ->
+                            partyDiscovered = found
+                            partyScanning = false
+                        }
+                    }
+                },
+                onJoin = { addr, pin, name ->
+                    lanSyncPrefs.edit().putString("last_party_address", addr.trim()).apply()
+                    viewModel.joinListeningParty(addr, pin, name)
+                },
+                onCommand = { action, posMs -> viewModel.sendPartyCommand(action, posMs) },
+                onResync = { viewModel.resyncListeningParty() },
+                onLeave = { viewModel.leaveListeningParty() },
+                onDismiss = { showPartyDialog = false }
             )
         }
 

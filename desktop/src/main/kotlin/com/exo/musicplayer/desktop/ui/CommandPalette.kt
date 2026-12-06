@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FilterNone
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.LightMode
@@ -402,6 +403,7 @@ private fun paletteActions(
         PaletteItem(a, "Queue", "Show or hide what plays next", Icons.AutoMirrored.Filled.QueueMusic, words = "up next panel") { controller.togglePanel(SidePanelKind.QUEUE) },
         PaletteItem(a, "Effects", "Equaliser and sound", Icons.Default.GraphicEq, words = "eq equalizer equaliser bass panel") { controller.togglePanel(SidePanelKind.EFFECTS) },
         PaletteItem(a, "Output", "Speakers and headphones", Icons.Default.Speaker, words = "device audio panel") { controller.togglePanel(SidePanelKind.OUTPUT) },
+        PaletteItem(a, "Listening Party", "Host or join a LAN listening party", Icons.Default.Groups, words = "party lan listen together host join sync") { controller.togglePanel(SidePanelKind.PARTY) },
         PaletteItem(a, "Mini player", "Open or close it", Icons.Default.PictureInPictureAlt, words = "small window") { controller.miniPlayer = !controller.miniPlayer },
         PaletteItem(a, "Keyboard shortcuts", icon = Icons.Default.Keyboard, hint = "/", words = "keys help") { controller.showShortcuts = true },
         PaletteItem(

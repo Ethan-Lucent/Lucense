@@ -52,6 +52,8 @@ object LinuxFrame {
 
     /** EWMH's "a normal application asked", as against a pager. */
     private const val FROM_APPLICATION = 1L
+    private const val WM_STATE_REMOVE = 0L
+    private const val WM_STATE_ADD = 1L
 
     /** AWT's connection to the X server, and the lock everything using it holds. */
     private class Awt(val display: Long, val lock: Method, val unlock: Method)
@@ -92,6 +94,41 @@ object LinuxFrame {
     val available: Boolean by lazy { grabs != null && supports("_NET_WM_MOVERESIZE") }
 
     private val windowMenu: Boolean by lazy { available && supports("_GTK_SHOW_WINDOW_MENU") }
+
+    /** Whether the compositor/WM advertises EWMH fullscreen state support. */
+    val fullscreenSupported: Boolean by lazy { supports("_NET_WM_STATE_FULLSCREEN") }
+
+    /** Whether [window]'s top-level X11/XWayland window currently carries `_NET_WM_STATE_FULLSCREEN`. */
+    fun isFullscreen(window: Window): Boolean {
+        if (!Platform.isLinux) return false
+        return locked { x, display ->
+            val target = topLevel(x, display, window) ?: return@locked false
+            val wmState = atom(x, display, "_NET_WM_STATE") ?: return@locked false
+            val fsAtom = atom(x, display, "_NET_WM_STATE_FULLSCREEN") ?: return@locked false
+            fsAtom.toLong() in atoms(x, display, target, wmState)
+        } ?: false
+    }
+
+    /**
+     * Asks the Linux compositor/window manager via EWMH `_NET_WM_STATE` to make
+     * [window] fullscreen or restore it. Returns `false` if not on Linux, if
+     * the window is not yet viewable/mapped, or if sending fails.
+     */
+    fun setFullscreen(window: Window, fullscreen: Boolean): Boolean {
+        if (!Platform.isLinux) return false
+        return locked { x, display ->
+            val target = topLevel(x, display, window) ?: return@locked false.also { trace { "fullscreen: no top-level window" } }
+            val fsAtom = atom(x, display, "_NET_WM_STATE_FULLSCREEN") ?: return@locked false
+            val attrs = X11.XWindowAttributes()
+            if (x.XGetWindowAttributes(display, target, attrs) == 0 || attrs.map_state != X11.IsViewable) {
+                trace { "fullscreen: window 0x${java.lang.Long.toHexString(target.toLong())} not viewable yet" }
+                return@locked false
+            }
+            val action = if (fullscreen) WM_STATE_ADD else WM_STATE_REMOVE
+            send(x, display, target, "_NET_WM_STATE", action, fsAtom.toLong(), 0L, FROM_APPLICATION, 0L)
+                .also { sent -> trace { "_NET_WM_STATE_FULLSCREEN=$fullscreen to 0x${java.lang.Long.toHexString(target.toLong())}: sent=$sent" } }
+        } ?: false
+    }
 
     /** Hands [window]'s moving, sizing and maximising to the window manager. True when it took. */
     fun install(window: Window, frame: WindowFrame): Boolean {

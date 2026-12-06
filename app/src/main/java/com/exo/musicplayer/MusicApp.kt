@@ -103,6 +103,10 @@ class MusicApp : Application() {
         )
     }
 
+    val listeningParty: com.exo.musicplayer.data.sync.ListeningPartyClient by lazy {
+        com.exo.musicplayer.data.sync.ListeningPartyClient(this, appScope)
+    }
+
     override fun onCreate() {
         super.onCreate()
         // Development builds name any disk or network work done on the main

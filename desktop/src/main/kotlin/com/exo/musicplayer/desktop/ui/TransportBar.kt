@@ -39,6 +39,7 @@ import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -50,6 +51,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -98,6 +100,7 @@ internal fun TransportBar(
     // device - several at once, or another than the first - so it is never a mystery.
     val outputInUse = controller.selectedOutputs.size > 1 ||
         controller.selectedOutputs.firstOrNull() != controller.outputs.firstOrNull()?.name
+    val guestParty by controller.partyClient.state.collectAsState()
     Column {
         if (!Glass.on) Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.Line))
         BarSlots(
@@ -198,6 +201,8 @@ internal fun TransportBar(
                     loopEndMs = loopEndMs,
                     abEnabled = track != null,
                     onAb = { controller.cycleAbLoop() },
+                    partyShown = true,
+                    partyHighlight = controller.partyHosting || guestParty.connected,
                     more = { SleepAndMore(controller) }
                 )
             }
@@ -406,6 +411,8 @@ internal fun RowScope.BarRight(
     loopEndMs: Long? = null,
     abEnabled: Boolean = true,
     onAb: () -> Unit = {},
+    partyShown: Boolean = false,
+    partyHighlight: Boolean = false,
     more: @Composable () -> Unit
 ) {
     if (abShown) AbLoopButton(loopStartMs = loopStartMs, loopEndMs = loopEndMs, enabled = abEnabled, onClick = onAb)
@@ -438,6 +445,15 @@ internal fun RowScope.BarRight(
             highlight = outputHighlight,
             note = Notes.OUTPUT
         ) { onPanel(SidePanelKind.OUTPUT) }
+    }
+    if (partyShown) {
+        BarToggle(
+            icon = Icons.Default.Groups,
+            label = "Listening Party",
+            active = panel == SidePanelKind.PARTY,
+            highlight = partyHighlight,
+            note = Notes.PARTY
+        ) { onPanel(SidePanelKind.PARTY) }
     }
 
     Spacer(Modifier.width(6.dp))
@@ -566,10 +582,15 @@ private fun SleepAndMore(controller: DesktopController) {
         ) { moreOpen = !moreOpen }
         if (moreOpen) {
             MoreItems(
-                sleepRows(controller) + MoreItem(
-                    if (controller.miniPlayer) "Mini player (on)" else "Mini player",
-                    Notes.MORE_MINI
-                ) { controller.miniPlayer = !controller.miniPlayer }
+                sleepRows(controller) +
+                    MoreItem(
+                        if (controller.miniPlayer) "Mini player (on)" else "Mini player",
+                        Notes.MORE_MINI
+                    ) { controller.miniPlayer = !controller.miniPlayer } +
+                    MoreItem(
+                        "Listening Party",
+                        Notes.MORE_PARTY
+                    ) { controller.togglePanel(SidePanelKind.PARTY) }
             ) { moreOpen = false }
         }
     }

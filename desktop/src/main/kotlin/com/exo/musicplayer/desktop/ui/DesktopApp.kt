@@ -158,8 +158,15 @@ fun DesktopApp(
     val status by controller.engine.collectNowPlaying()
     val visible = controller.visibleTracks
 
-    // Starting the library's own music stops a preview, rather than playing over it.
-    LaunchedEffect(status.playing) { if (status.playing) controller.stopPreview() }
+    // Starting the library's own music stops a preview or leaves a guest Listening Party, rather than playing over it.
+    LaunchedEffect(status.playing) {
+        if (status.playing) {
+            controller.stopPreview()
+            if (controller.partyClient.state.value.connected) {
+                controller.leaveListeningParty()
+            }
+        }
+    }
 
     // Being on the Download page counts as having seen what finished, so the
     // Download item stops shining once you have been there.
@@ -356,6 +363,7 @@ fun DesktopApp(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         UpdateNoticeHost(controller, modalOpen)
+                        PartyFloatingCard(controller)
                         PreviewCard(controller)
                     }
                 }

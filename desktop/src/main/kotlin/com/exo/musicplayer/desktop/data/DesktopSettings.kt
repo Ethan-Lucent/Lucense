@@ -580,6 +580,11 @@ class DesktopSettings(
         get() = prefs.get(KEY_SCREEN, "")
         set(value) = prefs.put(KEY_SCREEN, value)
 
+    /** Last Host PC address used to join a Listening Party. */
+    var lastPartyAddress: String
+        get() = prefs.get(KEY_LAST_PARTY_ADDRESS, "")
+        set(value) = prefs.put(KEY_LAST_PARTY_ADDRESS, value)
+
     /** Every setting as it stands, for writing into a backup. */
     fun all(): Map<String, String> = runCatching {
         prefs.keys().associateWith { prefs.get(it, "") }
@@ -679,6 +684,7 @@ class DesktopSettings(
         const val KEY_LASTFM_SESSION = "lastfm_session_key"
         const val KEY_LB_ENABLED = "listenbrainz_enabled"
         const val KEY_LB_TOKEN = "listenbrainz_token"
+        const val KEY_LAST_PARTY_ADDRESS = "last_party_address"
     }
 }
 

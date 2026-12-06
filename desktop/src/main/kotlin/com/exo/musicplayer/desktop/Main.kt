@@ -384,30 +384,52 @@ private fun lucense(args: Array<String>) = application {
     }
 
     if (controller.lyricsFullscreen) {
+        val screen = remember { targetScreenFor(mainAwt) }
+        val spec = remember(screen) {
+            fullscreenWindowSpec(Platform.isLinux, LinuxFrame.fullscreenSupported, screen)
+        }
         Window(
             onCloseRequest = { controller.lyricsFullscreen = false },
             title = "Lyrics · Lucense",
             icon = painterResource(FALLBACK_ICON),
-            // A borderless window the size of the screen rather than Windows'
-            // exclusive full screen, which screenshots and recordings can't see.
             state = rememberWindowState(
                 placement = WindowPlacement.Floating,
-                position = WindowPosition(screenUnderPointer().x.dp, screenUnderPointer().y.dp),
-                size = DpSize(screenUnderPointer().width.dp, screenUnderPointer().height.dp)
+                position = spec.position,
+                size = spec.size
             ),
             undecorated = true,
-            alwaysOnTop = true,
-            onPreviewKeyEvent = playbackKeys::preview,
-            onKeyEvent = { event ->
+            resizable = true,
+            alwaysOnTop = spec.alwaysOnTop,
+            onPreviewKeyEvent = { event ->
                 if (event.type == KeyEventType.KeyDown && event.key == Key.Escape) {
                     controller.lyricsFullscreen = false
                     true
                 } else {
-                    playbackKeys.bubble(event)
+                    playbackKeys.preview(event)
                 }
-            }
+            },
+            onKeyEvent = playbackKeys::bubble
         ) {
             EveryIconSize()
+            remember { paintBase(window) }
+            LaunchedEffect(Unit) { paintBase(window) }
+            if (Platform.isLinux) {
+                LaunchedEffect(Unit) {
+                    if (spec.useLinuxEwmh) {
+                        for (attempt in 0 until 12) {
+                            if (LinuxFrame.isFullscreen(window)) break
+                            LinuxFrame.setFullscreen(window, true)
+                            delay(if (attempt < 4) 35L else 80L)
+                        }
+                        if (!LinuxFrame.isFullscreen(window)) {
+                            window.bounds = screen
+                            window.isAlwaysOnTop = true
+                        }
+                    }
+                    window.toFront()
+                    window.requestFocus()
+                }
+            }
             SideButtonsHost(window, playbackKeys) { LinuxScaledDensity { LucenseDesktopTheme { FullscreenLyrics(controller) } } }
         }
     }
@@ -702,6 +724,50 @@ private fun chooseFolder(): File? {
         null
     }
 }
+
+internal data class FullscreenWindowSpec(
+    val position: WindowPosition,
+    val size: DpSize,
+    val alwaysOnTop: Boolean,
+    val useLinuxEwmh: Boolean
+)
+
+/**
+ * Chooses initial window geometry and stacking for Fullscreen Lyrics.
+ *
+ * On Linux desktops whose compositor supports EWMH `_NET_WM_STATE_FULLSCREEN`
+ * (COSMIC, GNOME, KDE, Sway/XWayland), starting a `Floating` window already at
+ * full display size causes compositors to clamp/offset it below top panels
+ * and ignore client-set `(x, y)` coordinates. Starting centered at 2/3 size
+ * without `alwaysOnTop` lets `_NET_WM_STATE_FULLSCREEN` cleanly promote the
+ * window across the full monitor above panels.
+ */
+internal fun fullscreenWindowSpec(
+    isLinux: Boolean,
+    ewmhFullscreen: Boolean,
+    screen: java.awt.Rectangle
+): FullscreenWindowSpec = if (isLinux && ewmhFullscreen) {
+    FullscreenWindowSpec(
+        position = WindowPosition(Alignment.Center),
+        size = DpSize(
+            (screen.width * 2 / 3).coerceAtLeast(800).dp,
+            (screen.height * 2 / 3).coerceAtLeast(500).dp
+        ),
+        alwaysOnTop = false,
+        useLinuxEwmh = true
+    )
+} else {
+    FullscreenWindowSpec(
+        position = WindowPosition(screen.x.dp, screen.y.dp),
+        size = DpSize(screen.width.dp, screen.height.dp),
+        alwaysOnTop = true,
+        useLinuxEwmh = false
+    )
+}
+
+/** Prefers the monitor hosting [owner], falling back to the pointer monitor. */
+private fun targetScreenFor(owner: java.awt.Window?): java.awt.Rectangle =
+    owner?.takeIf { it.isShowing }?.graphicsConfiguration?.bounds ?: screenUnderPointer()
 
 /** The bounds of the screen the pointer is on: where the button for fullscreen lyrics was pressed. */
 private fun screenUnderPointer(): java.awt.Rectangle {

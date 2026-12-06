@@ -55,6 +55,7 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.MoreVert
@@ -179,6 +180,8 @@ fun LibraryScreen(
     onOpenDownload: () -> Unit,
     onOpenTools: () -> Unit,
     onOpenSettings: () -> Unit,
+    partyActive: Boolean = false,
+    onOpenListeningParty: (() -> Unit)? = null,
     onPlayFrom: (List<Track>, Int) -> Unit,
     onShuffle: (List<Track>) -> Unit,
     onToggleSelect: (Track) -> Unit,
@@ -203,7 +206,9 @@ fun LibraryScreen(
                 onScanAllAudio = onScanAllAudio,
                 onOpenDownload = onOpenDownload,
                 onOpenTools = onOpenTools,
-                onOpenSettings = onOpenSettings
+                onOpenSettings = onOpenSettings,
+                partyActive = partyActive,
+                onOpenListeningParty = onOpenListeningParty
             )
             EmptyLibrary(onAddFiles, onAddFolder, onScanDownloads)
         }
@@ -251,7 +256,9 @@ fun LibraryScreen(
                     onScanAllAudio = onScanAllAudio,
                     onOpenDownload = onOpenDownload,
                     onOpenTools = onOpenTools,
-                    onOpenSettings = onOpenSettings
+                    onOpenSettings = onOpenSettings,
+                    partyActive = partyActive,
+                    onOpenListeningParty = onOpenListeningParty
                 )
                 Row(
                     modifier = Modifier
@@ -400,7 +407,9 @@ private fun Header(
     onScanAllAudio: () -> Unit,
     onOpenDownload: () -> Unit,
     onOpenTools: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    partyActive: Boolean = false,
+    onOpenListeningParty: (() -> Unit)? = null
 ) {
     Row(
         Modifier
@@ -442,6 +451,14 @@ private fun Header(
                 )
             }
             AddMenu(onAddFiles, onAddFolder, onScanDownloads, onScanAllAudio, onOpenDownload, onOpenTools)
+            if (onOpenListeningParty != null) {
+                GlassCircleButton(
+                    icon = Icons.Default.Groups,
+                    contentDescription = "Listening Party",
+                    active = partyActive,
+                    onClick = onOpenListeningParty
+                )
+            }
             GlassCircleButton(
                 icon = Icons.Default.Settings,
                 contentDescription = "Settings",
