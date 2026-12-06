@@ -4,14 +4,21 @@ import com.exo.musicplayer.compat.AudioDeviceConnectAction
 import com.exo.musicplayer.compat.AudioDeviceDisconnectAction
 import com.exo.musicplayer.compat.AudioDeviceTracker
 import com.exo.musicplayer.compat.SystemDiagnosticsReport
+import com.exo.musicplayer.data.sync.DiscoveredParty
+import com.exo.musicplayer.data.sync.LanPartyScanner
 import com.exo.musicplayer.data.sync.LanSyncProtocol
 import com.exo.musicplayer.data.sync.LanSyncSnapshot
+import com.exo.musicplayer.data.sync.PartyAction
+import com.exo.musicplayer.data.sync.PartyCommand
+import com.exo.musicplayer.data.sync.PartyListener
 import com.exo.musicplayer.data.sync.SyncPlaylist
 import com.exo.musicplayer.data.sync.SyncTrackKey
 import com.exo.musicplayer.data.sync.SyncTrackMeta
 import com.exo.musicplayer.desktop.system.DesktopAudioHotplugMonitor
 import com.exo.musicplayer.desktop.system.DesktopCompatibilityFacade
+import com.exo.musicplayer.desktop.system.DesktopPartyClient
 import com.exo.musicplayer.desktop.system.LanSyncServer
+import com.exo.musicplayer.desktop.system.ListeningPartyHost
 import com.exo.musicplayer.desktop.system.Platform
 import com.exo.musicplayer.desktop.system.Mpris
 import com.exo.musicplayer.desktop.system.WindowsSmtc
@@ -324,6 +331,7 @@ class DesktopController(parent: CoroutineScope) {
                 tellDiscord()
                 refreshUpNext()
                 rememberPlace()
+                partyHost.bumpRevision()
             }
         }
     }
@@ -951,7 +959,9 @@ class DesktopController(parent: CoroutineScope) {
         // "turn it down to a third" means a third as loud, not a third of the
         // way along a scale whose bottom is forty decibels down.
         val factor = if (ducked) (100 - duckPercent) / 100f else 1f
-        engine.setVolume(Volume.gainFor(volume) * factor)
+        val gain = Volume.gainFor(volume) * factor
+        engine.setVolume(gain)
+        partyClient.setVolume(gain)
     }
 
     private fun applyDuckBinding() {
@@ -1663,11 +1673,15 @@ class DesktopController(parent: CoroutineScope) {
             selectedOutputs + output.name
         }
         settings.outputs = selectedOutputs
-        engine.setOutputs(outputs.filter { it.name in selectedOutputs })
+        val activeOutputs = outputs.filter { it.name in selectedOutputs }
+        engine.setOutputs(activeOutputs)
+        partyClient.setOutputs(activeOutputs)
     }
 
     fun applyOutputs() {
-        engine.setOutputs(outputs.filter { it.name in selectedOutputs })
+        val activeOutputs = outputs.filter { it.name in selectedOutputs }
+        engine.setOutputs(activeOutputs)
+        partyClient.setOutputs(activeOutputs)
     }
 
     fun play(track: DesktopTrack, from: List<DesktopTrack> = visibleTracks) {
@@ -1688,6 +1702,7 @@ class DesktopController(parent: CoroutineScope) {
         applyFxFor(track)
         tellDiscord()
         refreshUpNext()
+        partyHost.bumpRevision()
     }
 
     /**
@@ -1722,6 +1737,7 @@ class DesktopController(parent: CoroutineScope) {
             }
         }
         tellDiscord()
+        partyHost.bumpRevision()
         // Saved on the way to paused, so closing the app from there comes back
         // to the same spot.
         if (!engine.status.value.playing) rememberPlace()
@@ -1735,6 +1751,7 @@ class DesktopController(parent: CoroutineScope) {
         val end = status.durationMs
         engine.seekTo(if (end > 0L) target.coerceAtMost((end - 1000L).coerceAtLeast(0L)) else target)
         tellDiscord()
+        partyHost.bumpRevision()
     }
 
     // ---- Where playback left off ---------------------------------------------
@@ -2251,6 +2268,7 @@ class DesktopController(parent: CoroutineScope) {
         if (engine.status.value.track != null && engine.status.value.positionMs > RESTART_WINDOW_MS) {
             engine.seekTo(0)
             tellDiscord()
+            partyHost.bumpRevision()
             return
         }
         val list = order.ifEmpty { queue }
@@ -2284,6 +2302,7 @@ class DesktopController(parent: CoroutineScope) {
             .coerceAtMost((duration - 1_000L).coerceAtLeast(0L))
         engine.seekTo(target)
         tellDiscord()
+        partyHost.bumpRevision()
     }
 
     /** Called when a track finishes on its own. */
@@ -5657,7 +5676,7 @@ class DesktopController(parent: CoroutineScope) {
 
     fun revealBackups() = Explorer.reveal(Backup.folder)
 
-    // ---- Cross-device LAN Sync (PC <-> Android & PC <-> PC) -----------------
+    // ---- Cross-device LAN Sync & Listening Party (PC <-> Android & PC <-> PC) ----
 
     var lanSyncRunning by mutableStateOf(false)
         private set
@@ -5670,16 +5689,95 @@ class DesktopController(parent: CoroutineScope) {
     var lanSyncBusy by mutableStateOf(false)
         private set
 
+    var partyHosting by mutableStateOf(false)
+        private set
+    var partyAllowGuestControl by mutableStateOf(false)
+        private set
+    var partyHostListeners by mutableStateOf<List<PartyListener>>(emptyList())
+        private set
+    var partyDiscovered by mutableStateOf<List<DiscoveredParty>>(emptyList())
+        private set
+    var partyScanning by mutableStateOf(false)
+        private set
+
+    private val lastPartyAddressState = mutableStateOf(settings.lastPartyAddress)
+    var lastPartyAddress: String
+        get() = lastPartyAddressState.value
+        set(value) {
+            lastPartyAddressState.value = value
+            settings.lastPartyAddress = value
+        }
+
+    private var lanSyncExplicitlyStarted = false
     private val lanSyncLock = Any()
-    private val lanSyncServer = LanSyncServer(::handleLanSync)
+
+    val partyClient = DesktopPartyClient()
+
+    private val partyHost: ListeningPartyHost = ListeningPartyHost(
+        hostName = { "Lucense Desktop (${Platform.systemName})" },
+        addressProvider = { lanSyncServer.address },
+        currentTrack = { engine.status.value.track },
+        nextTrack = { followingTrack() },
+        isPlaying = { engine.status.value.playing },
+        positionMs = { engine.exactPositionMs() },
+        playbackSpeed = { engine.effects.speed },
+        coverBytesProvider = { track ->
+            kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) { Covers.bytes(track) }
+        },
+        onCommand = { cmd -> scope.launch { applyPartyHostCommand(cmd) } },
+        onListenersChanged = { list -> scope.launch { partyHostListeners = list } }
+    )
+
+    private val lanSyncServer: LanSyncServer = LanSyncServer(::handleLanSync, partyHost)
 
     fun toggleLanSync() {
+        if (lanSyncExplicitlyStarted) {
+            lanSyncExplicitlyStarted = false
+            if (partyHosting) {
+                lanSyncNote = "LAN Sync stopped (server stays active while hosting Listening Party)."
+            } else {
+                lanSyncServer.stop()
+                lanSyncRunning = false
+                lanSyncAddress = ""
+                lanSyncPin = ""
+                lanSyncNote = "LAN Sync stopped."
+            }
+            return
+        }
         if (lanSyncServer.running) {
-            lanSyncServer.stop()
-            lanSyncRunning = false
-            lanSyncAddress = ""
-            lanSyncPin = ""
-            lanSyncNote = "LAN Sync stopped."
+            lanSyncExplicitlyStarted = true
+            lanSyncRunning = true
+            lanSyncAddress = lanSyncServer.address
+            lanSyncPin = lanSyncServer.pin
+            lanSyncNote = "Ready on local Wi-Fi. Connect from Lucense Android or another PC."
+            return
+        }
+        scope.launch {
+            val started = io { lanSyncServer.start() }
+            started.onSuccess { (addr, pin) ->
+                lanSyncExplicitlyStarted = true
+                lanSyncRunning = true
+                lanSyncAddress = addr
+                lanSyncPin = pin
+                lanSyncNote = "Ready on local Wi-Fi. Connect from Lucense Android or another PC."
+            }.onFailure { err ->
+                lanSyncRunning = false
+                lanSyncNote = "Could not start LAN Sync: ${err.message ?: "unknown error"}"
+            }
+        }
+    }
+
+    fun startPartyHosting() {
+        if (partyClient.state.value.connected || partyClient.state.value.connecting) {
+            partyClient.leave()
+        }
+        if (lanSyncServer.running) {
+            partyHost.allowGuestControl = partyAllowGuestControl
+            partyHost.start()
+            partyHosting = true
+            lanSyncRunning = true
+            lanSyncAddress = lanSyncServer.address
+            lanSyncPin = lanSyncServer.pin
             return
         }
         scope.launch {
@@ -5688,10 +5786,78 @@ class DesktopController(parent: CoroutineScope) {
                 lanSyncRunning = true
                 lanSyncAddress = addr
                 lanSyncPin = pin
-                lanSyncNote = "Ready on local Wi-Fi. Connect from Lucense Android or another PC."
+                partyHost.allowGuestControl = partyAllowGuestControl
+                partyHost.start()
+                partyHosting = true
             }.onFailure { err ->
-                lanSyncRunning = false
-                lanSyncNote = "Could not start LAN Sync: ${err.message ?: "unknown error"}"
+                partyHosting = false
+                lanSyncNote = "Could not start Listening Party: ${err.message ?: "unknown error"}"
+            }
+        }
+    }
+
+    fun stopPartyHosting() {
+        partyHost.stop()
+        partyHosting = false
+        partyHostListeners = emptyList()
+        if (!lanSyncExplicitlyStarted && lanSyncServer.running) {
+            lanSyncServer.stop()
+            lanSyncRunning = false
+            lanSyncAddress = ""
+            lanSyncPin = ""
+        }
+    }
+
+    fun setPartyGuestControl(allowed: Boolean) {
+        partyAllowGuestControl = allowed
+        partyHost.allowGuestControl = allowed
+        partyHost.bumpRevision()
+    }
+
+    fun joinListeningParty(address: String, pin: String, displayName: String) {
+        if (partyHosting) stopPartyHosting()
+        if (engine.status.value.playing) {
+            engine.setPlaying(false)
+            tellDiscord()
+            rememberPlace()
+        }
+        stopPreview()
+        lastPartyAddress = address.trim()
+        val factor = if (ducked) (100 - duckPercent) / 100f else 1f
+        partyClient.setVolume(Volume.gainFor(volume) * factor)
+        partyClient.setOutputs(outputs.filter { it.name in selectedOutputs })
+        partyClient.join(address, pin, displayName)
+    }
+
+    fun leaveListeningParty() {
+        partyClient.leave()
+    }
+
+    fun scanListeningParties() {
+        if (partyScanning) return
+        partyScanning = true
+        scope.launch {
+            val found = io { LanPartyScanner.scan() }
+            partyDiscovered = found
+            partyScanning = false
+        }
+    }
+
+    private fun applyPartyHostCommand(cmd: PartyCommand) {
+        when (cmd.action) {
+            PartyAction.TOGGLE_PLAY -> togglePlay()
+            PartyAction.PLAY -> if (!engine.status.value.playing) togglePlay()
+            PartyAction.PAUSE -> if (engine.status.value.playing) togglePlay()
+            PartyAction.NEXT -> next()
+            PartyAction.PREVIOUS -> previous()
+            PartyAction.SEEK -> {
+                if (engine.status.value.track != null) {
+                    val dur = engine.status.value.durationMs
+                    val clamped = if (dur > 0L) cmd.positionMs.coerceIn(0L, (dur - 1_000L).coerceAtLeast(0L)) else cmd.positionMs.coerceAtLeast(0L)
+                    engine.seekTo(clamped)
+                    tellDiscord()
+                    partyHost.bumpRevision()
+                }
             }
         }
     }
@@ -5999,6 +6165,8 @@ class DesktopController(parent: CoroutineScope) {
     fun release() {
         // Release the single-instance socket first so an immediate relaunch never connects to this dying JVM.
         com.exo.musicplayer.desktop.system.SingleInstance.stop()
+        partyHost.stop()
+        partyClient.release()
         lanSyncServer.stop()
         audioHotplug.stop()
         wakeMonitor.stop()

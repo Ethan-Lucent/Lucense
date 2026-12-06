@@ -81,7 +81,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.foundation.layout.FlowRow
 
 /** Which side panel is showing, if any. */
-enum class SidePanelKind { EFFECTS, OUTPUT, LYRICS, QUEUE }
+enum class SidePanelKind { EFFECTS, OUTPUT, LYRICS, QUEUE, PARTY }
 
 data class DesktopFxState(
     val speed: Float = 1f,
@@ -166,6 +166,7 @@ fun SidePanel(
             .width(
                 when {
                     kind == SidePanelKind.OUTPUT -> if (narrow) 260.dp else 288.dp
+                    kind == SidePanelKind.PARTY -> if (narrow) 290.dp else 330.dp
                     narrow -> 296.dp
                     else -> 348.dp
                 }
@@ -201,6 +202,7 @@ fun SidePanel(
                     SidePanelKind.OUTPUT -> "Output"
                     SidePanelKind.LYRICS -> "Lyrics"
                     SidePanelKind.QUEUE -> "Up next"
+                    SidePanelKind.PARTY -> "Listening Party"
                 },
                 style = MaterialTheme.typography.titleLarge,
                 color = Palette.Text,
@@ -259,6 +261,7 @@ fun SidePanel(
                 onToggle = controller::toggleOutput
             )
             SidePanelKind.LYRICS -> LyricsAtPosition(controller, track)
+            SidePanelKind.PARTY -> PartyPanel(controller)
         }
         }
     }

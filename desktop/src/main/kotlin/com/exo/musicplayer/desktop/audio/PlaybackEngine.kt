@@ -278,6 +278,28 @@ class PlaybackEngine(
         wake()
     }
 
+    /** Exact audible playback position in ms, accounting for queued frames in the audio line. */
+    fun exactPositionMs(): Long {
+        val active = session ?: return _status.value.positionMs
+        if (worker?.isAlive != true) return pendingStartMs
+        val queued = if (playing) queuedFrames(active) else 0
+        val heardFrames = (framesPlayed - (queued * effects.speed).toLong()).coerceAtLeast(0L)
+        return heardFrames * 1000L / rate
+    }
+
+    /** Idempotently plays or pauses the current track. */
+    fun setPlaying(play: Boolean) {
+        val track = _status.value.track ?: return
+        if (play && worker?.isAlive != true) {
+            play(track, pendingStartMs)
+            return
+        }
+        if (playing == play) return
+        playing = play
+        _status.update { it.copy(playing = play) }
+        wake()
+    }
+
     fun seekTo(ms: Long) {
         val target = ms.coerceAtLeast(0)
         // Nothing open yet - a song restored at startup and not played - so
