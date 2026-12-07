@@ -7,12 +7,13 @@ import javax.sound.sampled.DataLine
 import javax.sound.sampled.Mixer
 import javax.sound.sampled.SourceDataLine
 
-/** A Windows audio endpoint. */
+/** A desktop audio endpoint (Java Sound mixer or Windows WASAPI device). */
 data class DesktopAudioOutput(
     val name: String,
-    val mixerInfo: Mixer.Info?
+    val mixerInfo: Mixer.Info?,
+    val wasapiDeviceId: String? = null
 ) {
-    val isDefault: Boolean get() = mixerInfo == null
+    val isDefault: Boolean get() = mixerInfo == null && wasapiDeviceId == null
 }
 
 /**
@@ -33,6 +34,12 @@ object AudioDevices {
     )
 
     fun outputs(): List<DesktopAudioOutput> {
+        if (Platform.isWindows && WindowsWasapi.isAvailable()) {
+            val found = WindowsWasapi.listDevices()
+                .distinctBy { it.name }
+                .map { DesktopAudioOutput(name = it.name, mixerInfo = null, wasapiDeviceId = it.id) }
+            return listOf(DesktopAudioOutput("System default", null, null)) + found
+        }
         val found = AudioSystem.getMixerInfo().mapNotNull { info ->
             val mixer = runCatching { AudioSystem.getMixer(info) }.getOrNull()
                 ?: return@mapNotNull null
@@ -87,10 +94,10 @@ object AudioDevices {
             ?: preferred.takeIf { it in RATES }
         val chosen = asked ?: when {
             Platform.isLinux -> detectServerRate() ?: 48_000
-            Platform.isWindows -> 48_000
+            Platform.isWindows -> WindowsWasapi.defaultSampleRate()?.takeIf { it in RATES } ?: 48_000
             else -> 44_100
         }
-        val usable = chosen == 44_100 || openLine(null, format(chosen))?.let { it.close(); true } == true
+        val usable = chosen == 44_100 || openOutput(null, format(chosen))?.let { it.close(); true } == true
         val rate = if (usable) chosen else 44_100
         System.err.println("Lucense: audio at $rate Hz" + if (rate != chosen) " ($chosen Hz couldn't be opened)" else "")
         return rate
@@ -110,6 +117,25 @@ object AudioDevices {
 
     /** Rates playback will run at. */
     val RATES = setOf(44_100, 48_000, 88_200, 96_000)
+
+    /**
+     * Opens [output] as an [AudioOutput], preferring Windows WASAPI Shared-Mode when
+     * available and falling back to Java Sound [SourceDataLine] elsewhere.
+     */
+    fun openOutput(output: DesktopAudioOutput?, format: AudioFormat = FORMAT): AudioOutput? {
+        if (Platform.isWindows && WindowsWasapi.isAvailable()) {
+            val targetId = if (output == null || output.isDefault) null else output.wasapiDeviceId ?: output.name
+            val direct = WindowsWasapi.open(targetId, format)
+            if (direct != null) return direct
+            if (output != null && !output.isDefault) {
+                val refreshed = WindowsWasapi.listDevices().firstOrNull { it.name == output.name }
+                if (refreshed != null && refreshed.id != targetId) {
+                    WindowsWasapi.open(refreshed.id, format)?.let { return it }
+                }
+            }
+        }
+        return openLine(output, format)?.let(::JavaSoundAudioOutput)
+    }
 
     fun openLine(output: DesktopAudioOutput?, format: AudioFormat = FORMAT): SourceDataLine? {
         val primary = openLineOnce(output?.mixerInfo, format)

@@ -14,7 +14,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import java.util.concurrent.locks.LockSupport
-import javax.sound.sampled.SourceDataLine
 import kotlin.concurrent.thread
 
 data class PlaybackStatus(
@@ -95,7 +94,7 @@ class PlaybackEngine(
      */
     private class Session {
         @Volatile var stopped = false
-        var lines: List<SourceDataLine> = emptyList()
+        var lines: List<AudioOutput> = emptyList()
     }
 
     @Volatile private var session: Session? = null
@@ -118,6 +117,7 @@ class PlaybackEngine(
     @Volatile private var currentSourceRateHz = -1
     @Volatile private var openedBufferFrames = 0
     @Volatile private var lastWriteErrorAtMs = 0L
+    @Volatile private var lastHiccupLogAtMs = 0L
     private val _clippedSamples = AtomicLong(0L)
     private val _lineRecoveries = AtomicInteger(0)
 
@@ -388,6 +388,7 @@ class PlaybackEngine(
 
             var duration = if (current.durationMs > 0) current.durationMs else -1L
             var linesPaused = false
+            var skipNextHiccupLog = true
 
             resetMeter()
             loop.clear()
@@ -396,12 +397,14 @@ class PlaybackEngine(
                     outputsDirty = false
                     reopenLines(session)
                     linesPaused = false
+                    skipNextHiccupLog = true
                 }
 
                 // Handled before the pause check, so a seek made while paused
                 // moves the position straight away rather than on resume.
                 seekToMs?.let { target ->
                     seekToMs = null
+                    skipNextHiccupLog = true
                     // Inside a loop playing from memory, a jump stays there: the
                     // file isn't touched. Anywhere else ends the loop.
                     if (loop.seek(target * rate / 1000)) {
@@ -487,6 +490,7 @@ class PlaybackEngine(
                     }
                     // The line runs dry while paused, which is no underrun.
                     pacing.restart()
+                    skipNextHiccupLog = true
                     // Woken by play, a seek or a stop; the timeout is only a backstop.
                     LockSupport.parkNanos(this, PAUSED_PARK_NANOS)
                     continue
@@ -494,17 +498,21 @@ class PlaybackEngine(
                 if (linesPaused) {
                     session.lines.forEach { runCatching { it.start() } }
                     linesPaused = false
+                    skipNextHiccupLog = true
                 }
 
+                val iterStartMs = System.currentTimeMillis()
                 // Waited for before the block is made rather than after: the
                 // block then carries whatever the sliders say right now.
                 if (!awaitRoom(session)) {
+                    skipNextHiccupLog = true
                     if (session.lines.isEmpty() && !session.stopped) {
                         _status.update { it.copy(playing = false, error = "Audio output disconnected.") }
                         break
                     }
                     continue
                 }
+                val afterAwaitMs = System.currentTimeMillis()
 
                 // Open the next song early enough to overlap by the chosen
                 // amount. Only possible where this one's length is known -
@@ -615,8 +623,10 @@ class PlaybackEngine(
 
                 val wasCrossfading = incoming != null
                 val resampled = currentSourceRateHz > 0 && currentSourceRateHz != rate
+                val beforeFxMs = System.currentTimeMillis()
                 val hadActiveDsp = effects.hasActiveDsp()
                 val processed = effects.process(raw)
+                val afterFxMs = System.currentTimeMillis()
                 framesPlayed += raw.size / 2
                 if (processed.isEmpty()) continue
                 if (!effects.dspBypass && !hadActiveDsp && (gain > 1.001f || wasCrossfading || resampled)) {
@@ -631,6 +641,21 @@ class PlaybackEngine(
 
                 val length = toBytes(processed)
                 writeToAll(session, pcmScratch, length)
+                val afterWriteMs = System.currentTimeMillis()
+                if (!skipNextHiccupLog && !outputsDirty && seekToMs == null && playing) {
+                    val totalMs = afterWriteMs - iterStartMs
+                    if (totalMs >= HICCUP_LOG_THRESHOLD_MS && afterWriteMs - lastHiccupLogAtMs >= HICCUP_LOG_COOLDOWN_MS) {
+                        lastHiccupLogAtMs = afterWriteMs
+                        val awaitMs = afterAwaitMs - iterStartMs
+                        val decodeMs = beforeFxMs - afterAwaitMs
+                        val fxMs = afterFxMs - beforeFxMs
+                        val writeMs = afterWriteMs - afterFxMs
+                        System.err.println(
+                            "Lucense: playback hiccup ${totalMs}ms (await=${awaitMs}ms decode=${decodeMs}ms fx=${fxMs}ms write=${writeMs}ms queued=$queued)"
+                        )
+                    }
+                }
+                skipNextHiccupLog = false
                 publishPosition(duration, rate)
                 // A loop too long to keep in memory goes back to A the slow way.
                 if (loop.state == AbLoop.State.LOOPING && !loop.fromMemory && framesPlayed >= loop.endFrame && seekToMs == null) {
@@ -706,9 +731,9 @@ class PlaybackEngine(
     /** Frames handed to the primary line that it has not played yet. */
     private fun queuedFrames(session: Session): Int = session.lines.firstOrNull()?.let(::queuedFrames) ?: 0
 
-    private fun queuedFrames(line: SourceDataLine): Int =
+    private fun queuedFrames(line: AudioOutput): Int =
         try {
-            (line.bufferSize - line.available()) / line.format.frameSize
+            line.queuedFrames()
         } catch (_: Exception) {
             0
         }
@@ -738,12 +763,20 @@ class PlaybackEngine(
         while (true) {
             if (session.stopped || seekToMs != null || !playing || outputsDirty) return false
             val primary = session.lines.firstOrNull() ?: return false
+            val avail = runCatching { primary.available() }.getOrDefault(-1)
+            if (primary.isInvalidated() || avail < 0) {
+                System.err.println("Lucense: audio output invalidated; reopening line")
+                _lineRecoveries.incrementAndGet()
+                reopenLines(session)
+                pacing.restart()
+                return false
+            }
             val queued = queuedFrames(primary)
             val pos = runCatching { primary.longFramePosition }.getOrDefault(-1L)
             val wait = if (pacing.filling) {
                 val frameSize = primary.format.frameSize.coerceAtLeast(1)
                 val neededBytes = minOf(neededFrames * frameSize, primary.bufferSize / 2).coerceAtLeast(frameSize)
-                if (primary.available() >= neededBytes) 0L else FILL_WAIT_SLICE_NANOS
+                if (avail >= neededBytes) 0L else FILL_WAIT_SLICE_NANOS
             } else {
                 // TimeStretcher buffers ~85-100 ms before emitting a grain burst, so hold 100 ms when stretching.
                 val dspFloor = if (effects.isTimeStretching()) rate / 10 else 0
@@ -787,12 +820,24 @@ class PlaybackEngine(
             var stalledSinceMs = 0L
             while (offset < length && !session.stopped && seekToMs == null && playing && !outputsDirty) {
                 val avail = primary.available()
+                if (avail < 0 || primary.isInvalidated()) {
+                    System.err.println("Lucense: audio output invalidated; reopening line")
+                    _lineRecoveries.incrementAndGet()
+                    outputsDirty = true
+                    break
+                }
                 val pos = runCatching { primary.longFramePosition }.getOrDefault(-1L)
                 val remaining = length - offset
                 val rawChunk = minOf(remaining, avail)
                 val chunk = rawChunk - (rawChunk % frameSize)
                 if (chunk > 0) {
                     val written = primary.write(bytes, offset, chunk)
+                    if (written < 0) {
+                        System.err.println("Lucense: audio output invalidated; reopening line")
+                        _lineRecoveries.incrementAndGet()
+                        outputsDirty = true
+                        break
+                    }
                     if (written > 0) {
                         offset += written
                         lastAvail = -1
@@ -840,9 +885,11 @@ class PlaybackEngine(
             runCatching {
                 val line = current[i]
                 val room = line.available()
-                val allowed = minOf(room, length, level - (line.bufferSize - room))
-                val aligned = allowed - allowed % frameSize
-                if (aligned > 0) line.write(bytes, 0, aligned)
+                if (room > 0) {
+                    val allowed = minOf(room, length, level - line.queuedFrames() * frameSize)
+                    val aligned = allowed - allowed % frameSize
+                    if (aligned > 0) line.write(bytes, 0, aligned)
+                }
             }
         }
     }
@@ -918,10 +965,10 @@ class PlaybackEngine(
     private fun reopenLines(session: Session) {
         closeLines(session)
         val targets = outputs.ifEmpty { listOf(DesktopAudioOutput("System default", null)) }
-        var opened = targets.mapNotNull { AudioDevices.openLine(it, format) }
+        var opened = targets.mapNotNull { AudioDevices.openOutput(it, format) }
         if (opened.isEmpty() && targets.none { it.isDefault }) {
             System.err.println("Lucense: selected audio output unavailable; falling back to System default")
-            opened = listOfNotNull(AudioDevices.openLine(null, format))
+            opened = listOfNotNull(AudioDevices.openOutput(null, format))
         }
         session.lines = opened
         val primary = opened.firstOrNull()
@@ -984,6 +1031,10 @@ class PlaybackEngine(
 
         /** Minimum time between automatic write-failure line reopens to avoid tight error loops. */
         const val WRITE_ERROR_COOLDOWN_MS = 1_000L
+
+        /** Log a playback loop iteration taking at least this long to surface decode/FX/audio stalls. */
+        const val HICCUP_LOG_THRESHOLD_MS = 400L
+        const val HICCUP_LOG_COOLDOWN_MS = 5_000L
     }
 }
 

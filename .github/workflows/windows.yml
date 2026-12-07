@@ -46,7 +46,7 @@ jobs:
         shell: bash
         run: bash tools/fetch-tools.sh windows
 
-      - name: Build Windows SMTC bridge DLL
+      - name: Build Windows native bridges (SMTC & WASAPI)
         shell: pwsh
         run: |
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
@@ -56,12 +56,15 @@ jobs:
           $vcvars = Join-Path $vsPath "VC\Auxiliary\Build\vcvars64.bat"
           if (-not (Test-Path $vcvars)) { throw "vcvars64.bat not found at $vcvars" }
           $outDir = "desktop\resources\windows-x64"
-          $objDir = "desktop\build\smtc-obj"
+          $objDir = "desktop\build\native-obj"
           New-Item -ItemType Directory -Force $outDir, $objDir | Out-Null
-          $outDll = "$outDir\lucense-smtc.dll"
-          cmd /c "call `"$vcvars`" && cl /nologo /std:c++17 /O2 /EHsc /MT /LD /Fo:$objDir\ desktop\native\lucense_smtc.cpp /link /OUT:$outDll /IMPLIB:$objDir\lucense-smtc.lib ole32.lib runtimeobject.lib user32.lib"
-          if ($LASTEXITCODE -ne 0 -or -not (Test-Path $outDll)) { throw "Failed to build lucense-smtc.dll" }
-          Get-Item $outDll | Format-Table Name, Length
+          $smtcDll = "$outDir\lucense-smtc.dll"
+          $wasapiDll = "$outDir\lucense-wasapi.dll"
+          cmd /c "call `"$vcvars`" && cl /nologo /std:c++17 /O2 /EHsc /MT /LD /Fo:$objDir\ desktop\native\lucense_smtc.cpp /link /OUT:$smtcDll /IMPLIB:$objDir\lucense-smtc.lib ole32.lib runtimeobject.lib user32.lib && cl /nologo /std:c++17 /O2 /EHsc /MT /LD /Fo:$objDir\ desktop\native\lucense_wasapi.cpp /link /OUT:$wasapiDll /IMPLIB:$objDir\lucense-wasapi.lib ole32.lib avrt.lib winmm.lib"
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path $smtcDll) -or -not (Test-Path $wasapiDll)) {
+            throw "Failed to build Windows native bridge DLLs"
+          }
+          Get-Item $smtcDll, $wasapiDll | Format-Table Name, Length
 
       # Reported, not a gate: a few tests are about Linux's desktop and say so.
       - name: Tests

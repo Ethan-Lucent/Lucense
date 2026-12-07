@@ -19,6 +19,7 @@ import com.exo.musicplayer.compat.SystemDiagnosticsReport
 import com.exo.musicplayer.desktop.audio.AudioDevices
 import com.exo.musicplayer.desktop.audio.DesktopAudioOutput
 import com.exo.musicplayer.desktop.audio.PlaybackEngine
+import com.exo.musicplayer.desktop.audio.WindowsWasapi
 import com.exo.musicplayer.desktop.data.AppDirs
 import com.exo.musicplayer.desktop.data.ToolPaths
 import com.sun.jna.Native
@@ -133,9 +134,8 @@ class DesktopAudioHotplugMonitor(
     }
 
     private fun pollLoop() {
-        var lastNames: Set<String> = runCatching {
-            javax.sound.sampled.AudioSystem.getMixerInfo().mapTo(HashSet()) { it.name }
-        }.getOrDefault(emptySet())
+        val useWasapi = Platform.isWindows && WindowsWasapi.isAvailable()
+        var lastNames: Set<String> = readDeviceKeys(useWasapi) ?: emptySet()
         while (running.get()) {
             try {
                 Thread.sleep(POLL_INTERVAL_MS)
@@ -143,19 +143,24 @@ class DesktopAudioHotplugMonitor(
                 break
             }
             if (!running.get()) break
-            // Lightweight mixer-name set check: avoid instantiating every DirectSound Mixer
-            // every few seconds (which contends with active audio) and ignore benign order jitter.
-            val current = runCatching {
-                javax.sound.sampled.AudioSystem.getMixerInfo().mapTo(HashSet()) { it.name }
-            }.getOrNull() ?: continue
+            val current = readDeviceKeys(useWasapi) ?: continue
             if (current != lastNames) {
                 lastNames = current
-                // On Windows, Java Sound cannot tell whether the default sink moved vs an unrelated
-                // monitor/virtual endpoint changing; let refreshOutputs reopen only if the active output changed.
+                // On Windows, poll only notifies controller when active devices change; let refreshOutputs decide if reopen is needed.
                 runCatching { onDevicesChanged(false) }
             }
         }
     }
+
+    private fun readDeviceKeys(useWasapi: Boolean): Set<String>? = runCatching {
+        if (useWasapi) {
+            WindowsWasapi.listDevices().mapTo(HashSet()) { it.id }
+        } else {
+            // Lightweight mixer-name set check: avoid instantiating every DirectSound Mixer
+            // every few seconds (which contends with active audio) and ignore benign order jitter.
+            javax.sound.sampled.AudioSystem.getMixerInfo().mapTo(HashSet()) { it.name }
+        }
+    }.getOrNull()
 
     private companion object {
         const val DEBOUNCE_MS = 500L
@@ -522,7 +527,7 @@ class DesktopCompatibilityFacade(
     }
 
     private fun detectAudioBackend(): AudioBackendKind = when {
-        Platform.isWindows -> AudioBackendKind.DIRECTSOUND
+        Platform.isWindows -> if (WindowsWasapi.isAvailable()) AudioBackendKind.WASAPI_SHARED else AudioBackendKind.DIRECTSOUND
         Platform.isMac -> AudioBackendKind.COREAUDIO
         Platform.isLinux -> {
             val pactl = runProcess("pactl", "info")
