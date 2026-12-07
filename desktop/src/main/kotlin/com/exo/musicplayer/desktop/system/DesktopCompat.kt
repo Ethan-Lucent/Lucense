@@ -21,8 +21,11 @@ import com.exo.musicplayer.desktop.audio.DesktopAudioOutput
 import com.exo.musicplayer.desktop.audio.PlaybackEngine
 import com.exo.musicplayer.desktop.data.AppDirs
 import com.exo.musicplayer.desktop.data.ToolPaths
+import com.sun.jna.Native
 import com.sun.jna.platform.win32.Advapi32Util
 import com.sun.jna.platform.win32.WinReg
+import com.sun.jna.ptr.LongByReference
+import com.sun.jna.win32.StdCallLibrary
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.util.concurrent.TimeUnit
@@ -174,11 +177,29 @@ class SystemWakeMonitor(
     private val running = AtomicBoolean(false)
     @Volatile private var worker: Thread? = null
 
+    private interface Kernel32Time : StdCallLibrary {
+        fun QueryUnbiasedInterruptTime(unbiasedTime: LongByReference): Boolean
+    }
+
+    private val kernel32: Kernel32Time? by lazy {
+        if (!Platform.isWindows) null
+        else runCatching { Native.load("kernel32", Kernel32Time::class.java) }.getOrNull()
+    }
+
+    private fun readUnbiasedMs(): Long? {
+        val lib = kernel32 ?: return null
+        val ref = LongByReference()
+        if (!runCatching { lib.QueryUnbiasedInterruptTime(ref) }.getOrDefault(false)) return null
+        return ref.value / 10_000L
+    }
+
     fun start() {
         if (!running.compareAndSet(false, true)) return
-        worker = thread(name = "lucense-wake-monitor", isDaemon = true, priority = Thread.MIN_PRIORITY) {
+        worker = thread(name = "lucense-wake-monitor", isDaemon = true, priority = Thread.NORM_PRIORITY) {
             var lastWall = System.currentTimeMillis()
-            var lastMono = System.nanoTime()
+            var lastUnbiased = readUnbiasedMs()
+            var lastMonoMs = System.nanoTime() / 1_000_000L
+            var lastWakeAt = 0L
             while (running.get()) {
                 try {
                     Thread.sleep(TICK_MS)
@@ -187,16 +208,21 @@ class SystemWakeMonitor(
                 }
                 if (!running.get()) break
                 val wall = System.currentTimeMillis()
-                val mono = System.nanoTime()
+                val unbiased = readUnbiasedMs()
+                val monoMs = System.nanoTime() / 1_000_000L
+
                 val wallDelta = wall - lastWall
-                val monoDeltaMs = (mono - lastMono) / 1_000_000L
+                val hasUnbiased = unbiased != null && lastUnbiased != null
+                val activeDelta = if (hasUnbiased) unbiased!! - lastUnbiased!! else monoMs - lastMonoMs
+
                 lastWall = wall
-                lastMono = mono
-                // Real forward leap (suspend-to-RAM where monotonic clock pauses, or hibernate
-                // where the thread freezes). Ignore backward NTP wall-clock corrections.
-                val forwardDrift = wallDelta - monoDeltaMs
-                if (wallDelta >= WAKE_THRESHOLD_MS || forwardDrift >= WAKE_THRESHOLD_MS) {
-                    runCatching { onWake(maxOf(wallDelta, forwardDrift)) }
+                lastUnbiased = unbiased
+                lastMonoMs = monoMs
+
+                val gap = detectSleepGapMs(wallDelta, activeDelta, hasUnbiased)
+                if (gap != null && wall - lastWakeAt >= COOLDOWN_MS) {
+                    lastWakeAt = wall
+                    runCatching { onWake(gap) }
                 }
             }
         }
@@ -208,9 +234,38 @@ class SystemWakeMonitor(
         worker = null
     }
 
-    private companion object {
+    internal companion object {
         const val TICK_MS = 2_000L
         const val WAKE_THRESHOLD_MS = 10_000L
+        const val FALLBACK_WALL_THRESHOLD_MS = 60_000L
+        const val COOLDOWN_MS = 15_000L
+
+        /**
+         * Returns the detected sleep duration in ms, or null if the elapsed interval reflects
+         * normal thread scheduling delay rather than OS suspend/hibernate.
+         *
+         * On Windows, [hasUnbiasedClock] is true when `QueryUnbiasedInterruptTime` is available:
+         * unbiased interrupt time pauses during sleep/hibernate/Modern Standby but keeps ticking
+         * during CPU or E-core scheduling delays, so `wallDeltaMs - activeDeltaMs` isolates actual
+         * OS sleep and never false-triggers on background scheduling jitter.
+         */
+        internal fun detectSleepGapMs(
+            wallDeltaMs: Long,
+            activeDeltaMs: Long,
+            hasUnbiasedClock: Boolean
+        ): Long? {
+            if (wallDeltaMs <= 0L) return null
+            val drift = wallDeltaMs - activeDeltaMs.coerceAtLeast(0L)
+            return if (hasUnbiasedClock) {
+                drift.takeIf { it >= WAKE_THRESHOLD_MS }
+            } else {
+                when {
+                    drift >= WAKE_THRESHOLD_MS -> maxOf(wallDeltaMs, drift)
+                    wallDeltaMs >= FALLBACK_WALL_THRESHOLD_MS -> wallDeltaMs
+                    else -> null
+                }
+            }
+        }
     }
 }
 

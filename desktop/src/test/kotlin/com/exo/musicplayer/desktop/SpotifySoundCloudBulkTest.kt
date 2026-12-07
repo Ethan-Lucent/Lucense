@@ -540,6 +540,64 @@ class SpotifySoundCloudBulkTest {
         assertTrue(elapsedMs < 1_000L, "ALREADY_HAD tracks must not pay paceMs sleep (took ${elapsedMs} ms)")
     }
 
+    @Test
+    fun artistProfileSkipsLibraryDuplicatesAndCatalogDuplicates() = runBlocking {
+        val dir = Files.createTempDirectory("lucense-artist-dl").toFile()
+        val downloadedTargets = CopyOnWriteArrayList<String>()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val ytBackend = object : YouTubeBackend {
+                override val label = "fake-yt"
+                override suspend fun search(query: String, limit: Int): List<YouTubeVideo> = emptyList()
+            }
+            val fakeEngine = object : DownloadEngine {
+                override suspend fun readLink(url: String) = PlaylistLinks.Outcome.Read(
+                    ParsedPlaylist(
+                        "Flume",
+                        listOf(
+                            PlaylistEntry("Flume", "Never Be Like You", 233_000L, link = "https://soundcloud.com/flume/nbly", externalId = "sc:artist:1"),
+                            PlaylistEntry("Flume", "Never Be Like You (Official Audio)", 233_500L, link = "https://soundcloud.com/flume/nbly-2", externalId = "sc:artist:2"),
+                            PlaylistEntry("Flume", "Say It", 262_000L, link = "https://soundcloud.com/flume/say-it", externalId = "sc:artist:3")
+                        )
+                    )
+                )
+
+                override suspend fun download(
+                    target: String, destination: File, format: DownloadFormat?,
+                    embedThumbnail: Boolean, wholePlaylist: Boolean, quality: DownloadQuality,
+                    cutNonMusic: Boolean, onProgress: (DownloadProgress) -> Unit
+                ): Result<List<File>> {
+                    downloadedTargets += target
+                    val f = File(destination, "${target.substringAfterLast('/')}.mp3").apply { writeBytes(ByteArray(32)) }
+                    return Result.success(listOf(f))
+                }
+
+                override suspend fun downloadSpotify(
+                    url: String, destination: File, format: DownloadFormat?,
+                    quality: DownloadQuality, onProgress: (DownloadProgress) -> Unit
+                ): Result<List<File>> = Result.failure(IllegalStateException("unused"))
+
+                override suspend fun playlist(url: String): Pair<YtDlpFlatSearch.Playlist?, String?> = null to null
+            }
+
+            val existing = listOf(
+                com.exo.musicplayer.data.library.DuplicateMatcher.LibraryTrackRef("Flume", "Never Be Like You", 233_000L)
+            )
+            val downloader = makeDownloader(scope, dir, ytBackend, fakeEngine, existingTracks = { existing })
+            val id = downloader.queueDownload("https://soundcloud.com/flume", song = null)
+            assertNotNull(id)
+
+            val done = waitForEntry(downloader, id)
+            assertFalse(done.failed, "status=${done.status} note=${done.note}")
+            assertEquals(listOf("https://soundcloud.com/flume/say-it"), downloadedTargets.toList())
+            assertTrue(done.status.contains("Saved 1 of 1"), "Unexpected status: ${done.status}")
+            assertTrue(done.status.contains("1 already in library"), "Unexpected status: ${done.status}")
+        } finally {
+            scope.cancel()
+            dir.deleteRecursively()
+        }
+    }
+
     private class ConcurrentHashMapCount {
         private val m = java.util.concurrent.ConcurrentHashMap<String, AtomicInteger>()
         fun inc(k: String) = m.computeIfAbsent(k) { AtomicInteger() }.incrementAndGet()
@@ -550,7 +608,8 @@ class SpotifySoundCloudBulkTest {
         scope: CoroutineScope,
         dir: File,
         ytBackend: YouTubeBackend,
-        engine: DownloadEngine
+        engine: DownloadEngine,
+        existingTracks: () -> List<com.exo.musicplayer.data.library.DuplicateMatcher.LibraryTrackRef> = { emptyList() }
     ): Downloader {
         val settings = DesktopSettings(java.util.prefs.Preferences.userRoot().node("lucense-test-${System.nanoTime()}"))
         settings.downloadDir = dir.absolutePath
@@ -563,7 +622,8 @@ class SpotifySoundCloudBulkTest {
             signIn = signIn,
             addToLibrary = {},
             rescan = {},
-            engine = engine
+            engine = engine,
+            existingTracks = existingTracks
         ).apply {
             tools = ToolStatus(ytDlp = true, ffmpeg = true, spotdl = false, jsEngine = true)
         }

@@ -1,5 +1,6 @@
 package com.exo.musicplayer.desktop.audio
 
+import com.exo.musicplayer.desktop.system.Platform
 import javax.sound.sampled.AudioFormat
 import javax.sound.sampled.AudioSystem
 import javax.sound.sampled.DataLine
@@ -78,13 +79,17 @@ object AudioDevices {
         val asked = System.getProperty("lucense.audio.rate")?.trim()?.toIntOrNull()?.takeIf { it in RATES }
             ?: preferred.takeIf { it in RATES }
             ?: cachedServerRate.takeIf { it in RATES }
-        return asked ?: if (com.exo.musicplayer.desktop.system.Platform.isLinux) 48_000 else 44_100
+        return asked ?: if (Platform.isLinux || Platform.isWindows) 48_000 else 44_100
     }
 
     fun playbackRate(preferred: Int = 0): Int {
         val asked = System.getProperty("lucense.audio.rate")?.trim()?.toIntOrNull()?.takeIf { it in RATES }
             ?: preferred.takeIf { it in RATES }
-        val chosen = asked ?: if (com.exo.musicplayer.desktop.system.Platform.isLinux) detectServerRate() ?: 48_000 else 44_100
+        val chosen = asked ?: when {
+            Platform.isLinux -> detectServerRate() ?: 48_000
+            Platform.isWindows -> 48_000
+            else -> 44_100
+        }
         val usable = chosen == 44_100 || openLine(null, format(chosen))?.let { it.close(); true } == true
         val rate = if (usable) chosen else 44_100
         System.err.println("Lucense: audio at $rate Hz" + if (rate != chosen) " ($chosen Hz couldn't be opened)" else "")
@@ -106,16 +111,32 @@ object AudioDevices {
     /** Rates playback will run at. */
     val RATES = setOf(44_100, 48_000, 88_200, 96_000)
 
-    fun openLine(output: DesktopAudioOutput?, format: AudioFormat = FORMAT): SourceDataLine? = runCatching {
+    fun openLine(output: DesktopAudioOutput?, format: AudioFormat = FORMAT): SourceDataLine? {
+        val primary = openLineOnce(output?.mixerInfo, format)
+        if (primary != null || output?.mixerInfo == null) return primary
+        // A USB/wireless endpoint reconnecting can leave a stale Mixer.Info reference;
+        // re-query Java Sound by output name once before giving up.
+        val refreshed = AudioSystem.getMixerInfo().firstOrNull { info ->
+            val label = info.name.trim().ifBlank { info.description }
+            label == output.name && AudioSystem.getMixer(info).sourceLineInfo.any { lineInfo ->
+                lineInfo is DataLine.Info && SourceDataLine::class.java.isAssignableFrom(lineInfo.lineClass)
+            }
+        }
+        return if (refreshed != null) openLineOnce(refreshed, format) else null
+    }
+
+    private fun openLineOnce(mixerInfo: Mixer.Info?, format: AudioFormat): SourceDataLine? = runCatching {
         val info = DataLine.Info(SourceDataLine::class.java, format)
-        val line = if (output?.mixerInfo == null) {
+        val line = if (mixerInfo == null) {
             AudioSystem.getLine(info) as SourceDataLine
         } else {
-            AudioSystem.getMixer(output.mixerInfo).getLine(info) as SourceDataLine
+            AudioSystem.getMixer(mixerInfo).getLine(info) as SourceDataLine
         }
         // Generous buffer: an underrun is far more audible than added latency.
-        // 8192 frames at 44.1 kHz, 186 ms; as long a time at any other rate.
-        line.open(format, format.frameSize * (8192L * format.sampleRate.toLong() / 44_100L).toInt())
+        // Windows DirectSound advances its cursor in ~46 ms quanta, so use ~278 ms (12288 frames @ 44.1k)
+        // there; Linux/macOS keep ~186 ms (8192 frames @ 44.1k).
+        val baseFrames = if (Platform.isWindows) 12_288L else 8_192L
+        line.open(format, format.frameSize * (baseFrames * format.sampleRate.toLong() / 44_100L).toInt())
         line.start()
         line
     }.getOrNull()

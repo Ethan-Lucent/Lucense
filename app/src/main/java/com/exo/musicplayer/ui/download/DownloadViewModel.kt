@@ -12,6 +12,7 @@ import com.exo.musicplayer.data.download.ResolvedLink
 import com.exo.musicplayer.data.download.YouTubeTrouble
 import com.exo.musicplayer.data.download.YtDlpDownloader
 import com.exo.musicplayer.data.ingest.ImportResult
+import com.exo.musicplayer.data.library.DuplicateMatcher
 import com.exo.musicplayer.data.net.Http
 import com.exo.musicplayer.data.playlist.PlaylistLinks
 import com.exo.musicplayer.data.recognition.AudiusProvider
@@ -182,10 +183,12 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
             val isDirectSoundCloud = LinkResolver.isSoundCloud(input)
             if (isDirectSoundCloud) {
                 _state.value = DownloadUiState(busy = true, stage = "Connecting to SoundCloud…")
-                // SoundCloud sets (and on.soundcloud.com short links that may resolve to sets)
+                // SoundCloud sets, artist profiles, and on.soundcloud.com short links
                 // are read directly via SoundCloud API v2 without starting yt-dlp.
-                if (LinkResolver.isSoundCloudPlaylist(input)) {
-                    _state.value = _state.value.copy(stage = "Reading SoundCloud…")
+                if (LinkResolver.isSoundCloudCollection(input)) {
+                    _state.value = _state.value.copy(
+                        stage = if (LinkResolver.isSoundCloudArtist(input)) "Reading SoundCloud artist…" else "Reading SoundCloud…"
+                    )
                     when (val read = PlaylistLinks.read(input, downloader.lookupProxy)) {
                         is PlaylistLinks.Outcome.Read -> {
                             val reqs = read.playlist.entries.map { e ->
@@ -199,7 +202,7 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
                             }
                             if (reqs.size > 1 || PaletteLinkClassifier.isList(input)) {
                                 if (reqs.isEmpty()) {
-                                    _state.value = DownloadUiState(message = "That SoundCloud set had no songs.", isError = true, offerUpdate = false)
+                                    _state.value = DownloadUiState(message = "That SoundCloud collection had no songs.", isError = true, offerUpdate = false)
                                 } else {
                                     runAll(reqs)
                                 }
@@ -220,6 +223,59 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
                 if (!ensureReady()) return@launch
             }
 
+            // YouTube channels / Music artists and Bandcamp artist profiles
+            if (LinkResolver.isYouTubeArtist(input) || LinkResolver.isBandcampArtist(input)) {
+                _state.value = _state.value.copy(stage = "Reading artist catalogue…")
+                val (playlist, problem) = downloader.playlist(input)
+                if (playlist == null) {
+                    _state.value = DownloadUiState(
+                        message = problem?.let { "Couldn't read that artist profile: $it" }
+                            ?: "Couldn't read that artist profile.",
+                        isError = true,
+                        offerUpdate = false
+                    )
+                    return@launch
+                }
+                val subTargets = playlist.subPlaylists
+                    .sortedBy { sub ->
+                        val lower = sub.lowercase()
+                        when {
+                            "/releases" in lower || "list=olak" in lower -> 0
+                            "/album/" in lower -> 1
+                            "/videos" in lower -> 2
+                            else -> 3
+                        }
+                    }
+                    .take(MAX_SUB_PLAYLISTS)
+                val releaseSongs = mutableListOf<com.exo.musicplayer.data.youtube.YouTubeVideo>()
+                var totalGone = playlist.gone
+                for (subUrl in subTargets) {
+                    val (sub, _) = downloader.playlist(subUrl)
+                    if (sub != null) {
+                        releaseSongs += sub.songs
+                        totalGone += sub.gone
+                    }
+                }
+                val combined = (releaseSongs + playlist.songs).distinctBy { it.id }
+                val parsed = PlaylistLinks.fromVideos(playlist.title, combined)
+                if (parsed.entries.isEmpty()) {
+                    _state.value = DownloadUiState(
+                        message = problem?.let { "Couldn't read that artist profile: $it" }
+                            ?: "No tracks could be read from that artist profile.",
+                        isError = true,
+                        offerUpdate = false
+                    )
+                } else {
+                    runAll(
+                        parsed.entries.map { e ->
+                            DownloadRequest(e.link, e.artist, e.title, e.durationMs.takeIf { it > 0L }, e.coverUrl)
+                        },
+                        gone = totalGone
+                    )
+                }
+                return@launch
+            }
+
             // YouTube playlists (honouring "Download the whole playlist" for watch?v=...&list=...)
             if (LinkResolver.isYouTubePlaylist(input, wholeList = wholePlaylist)) {
                 _state.value = _state.value.copy(stage = "Reading the playlist…")
@@ -234,14 +290,21 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
                         offerUpdate = false
                     )
                 } else {
-                    runAll(songs.map { DownloadRequest(it.watchUrl, null, it.title, null) }, gone = playlist?.gone ?: 0)
+                    val parsed = PlaylistLinks.fromVideos(playlist?.title, songs)
+                    runAll(
+                        parsed.entries.map { e ->
+                            DownloadRequest(e.link, e.artist, e.title, e.durationMs.takeIf { it > 0L }, e.coverUrl)
+                        },
+                        gone = playlist?.gone ?: 0
+                    )
                 }
                 return@launch
             }
 
-            // Spotify or Apple Music links (songs, albums, and playlists) read directly via PlaylistLinks
+            // Spotify, Apple Music, or Deezer links (songs, albums, playlists, and artist profiles)
             val service = PlaylistLinks.serviceOf(input)
             if (service == PlaylistLinks.Service.APPLE_MUSIC ||
+                service == PlaylistLinks.Service.DEEZER ||
                 (service != null && service != PlaylistLinks.Service.SOUNDCLOUD && PaletteLinkClassifier.isList(input))
             ) {
                 _state.value = _state.value.copy(stage = "Reading ${service.label}…")
@@ -354,14 +417,45 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
     }
 
     private suspend fun runAll(requests: List<DownloadRequest>, gone: Int = 0, intoPlaylist: Long? = null) {
-        var added = 0
+        val toRun: List<DownloadRequest>
         var duplicates = 0
+        if (intoPlaylist == null) {
+            val libraryRefs = withContext(Dispatchers.IO) {
+                library.allTracks().map { DuplicateMatcher.LibraryTrackRef(it.artist, it.title, it.durationMs) }
+            }
+            val filtered = DuplicateMatcher.filterAgainstLibrary(
+                candidates = requests,
+                library = libraryRefs,
+                artistOf = { it.artist },
+                titleOf = { it.title },
+                durationOf = { it.durationMs ?: 0L }
+            )
+            duplicates = filtered.alreadyInLibrary.size
+            toRun = filtered.toDownload
+            if (toRun.isEmpty()) {
+                finishInput()
+                _state.value = DownloadUiState(
+                    message = if (duplicates > 0) {
+                        "All $duplicates track${if (duplicates == 1) "" else "s"} already in your library."
+                    } else {
+                        "Nothing to download."
+                    },
+                    isError = false,
+                    offerUpdate = false
+                )
+                return
+            }
+        } else {
+            toRun = requests
+        }
+
+        var added = 0
         val failed = mutableListOf<String>()
         var refusedRunning = 0
         var refusedAll = 0
         var tried = 0
 
-        for ((index, request) in requests.withIndex()) {
+        for ((index, request) in toRun.withIndex()) {
             val (input, wanted) = request.toInput()
             val entryId = addEntry(input, request.title, "Queued…", request)
             _url.value = input
@@ -370,7 +464,7 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
                 stage = "Starting…",
                 title = request.title,
                 queuePosition = index + 1,
-                queueSize = requests.size
+                queueSize = toRun.size
             )
             tried++
             val outcome = downloadOne(input, wanted, entryId = entryId, coverUrlHint = request.coverUrl)
@@ -402,10 +496,10 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
         }
 
         finishInput()
-        val untried = requests.size - tried
+        val untried = toRun.size - tried
         _state.value = DownloadUiState(
             message = buildString {
-                append("Added $added of ${requests.size}")
+                append("Added $added of ${toRun.size}")
                 if (duplicates > 0) append(", $duplicates already in your library")
                 append(".")
                 if (failed.isNotEmpty()) {
@@ -771,5 +865,6 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
         const val REFUSALS_BEFORE_STOPPING = 3
         const val MISSED_NAMED = 8
         const val MAX_ENTRIES = 100
+        const val MAX_SUB_PLAYLISTS = 60
     }
 }

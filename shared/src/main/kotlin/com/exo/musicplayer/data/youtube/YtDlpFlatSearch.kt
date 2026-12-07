@@ -47,23 +47,79 @@ object YtDlpFlatSearch {
         val title: String?,
         val songs: List<YouTubeVideo>,
         /** How many entries are private or deleted, and so can't be had at all. */
-        val gone: Int
+        val gone: Int,
+        /** Nested album/tab playlists returned for artist/channel pages (e.g. YouTube Releases, Bandcamp albums). */
+        val subPlaylists: List<String> = emptyList()
     )
 
-    /** Parses a playlist's `-J` document. Null when it isn't one. */
+    /** Parses a playlist's `-J` document (including nested channel/artist tabs). Null when it isn't one. */
     fun parsePlaylist(json: String, source: String = "yt-dlp"): Playlist? = runCatching {
         val document = JSONObject(json)
         val entries = document.optJSONArray("entries") ?: return null
-        val all = (0 until entries.length()).mapNotNull { entries.optJSONObject(it) }
-        // A removed video stays in its playlist as a placeholder: named
-        // "[Private video]" by one yt-dlp, left without a title by another.
-        val (gone, there) = all.partition { it.isNull("title") || it.optString("title") in PLACEHOLDERS }
+        val songs = LinkedHashMap<String, YouTubeVideo>()
+        val subPlaylists = LinkedHashSet<String>()
+        var gone = 0
+
+        val rawTop = (0 until entries.length()).mapNotNull { entries.optJSONObject(it) }
+        val hasPrimaryTabs = rawTop.any { item ->
+            item.optString("_type") == "playlist" &&
+                isPreferredChannelTab(item.optString("title"))
+        }
+
+        fun collect(node: JSONObject, isTopLevel: Boolean) {
+            val type = node.optString("_type")
+            val nested = node.optJSONArray("entries")
+            val entryTitle = node.optString("title")
+            val entryUrl = node.optString("url").takeIf { it.startsWith("http") }
+                ?: node.optString("webpage_url").takeIf { it.startsWith("http") }
+
+            if (nested != null && (type == "playlist" || node.has("entries"))) {
+                if (isTopLevel && hasPrimaryTabs && isSecondaryChannelTab(entryTitle)) return
+                for (i in 0 until nested.length()) {
+                    nested.optJSONObject(i)?.let { collect(it, isTopLevel = false) }
+                }
+                return
+            }
+
+            if (type == "playlist" ||
+                (entryUrl != null && ("list=" in entryUrl || "/album/" in entryUrl || entryUrl.endsWith("/videos") || entryUrl.endsWith("/releases")))
+            ) {
+                if (!isTopLevel || !hasPrimaryTabs || !isSecondaryChannelTab(entryTitle)) {
+                    entryUrl?.let { subPlaylists += it }
+                }
+                return
+            }
+
+            if (node.isNull("title") || entryTitle in PLACEHOLDERS) {
+                gone++
+                return
+            }
+            val video = toVideo(node, source) ?: return
+            songs.putIfAbsent(video.id, video)
+        }
+
+        for (item in rawTop) {
+            collect(item, isTopLevel = true)
+        }
+
         Playlist(
             title = document.optString("title").takeIf { it.isNotBlank() },
-            songs = there.mapNotNull { toVideo(it, source) },
-            gone = gone.size
+            songs = songs.values.toList(),
+            gone = gone,
+            subPlaylists = subPlaylists.toList()
         )
     }.getOrNull()
+
+    private fun isPreferredChannelTab(title: String): Boolean {
+        val t = title.trim().lowercase()
+        return t.endsWith("- videos") || t.endsWith("- releases") || t == "videos" || t == "releases"
+    }
+
+    private fun isSecondaryChannelTab(title: String): Boolean {
+        val t = title.trim().lowercase()
+        return t.endsWith("- shorts") || t.endsWith("- live") || t.endsWith("- streams") ||
+            t == "shorts" || t == "live" || t == "streams" || t.endsWith("- community")
+    }
 
     private val PLACEHOLDERS = setOf("[Private video]", "[Deleted video]", "")
 

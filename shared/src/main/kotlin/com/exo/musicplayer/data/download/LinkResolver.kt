@@ -71,6 +71,20 @@ object LinkResolver {
     private fun isSoundCloudHost(host: String): Boolean =
         host == "soundcloud.com" || host.endsWith(".soundcloud.com")
 
+    /** A Deezer link (`deezer.com`, `www.deezer.com`, `deezer.page.link`, `link.deezer.com`). */
+    fun isDeezer(url: String): Boolean =
+        isDeezerHost(runCatching { java.net.URI(url.trim()).host.orEmpty().lowercase() }.getOrDefault(""))
+
+    private fun isDeezerHost(host: String): Boolean =
+        host == "deezer.com" || host.endsWith(".deezer.com") || host == "deezer.page.link" || host == "link.deezer.com"
+
+    /** A Bandcamp link (`*.bandcamp.com`). */
+    fun isBandcamp(url: String): Boolean =
+        isBandcampHost(runCatching { java.net.URI(url.trim()).host.orEmpty().lowercase() }.getOrDefault(""))
+
+    private fun isBandcampHost(host: String): Boolean =
+        host == "bandcamp.com" || host.endsWith(".bandcamp.com")
+
     /** Whether a SoundCloud link points to a set/playlist (or a short link that may redirect to one). */
     fun isSoundCloudPlaylist(url: String): Boolean {
         val uri = runCatching { java.net.URI(url.trim()) }.getOrNull() ?: return false
@@ -79,6 +93,71 @@ object LinkResolver {
         val path = uri.path.orEmpty().lowercase()
         return "/sets/" in path || host == "on.soundcloud.com"
     }
+
+    /** Whether a SoundCloud link points to an artist/user profile (or its tracks/popular-tracks/albums/sets/reposts tab). */
+    fun isSoundCloudArtist(url: String): Boolean {
+        val uri = runCatching { java.net.URI(url.trim()) }.getOrNull() ?: return false
+        val host = uri.host.orEmpty().lowercase()
+        if (!isSoundCloudHost(host) || host == "on.soundcloud.com") return false
+        val segs = uri.path.orEmpty().lowercase().split('/').filter { it.isNotEmpty() }
+        if (segs.isEmpty() || segs[0] in SOUNDCLOUD_RESERVED_ROOTS) return false
+        return segs.size == 1 || (segs.size == 2 && segs[1] in SOUNDCLOUD_ARTIST_TABS)
+    }
+
+    /** Any multi-track SoundCloud link (set/playlist, artist profile, or mobile short link). */
+    fun isSoundCloudCollection(url: String): Boolean =
+        isSoundCloudPlaylist(url) || isSoundCloudArtist(url)
+
+    fun isSpotifyArtist(url: String): Boolean {
+        val uri = runCatching { java.net.URI(url.trim()) }.getOrNull() ?: return false
+        if (!isSpotifyHost(uri.host.orEmpty().lowercase())) return false
+        val segs = uri.path.orEmpty().lowercase().split('/').filter { it.isNotEmpty() }
+        val at = segs.indexOf("artist")
+        return at >= 0 && at + 1 < segs.size
+    }
+
+    fun isAppleMusicArtist(url: String): Boolean {
+        val uri = runCatching { java.net.URI(url.trim()) }.getOrNull() ?: return false
+        if (!isAppleMusicHost(uri.host.orEmpty().lowercase())) return false
+        val segs = uri.path.orEmpty().lowercase().split('/').filter { it.isNotEmpty() }
+        val at = segs.indexOf("artist")
+        return at >= 0 && at + 1 < segs.size
+    }
+
+    fun isYouTubeArtist(url: String): Boolean {
+        val uri = runCatching { java.net.URI(url.trim()) }.getOrNull() ?: return false
+        if (!isYouTubeHost(uri.host.orEmpty().lowercase())) return false
+        val path = uri.path.orEmpty().lowercase()
+        return path.startsWith("/@") ||
+            path.startsWith("/channel/") ||
+            path.startsWith("/c/") ||
+            path.startsWith("/user/")
+    }
+
+    fun isBandcampArtist(url: String): Boolean {
+        val uri = runCatching { java.net.URI(url.trim()) }.getOrNull() ?: return false
+        val host = uri.host.orEmpty().lowercase()
+        if (!host.endsWith(".bandcamp.com") || host == "bandcamp.com" || host == "www.bandcamp.com") return false
+        val path = uri.path.orEmpty().trim('/').lowercase()
+        return path.isEmpty() || path in BANDCAMP_ARTIST_TABS
+    }
+
+    fun isDeezerArtist(url: String): Boolean {
+        val uri = runCatching { java.net.URI(url.trim()) }.getOrNull() ?: return false
+        if (!isDeezerHost(uri.host.orEmpty().lowercase())) return false
+        val segs = uri.path.orEmpty().lowercase().split('/').filter { it.isNotEmpty() }
+        val at = segs.indexOf("artist")
+        return at >= 0 && at + 1 < segs.size
+    }
+
+    /** True when [url] points to an artist/channel profile on any supported platform. */
+    fun isArtistProfile(url: String): Boolean =
+        isSpotifyArtist(url) ||
+            isAppleMusicArtist(url) ||
+            isSoundCloudArtist(url) ||
+            isYouTubeArtist(url) ||
+            isBandcampArtist(url) ||
+            isDeezerArtist(url)
 
     /**
      * Whether a YouTube link is to be taken as a list of songs. A link to a
@@ -92,6 +171,13 @@ object LinkResolver {
     }
 
     private val PLAYLIST_ID = Regex("""[?&]list=[\w-]+""")
+    private val SOUNDCLOUD_RESERVED_ROOTS = setOf(
+        "discover", "stream", "you", "charts", "search", "upload", "pro", "go",
+        "pages", "terms-of-use", "privacy", "imprint", "jobs", "settings",
+        "notifications", "messages", "people", "popular", "stations"
+    )
+    private val SOUNDCLOUD_ARTIST_TABS = setOf("tracks", "popular-tracks", "albums", "sets", "reposts")
+    private val BANDCAMP_ARTIST_TABS = setOf("music", "releases", "tracks")
 
     fun resolve(rawUrl: String): ResolvedLink {
         val url = rawUrl.trim()
@@ -104,12 +190,38 @@ object LinkResolver {
         return when {
             isSpotifyHost(host) -> resolveSpotify(url)
             isAppleMusicHost(host) -> resolveAppleMusic(url)
+            isDeezerHost(host) -> resolveDeezer(url)
             isSoundCloudHost(host) -> ResolvedLink.Direct(url, "SoundCloud")
             isYouTubeHost(host) -> ResolvedLink.Direct(url, "YouTube")
-            host.contains("bandcamp.com") -> ResolvedLink.Direct(url, "Bandcamp")
+            isBandcampHost(host) -> ResolvedLink.Direct(url, "Bandcamp")
             // yt-dlp supports well over a thousand sites; anything unrecognised
             // is worth handing over rather than refusing up front.
             else -> ResolvedLink.Direct(url, "link")
+        }
+    }
+
+    private fun resolveDeezer(url: String): ResolvedLink {
+        return when (val outcome = com.exo.musicplayer.data.playlist.PlaylistLinks.readBlocking(url)) {
+            is com.exo.musicplayer.data.playlist.PlaylistLinks.Outcome.Read -> {
+                val entries = outcome.playlist.entries
+                if (entries.isEmpty()) {
+                    ResolvedLink.Unsupported("Couldn't find any songs in that Deezer link.")
+                } else {
+                    val entry = entries.first()
+                    val query = listOfNotNull(entry.artist?.takeIf { it.isNotBlank() }, entry.title).joinToString(" ")
+                    ResolvedLink.Search(
+                        query = query,
+                        display = entry.display,
+                        note = "Deezer can't be downloaded from directly, so this fetches the matching recording from YouTube.",
+                        artist = entry.artist,
+                        title = entry.title,
+                        durationMs = entry.durationMs.takeIf { it > 0L },
+                        coverUrl = entry.coverUrl
+                    )
+                }
+            }
+            is com.exo.musicplayer.data.playlist.PlaylistLinks.Outcome.Problem ->
+                ResolvedLink.Unsupported(outcome.message)
         }
     }
 

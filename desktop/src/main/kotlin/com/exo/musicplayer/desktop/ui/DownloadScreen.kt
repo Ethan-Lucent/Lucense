@@ -149,7 +149,7 @@ fun DownloadScreen(controller: DesktopController, onChooseFolder: () -> File?) {
         Panel(Modifier.fillMaxWidth()) {
             SectionTitle("Add a link")
             Spacer(Modifier.height(4.dp))
-            Hint("Paste a link from YouTube, SoundCloud, Bandcamp, Spotify and more.")
+            Hint("Paste a track, album, playlist, or artist profile link from YouTube, SoundCloud, Bandcamp, Spotify, Apple Music, or Deezer — tracks already in your library are skipped automatically.")
             Spacer(Modifier.height(12.dp))
 
             Row(verticalAlignment = Alignment.CenterVertically) {

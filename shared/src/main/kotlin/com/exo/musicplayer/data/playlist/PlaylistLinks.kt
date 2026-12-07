@@ -1,5 +1,6 @@
 package com.exo.musicplayer.data.playlist
 
+import com.exo.musicplayer.data.library.DuplicateMatcher
 import com.exo.musicplayer.data.net.Http
 import com.exo.musicplayer.data.youtube.YouTubeVideo
 import kotlinx.coroutines.Dispatchers
@@ -38,6 +39,8 @@ object PlaylistLinks {
         APPLE_MUSIC("Apple Music"),
         YOUTUBE("YouTube"),
         SOUNDCLOUD("SoundCloud"),
+        DEEZER("Deezer"),
+        BANDCAMP("Bandcamp"),
         OTHER("that site")
     }
 
@@ -63,13 +66,21 @@ object PlaylistLinks {
                 Service.YOUTUBE
             host == "soundcloud.com" || host.endsWith(".soundcloud.com") ->
                 Service.SOUNDCLOUD
+            host == "deezer.com" || host.endsWith(".deezer.com") ||
+                host == "deezer.page.link" || host == "link.deezer.com" ->
+                Service.DEEZER
+            host == "bandcamp.com" || host.endsWith(".bandcamp.com") ->
+                Service.BANDCAMP
             else -> Service.OTHER
         }
     }
 
-    /** Spotify, Apple Music and SoundCloud are read directly here; YouTube and other sites use yt-dlp. */
+    /** Spotify, Apple Music, SoundCloud and Deezer are read directly here; YouTube, Bandcamp and other sites use yt-dlp. */
     fun readsDirectly(service: Service): Boolean =
-        service == Service.SPOTIFY || service == Service.APPLE_MUSIC || service == Service.SOUNDCLOUD
+        service == Service.SPOTIFY ||
+            service == Service.APPLE_MUSIC ||
+            service == Service.SOUNDCLOUD ||
+            service == Service.DEEZER
 
     /**
      * Fallback mode when yt-dlp reads a SoundCloud set directly: its flat listing names
@@ -97,6 +108,7 @@ object PlaylistLinks {
             Service.SPOTIFY -> spotify(link.trim(), proxy)
             Service.APPLE_MUSIC -> apple(link.trim(), proxy)
             Service.SOUNDCLOUD -> soundcloud(link.trim(), proxy)
+            Service.DEEZER -> deezer(link.trim(), proxy)
             null -> Outcome.Problem("That isn't a link.")
             else -> Outcome.Problem("That link is read with yt-dlp, not here.")
         }
@@ -110,10 +122,10 @@ object PlaylistLinks {
     internal fun cleanText(text: String?): String? =
         text?.replace(WHITESPACE, " ")?.trim()?.takeIf { it.isNotEmpty() }
 
-    /** Follows HTTP redirects for mobile short links (`spotify.link`, `spoti.fi`, `on.soundcloud.com`). */
+    /** Follows HTTP redirects for mobile short links (`spotify.link`, `spoti.fi`, `on.soundcloud.com`, `deezer.page.link`, `link.deezer.com`). */
     fun expandShortLink(link: String, proxy: Proxy?): String {
         val host = runCatching { URI(link).host?.lowercase() }.getOrNull().orEmpty()
-        if (host != "spotify.link" && host != "spoti.fi" && host != "on.soundcloud.com") return link
+        if (host !in SHORT_LINK_HOSTS) return link
         return runCatching {
             val opened = if (proxy != null) URL(link).openConnection(proxy) else URL(link).openConnection()
             val conn = opened as HttpURLConnection
@@ -132,6 +144,10 @@ object PlaylistLinks {
             }
         }.getOrDefault(link)
     }
+
+    private val SHORT_LINK_HOSTS = setOf(
+        "spotify.link", "spoti.fi", "on.soundcloud.com", "deezer.page.link", "link.deezer.com"
+    )
 
     // ---- Spotify -----------------------------------------------------------------
 
@@ -155,9 +171,9 @@ object PlaylistLinks {
     private fun spotify(rawLink: String, proxy: Proxy?): Outcome {
         val link = expandShortLink(rawLink, proxy)
         val path = URI(link).path.orEmpty().split('/').filter { it.isNotBlank() }
-        val at = path.indexOfFirst { it == "playlist" || it == "album" || it == "track" }
+        val at = path.indexOfFirst { it == "playlist" || it == "album" || it == "track" || it == "artist" }
         if (at < 0 || at + 1 >= path.size) {
-            return Outcome.Problem("That Spotify link isn't a track, playlist or album.")
+            return Outcome.Problem("That Spotify link isn't a track, album, playlist, or artist.")
         }
         val kind = path[at]
         val id = path[at + 1].substringBefore('?')
@@ -165,7 +181,30 @@ object PlaylistLinks {
             ?: return Outcome.Problem("Spotify didn't answer. A private playlist can't be read; make it public first.")
         val data = nextData(page) ?: return Outcome.Problem("Spotify's page has changed and couldn't be read.")
         val parsed = parseSpotifyEmbed(data, kind, id)
-            ?: return Outcome.Problem("Spotify said that playlist doesn't exist, or isn't public.")
+            ?: return Outcome.Problem("Spotify said that $kind doesn't exist, or isn't public.")
+
+        if (kind == "artist") {
+            val fullDiscography = parsed.accessToken?.takeIf { it.isNotBlank() }
+                ?.let { spotifyArtistTracks(id, it, proxy) }
+            val (entries, note) = if (!fullDiscography.isNullOrEmpty()) {
+                val deduped = DuplicateMatcher.filterAgainstLibrary(
+                    candidates = fullDiscography,
+                    library = emptyList(),
+                    artistOf = { it.artist },
+                    titleOf = { it.title },
+                    durationOf = { it.durationMs }
+                ).toDownload
+                deduped to null
+            } else {
+                parsed.entries to (
+                    if (parsed.entries.isNotEmpty()) {
+                        "Spotify only exposed the artist's top ${parsed.entries.size} songs."
+                    } else null
+                )
+            }
+            if (entries.isEmpty()) return Outcome.Problem("That Spotify artist has no songs that can be read.")
+            return Outcome.Read(ParsedPlaylist(parsed.name, entries), note)
+        }
 
         val entries = ArrayList(parsed.entries)
 
@@ -180,6 +219,105 @@ object PlaylistLinks {
         }
         if (entries.isEmpty()) return Outcome.Problem("That Spotify list has no songs that can be read.")
         return Outcome.Read(ParsedPlaylist(parsed.name, entries), note)
+    }
+
+    private const val MAX_SPOTIFY_ARTIST_ALBUMS = 200
+    private const val SPOTIFY_ALBUM_BATCH = 20
+
+    private fun spotifyArtistTracks(artistId: String, token: String, proxy: Proxy?): List<PlaylistEntry>? {
+        val headers = mapOf("Authorization" to "Bearer $token", "User-Agent" to BROWSER)
+        val albumIds = ArrayList<String>()
+        var offset = 0
+        while (albumIds.size < MAX_SPOTIFY_ARTIST_ALBUMS) {
+            val url = "https://api.spotify.com/v1/artists/$artistId/albums?include_groups=album,single&limit=50&offset=$offset"
+            val json = Http.get(url, headers, proxy) ?: break
+            val obj = runCatching { JSONObject(json) }.getOrNull() ?: break
+            val items = obj.optJSONArray("items") ?: break
+            if (items.length() == 0) break
+            for (i in 0 until items.length()) {
+                val id = items.optJSONObject(i)?.optString("id")?.takeIf { it.isNotBlank() } ?: continue
+                if (id !in albumIds) albumIds += id
+            }
+            if (obj.isNull("next") || obj.optString("next").isBlank()) break
+            offset += items.length()
+        }
+        if (albumIds.isEmpty()) return null
+
+        val batches = albumIds.chunked(SPOTIFY_ALBUM_BATCH)
+        val out = ArrayList<PlaylistEntry>()
+        fun fetchBatch(ids: List<String>): List<PlaylistEntry> {
+            val batchJson = Http.get(
+                "https://api.spotify.com/v1/albums?ids=${ids.joinToString(",")}",
+                headers,
+                proxy
+            ) ?: return emptyList()
+            val parsed = parseSpotifyAlbumsBatch(batchJson).toMutableList()
+            // Also page any album whose track listing exceeded 50 tracks.
+            val albumsArr = runCatching { JSONObject(batchJson).optJSONArray("albums") }.getOrNull() ?: return parsed
+            for (i in 0 until albumsArr.length()) {
+                val albumObj = albumsArr.optJSONObject(i) ?: continue
+                val albumId = albumObj.optString("id").takeIf { it.isNotBlank() } ?: continue
+                val cover = largestSpotifyImage(albumObj)
+                var nextUrl = albumObj.optJSONObject("tracks")?.optString("next")?.takeIf { it.startsWith("http") }
+                while (nextUrl != null) {
+                    val pageJson = Http.get(nextUrl, headers, proxy) ?: break
+                    val pageObj = runCatching { JSONObject(pageJson) }.getOrNull() ?: break
+                    val items = pageObj.optJSONArray("items") ?: break
+                    for (j in 0 until items.length()) {
+                        parseSpotifyApiTrack(items.optJSONObject(j), cover)?.let { parsed += it }
+                    }
+                    nextUrl = pageObj.optString("next").takeIf { it.startsWith("http") && !pageObj.isNull("next") }
+                }
+                // Guard against empty id warning
+                if (albumId.isEmpty()) break
+            }
+            return parsed
+        }
+
+        if (batches.size == 1) {
+            out += fetchBatch(batches[0])
+            return out.takeIf { it.isNotEmpty() }
+        }
+        val pool = Executors.newFixedThreadPool(minOf(4, batches.size))
+        try {
+            val futures = batches.map { batch -> pool.submit(Callable { fetchBatch(batch) }) }
+            for (future in futures) {
+                runCatching { future.get() }.getOrNull()?.let { out += it }
+            }
+        } finally {
+            pool.shutdownNow()
+        }
+        return out.takeIf { it.isNotEmpty() }
+    }
+
+    internal fun parseSpotifyAlbumsBatch(json: String): List<PlaylistEntry> {
+        val albums = runCatching { JSONObject(json).optJSONArray("albums") }.getOrNull() ?: return emptyList()
+        val out = ArrayList<PlaylistEntry>()
+        for (i in 0 until albums.length()) {
+            val album = albums.optJSONObject(i) ?: continue
+            val cover = largestSpotifyImage(album)
+            val items = album.optJSONObject("tracks")?.optJSONArray("items") ?: continue
+            for (j in 0 until items.length()) {
+                parseSpotifyApiTrack(items.optJSONObject(j), cover)?.let { out += it }
+            }
+        }
+        return out
+    }
+
+    private fun parseSpotifyApiTrack(track: JSONObject?, coverUrl: String?): PlaylistEntry? {
+        if (track == null) return null
+        val title = cleanText(track.optString("name")) ?: return null
+        val artistsArr = track.optJSONArray("artists")
+        val artist = artistsArr?.let { arr ->
+            (0 until arr.length())
+                .mapNotNull { cleanText(arr.optJSONObject(it)?.optString("name")) }
+                .joinToString(", ")
+                .takeIf { it.isNotBlank() }
+        }
+        val duration = track.optLong("duration_ms", 0L).coerceAtLeast(0L)
+        val uri = track.optString("uri").takeIf { it.isNotBlank() }
+            ?: track.optString("id").takeIf { it.isNotBlank() }?.let { "spotify:track:$it" }
+        return PlaylistEntry(artist, title, duration, coverUrl = coverUrl, externalId = uri)
     }
 
     fun parseSpotifyEmbed(data: JSONObject, kind: String, id: String): SpotifyEmbedParsed? {
@@ -224,7 +362,8 @@ object PlaylistLinks {
     private fun largestSpotifyImage(entity: JSONObject): String? {
         val arrays = listOfNotNull(
             entity.optJSONObject("visualIdentity")?.optJSONArray("image"),
-            entity.optJSONObject("coverArt")?.optJSONArray("sources")
+            entity.optJSONObject("coverArt")?.optJSONArray("sources"),
+            entity.optJSONArray("images")
         )
         var bestUrl: String? = null
         var bestWidth = -1
@@ -377,8 +516,20 @@ object PlaylistLinks {
         return null
     }
 
+    private val SOUNDCLOUD_ARTIST_TABS = setOf("tracks", "popular-tracks", "albums", "sets", "reposts")
+
+    private fun normalizeSoundCloudTarget(link: String): String {
+        val uri = runCatching { URI(link) }.getOrNull() ?: return link
+        val segs = uri.path.orEmpty().split('/').filter { it.isNotBlank() }
+        return if (segs.size == 2 && segs[1].lowercase() in SOUNDCLOUD_ARTIST_TABS) {
+            "${uri.scheme ?: "https"}://${uri.host}/${segs[0]}"
+        } else {
+            link
+        }
+    }
+
     private fun soundcloud(rawLink: String, proxy: Proxy?): Outcome {
-        val link = expandShortLink(rawLink, proxy)
+        val link = normalizeSoundCloudTarget(expandShortLink(rawLink, proxy))
         var clientId = soundCloudClientId(proxy, forceRefresh = false)
             ?: return Outcome.Problem("Couldn't reach SoundCloud right now.")
 
@@ -425,8 +576,52 @@ object PlaylistLinks {
                     Outcome.Read(parsed)
                 }
             }
-            else -> Outcome.Problem("That SoundCloud link isn't a playlist or track.")
+            "user" -> {
+                val userId = resolved.optLong("id", -1L)
+                if (userId <= 0L) return Outcome.Problem("That SoundCloud artist couldn't be read.")
+                val name = cleanText(resolved.optString("username")) ?: "SoundCloud artist"
+                val entries = soundCloudUserTracks(userId, clientId, proxy)
+                if (entries.isEmpty()) {
+                    Outcome.Problem("That SoundCloud artist has no tracks that can be read.")
+                } else {
+                    Outcome.Read(ParsedPlaylist(name, entries))
+                }
+            }
+            else -> Outcome.Problem("That SoundCloud link isn't a track, playlist, or artist.")
         }
+    }
+
+    private fun soundCloudUserTracks(userId: Long, clientId: String, proxy: Proxy?): List<PlaylistEntry> {
+        val headers = mapOf("User-Agent" to BROWSER)
+        val out = ArrayList<PlaylistEntry>()
+        var nextUrl: String? =
+            "https://api-v2.soundcloud.com/users/$userId/tracks?client_id=$clientId&limit=200&linked_partitioning=1"
+        while (nextUrl != null && out.size < MOST_SONGS) {
+            val requestUrl = if ("client_id=" in nextUrl) {
+                nextUrl
+            } else {
+                val sep = if ('?' in nextUrl) '&' else '?'
+                "$nextUrl${sep}client_id=$clientId"
+            }
+            val json = Http.get(requestUrl, headers, proxy) ?: break
+            val (pageEntries, nextHref) = parseSoundCloudUserTracksPage(json)
+            if (pageEntries.isEmpty() && nextHref == null) break
+            out += pageEntries
+            nextUrl = nextHref?.takeIf { it != nextUrl }
+        }
+        return out
+    }
+
+    internal fun parseSoundCloudUserTracksPage(json: String): Pair<List<PlaylistEntry>, String?> {
+        val obj = runCatching { JSONObject(json) }.getOrNull() ?: return emptyList<PlaylistEntry>() to null
+        val collection = obj.optJSONArray("collection") ?: return emptyList<PlaylistEntry>() to null
+        val out = ArrayList<PlaylistEntry>(collection.length())
+        for (i in 0 until collection.length()) {
+            val item = collection.optJSONObject(i) ?: continue
+            parseSoundCloudTrack(item)?.let { out += it }
+        }
+        val nextHref = obj.optString("next_href").takeIf { it.startsWith("http") && !obj.isNull("next_href") }
+        return out to nextHref
     }
 
     private fun fetchSoundCloudTrackBatches(
@@ -533,8 +728,13 @@ object PlaylistLinks {
                 if (albumId != null) appleAlbum(albumId, storefront, proxy)
                 else Outcome.Problem("That Apple Music album link has no album number in it.")
             }
+            "artist" in path -> {
+                val artistId = extractAppleNumericId(path)
+                if (artistId != null) appleArtist(artistId, storefront, link, proxy)
+                else applePlaylist(link, proxy)
+            }
             "playlist" in path -> applePlaylist(link, proxy)
-            else -> Outcome.Problem("That Apple Music link isn't a song, album, or playlist.")
+            else -> Outcome.Problem("That Apple Music link isn't a song, album, playlist, or artist.")
         }
     }
 
@@ -542,6 +742,117 @@ object PlaylistLinks {
         pathSegments.asReversed()
             .map { it.removePrefix("id") }
             .firstOrNull { it.isNotEmpty() && it.all(Char::isDigit) }
+
+    internal fun parseItunesTracksJson(json: String): Pair<String?, List<PlaylistEntry>> {
+        val results = runCatching { JSONObject(json).optJSONArray("results") }.getOrNull()
+            ?: return null to emptyList()
+        var artistName: String? = null
+        val entries = ArrayList<PlaylistEntry>()
+        for (i in 0 until results.length()) {
+            val r = results.optJSONObject(i) ?: continue
+            val wrapper = r.optString("wrapperType")
+            if (wrapper == "artist" && artistName == null) {
+                artistName = cleanText(r.optString("artistName"))
+                continue
+            }
+            if (wrapper != "track" && !r.has("trackName")) continue
+            val kind = r.optString("kind")
+            if (kind.isNotBlank() && kind != "song") continue
+            val title = cleanText(r.optString("trackName")) ?: continue
+            val artist = cleanText(r.optString("artistName")) ?: artistName
+            val art = r.optString("artworkUrl100").takeIf { it.isNotBlank() }?.replace("100x100bb", "500x500bb")
+            val trackId = r.optLong("trackId", 0L).takeIf { it > 0L }?.let { "apple:$it" }
+            entries += PlaylistEntry(
+                artist = artist,
+                title = title,
+                durationMs = r.optLong("trackTimeMillis", 0L).coerceAtLeast(0L),
+                coverUrl = art,
+                externalId = trackId
+            )
+        }
+        return artistName to entries
+    }
+
+    private fun appleArtist(artistId: String, storefront: String, originalLink: String, proxy: Proxy?): Outcome {
+        val countries = if (storefront == "us") listOf("us") else listOf(storefront, "us")
+        for (country in countries) {
+            val encodedCountry = URLEncoder.encode(country, "UTF-8")
+            val albumsJson = Http.get(
+                "https://itunes.apple.com/lookup?id=$artistId&entity=album&limit=200&country=$encodedCountry",
+                proxy = proxy
+            )
+            val songsJson = Http.get(
+                "https://itunes.apple.com/lookup?id=$artistId&entity=song&limit=200&country=$encodedCountry",
+                proxy = proxy
+            )
+            if (albumsJson == null && songsJson == null) continue
+
+            var artistName: String? = null
+            val albumIds = ArrayList<String>()
+            albumsJson?.let { raw ->
+                val results = runCatching { JSONObject(raw).optJSONArray("results") }.getOrNull()
+                if (results != null) {
+                    for (i in 0 until results.length()) {
+                        val r = results.optJSONObject(i) ?: continue
+                        when (r.optString("wrapperType")) {
+                            "artist" -> if (artistName == null) artistName = cleanText(r.optString("artistName"))
+                            "collection" -> r.optLong("collectionId", 0L).takeIf { it > 0L }?.toString()?.let {
+                                if (it !in albumIds) albumIds += it
+                            }
+                        }
+                    }
+                }
+            }
+
+            val allEntries = ArrayList<PlaylistEntry>()
+            songsJson?.let { raw ->
+                val (parsedName, parsedSongs) = parseItunesTracksJson(raw)
+                if (artistName == null) artistName = parsedName
+                allEntries += parsedSongs
+            }
+
+            val albumBatches = albumIds.chunked(10)
+            if (albumBatches.isNotEmpty()) {
+                val pool = Executors.newFixedThreadPool(minOf(4, albumBatches.size))
+                try {
+                    val futures = albumBatches.map { batch ->
+                        pool.submit(Callable {
+                            val json = Http.get(
+                                "https://itunes.apple.com/lookup?id=${batch.joinToString(",")}&entity=song&limit=200&country=$encodedCountry",
+                                proxy = proxy
+                            ) ?: return@Callable emptyList()
+                            parseItunesTracksJson(json).second
+                        })
+                    }
+                    for (future in futures) {
+                        runCatching { future.get() }.getOrNull()?.let { allEntries += it }
+                    }
+                } finally {
+                    pool.shutdownNow()
+                }
+            }
+
+            if (allEntries.isNotEmpty()) {
+                val byId = LinkedHashMap<String, PlaylistEntry>(allEntries.size)
+                for (entry in allEntries) {
+                    val key = entry.externalId ?: "${entry.artist.orEmpty()}|${entry.title}"
+                    byId.putIfAbsent(key, entry)
+                }
+                val deduped = DuplicateMatcher.filterAgainstLibrary(
+                    candidates = byId.values.toList(),
+                    library = emptyList(),
+                    artistOf = { it.artist },
+                    titleOf = { it.title },
+                    durationOf = { it.durationMs }
+                ).toDownload
+                val displayName = artistName ?: deduped.firstNotNullOfOrNull { it.artist } ?: "Apple Music artist"
+                return Outcome.Read(ParsedPlaylist(displayName, deduped))
+            }
+        }
+        val fallback = applePlaylist(originalLink, proxy)
+        return if (fallback is Outcome.Read) fallback
+        else Outcome.Problem("Couldn't find any songs for that Apple Music artist.")
+    }
 
     private fun appleSong(songId: String, storefront: String, originalLink: String, proxy: Proxy?): Outcome {
         val countries = if (storefront == "us") listOf("us") else listOf(storefront, "us")
@@ -747,6 +1058,185 @@ object PlaylistLinks {
 
     private fun unescape(text: String): String = text
         .replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'").replace("&lt;", "<").replace("&gt;", ">")
+
+    // ---- Deezer ------------------------------------------------------------------
+
+    private const val MAX_DEEZER_ARTIST_ALBUMS = 200
+
+    private fun deezer(rawLink: String, proxy: Proxy?): Outcome {
+        val link = expandShortLink(rawLink, proxy)
+        val path = runCatching { URI(link).path.orEmpty() }.getOrDefault("")
+            .split('/').filter { it.isNotBlank() }
+        val at = path.indexOfFirst { it in setOf("track", "album", "playlist", "artist") }
+        if (at < 0 || at + 1 >= path.size) {
+            return Outcome.Problem("That Deezer link isn't a track, album, playlist, or artist.")
+        }
+        val kind = path[at].lowercase()
+        val id = path[at + 1].substringBefore('?').takeIf { it.isNotBlank() && it.all(Char::isDigit) }
+            ?: return Outcome.Problem("That Deezer $kind link has no ID in it.")
+
+        return when (kind) {
+            "track" -> deezerTrack(id, proxy)
+            "album" -> deezerAlbum(id, proxy)
+            "playlist" -> deezerPlaylist(id, proxy)
+            "artist" -> deezerArtist(id, proxy)
+            else -> Outcome.Problem("That Deezer link isn't supported.")
+        }
+    }
+
+    private fun deezerTrack(id: String, proxy: Proxy?): Outcome {
+        val json = Http.get("https://api.deezer.com/track/$id", proxy = proxy)
+            ?: return Outcome.Problem("Deezer didn't answer.")
+        val obj = runCatching { JSONObject(json) }.getOrNull()
+            ?: return Outcome.Problem("Deezer's response couldn't be read.")
+        if (obj.has("error")) return Outcome.Problem("Deezer couldn't find that track.")
+        val entry = parseDeezerTrackObject(obj, fallbackArtist = null, fallbackCover = null)
+            ?: return Outcome.Problem("That Deezer track couldn't be read.")
+        return Outcome.Read(ParsedPlaylist(entry.title, listOf(entry)))
+    }
+
+    private fun deezerAlbum(id: String, proxy: Proxy?): Outcome {
+        val json = Http.get("https://api.deezer.com/album/$id", proxy = proxy)
+            ?: return Outcome.Problem("Deezer didn't answer.")
+        val obj = runCatching { JSONObject(json) }.getOrNull()
+            ?: return Outcome.Problem("Deezer's response couldn't be read.")
+        if (obj.has("error")) return Outcome.Problem("Deezer couldn't find that album.")
+        val name = cleanText(obj.optString("title")) ?: "Deezer album"
+        val cover = deezerCoverUrl(obj)
+        val artist = cleanText(obj.optJSONObject("artist")?.optString("name"))
+        val tracks = ArrayList(parseDeezerTracksJson(obj.optJSONObject("tracks")?.toString().orEmpty(), artist, cover))
+        var nextUrl = obj.optJSONObject("tracks")?.optString("next")?.takeIf { it.startsWith("http") }
+        while (nextUrl != null && tracks.size < MOST_SONGS) {
+            val pageJson = Http.get(nextUrl, proxy = proxy) ?: break
+            val pageObj = runCatching { JSONObject(pageJson) }.getOrNull() ?: break
+            tracks += parseDeezerTracksJson(pageJson, artist, cover)
+            nextUrl = pageObj.optString("next").takeIf { it.startsWith("http") && !pageObj.isNull("next") }
+        }
+        if (tracks.isEmpty()) return Outcome.Problem("That Deezer album has no songs that can be read.")
+        return Outcome.Read(ParsedPlaylist(name, tracks))
+    }
+
+    private fun deezerPlaylist(id: String, proxy: Proxy?): Outcome {
+        val json = Http.get("https://api.deezer.com/playlist/$id", proxy = proxy)
+            ?: return Outcome.Problem("Deezer didn't answer.")
+        val obj = runCatching { JSONObject(json) }.getOrNull()
+            ?: return Outcome.Problem("Deezer's response couldn't be read.")
+        if (obj.has("error")) return Outcome.Problem("Deezer couldn't find that playlist.")
+        val name = cleanText(obj.optString("title")) ?: "Deezer playlist"
+        val tracks = ArrayList(parseDeezerTracksJson(obj.optJSONObject("tracks")?.toString().orEmpty(), null, null))
+        var nextUrl = obj.optJSONObject("tracks")?.optString("next")?.takeIf { it.startsWith("http") }
+        while (nextUrl != null && tracks.size < MOST_SONGS) {
+            val pageJson = Http.get(nextUrl, proxy = proxy) ?: break
+            val pageObj = runCatching { JSONObject(pageJson) }.getOrNull() ?: break
+            tracks += parseDeezerTracksJson(pageJson, null, null)
+            nextUrl = pageObj.optString("next").takeIf { it.startsWith("http") && !pageObj.isNull("next") }
+        }
+        if (tracks.isEmpty()) return Outcome.Problem("That Deezer playlist has no songs that can be read.")
+        return Outcome.Read(ParsedPlaylist(name, tracks))
+    }
+
+    private fun deezerArtist(id: String, proxy: Proxy?): Outcome {
+        val artistJson = Http.get("https://api.deezer.com/artist/$id", proxy = proxy)
+            ?: return Outcome.Problem("Deezer didn't answer.")
+        val artistObj = runCatching { JSONObject(artistJson) }.getOrNull()
+            ?: return Outcome.Problem("Deezer's response couldn't be read.")
+        if (artistObj.has("error")) return Outcome.Problem("Deezer couldn't find that artist.")
+        val artistName = cleanText(artistObj.optString("name")) ?: "Deezer artist"
+
+        data class AlbumRef(val id: String, val coverUrl: String?)
+        val albums = ArrayList<AlbumRef>()
+        var nextAlbumsUrl: String? = "https://api.deezer.com/artist/$id/albums?limit=100"
+        while (nextAlbumsUrl != null && albums.size < MAX_DEEZER_ARTIST_ALBUMS) {
+            val pageJson = Http.get(nextAlbumsUrl, proxy = proxy) ?: break
+            val pageObj = runCatching { JSONObject(pageJson) }.getOrNull() ?: break
+            val data = pageObj.optJSONArray("data") ?: break
+            for (i in 0 until data.length()) {
+                val item = data.optJSONObject(i) ?: continue
+                val albumId = item.optLong("id", 0L).takeIf { it > 0L }?.toString() ?: continue
+                if (albums.none { it.id == albumId }) {
+                    albums += AlbumRef(albumId, deezerCoverUrl(item))
+                }
+            }
+            nextAlbumsUrl = pageObj.optString("next").takeIf { it.startsWith("http") && !pageObj.isNull("next") }
+        }
+
+        val collected = ArrayList<PlaylistEntry>()
+        if (albums.isNotEmpty()) {
+            fun fetchAlbumTracks(album: AlbumRef): List<PlaylistEntry> {
+                val list = ArrayList<PlaylistEntry>()
+                var url: String? = "https://api.deezer.com/album/${album.id}/tracks?limit=100"
+                while (url != null) {
+                    val tracksJson = Http.get(url, proxy = proxy) ?: break
+                    val pageObj = runCatching { JSONObject(tracksJson) }.getOrNull() ?: break
+                    list += parseDeezerTracksJson(tracksJson, artistName, album.coverUrl)
+                    url = pageObj.optString("next").takeIf { it.startsWith("http") && !pageObj.isNull("next") }
+                }
+                return list
+            }
+            val pool = Executors.newFixedThreadPool(minOf(4, albums.size))
+            try {
+                val futures = albums.map { album -> pool.submit(Callable { fetchAlbumTracks(album) }) }
+                for (future in futures) {
+                    runCatching { future.get() }.getOrNull()?.let { collected += it }
+                }
+            } finally {
+                pool.shutdownNow()
+            }
+        }
+
+        if (collected.isEmpty()) {
+            val topJson = Http.get("https://api.deezer.com/artist/$id/top?limit=100", proxy = proxy)
+            if (topJson != null) collected += parseDeezerTracksJson(topJson, artistName, null)
+        }
+        if (collected.isEmpty()) return Outcome.Problem("That Deezer artist has no tracks that can be read.")
+
+        val deduped = DuplicateMatcher.filterAgainstLibrary(
+            candidates = collected,
+            library = emptyList(),
+            artistOf = { it.artist },
+            titleOf = { it.title },
+            durationOf = { it.durationMs }
+        ).toDownload
+        return Outcome.Read(ParsedPlaylist(artistName, deduped))
+    }
+
+    internal fun parseDeezerTracksJson(
+        json: String,
+        fallbackArtist: String? = null,
+        fallbackCover: String? = null
+    ): List<PlaylistEntry> {
+        val data = runCatching { JSONObject(json).optJSONArray("data") }.getOrNull() ?: return emptyList()
+        val out = ArrayList<PlaylistEntry>(data.length())
+        for (i in 0 until data.length()) {
+            parseDeezerTrackObject(data.optJSONObject(i), fallbackArtist, fallbackCover)?.let { out += it }
+        }
+        return out
+    }
+
+    private fun parseDeezerTrackObject(
+        obj: JSONObject?,
+        fallbackArtist: String?,
+        fallbackCover: String?
+    ): PlaylistEntry? {
+        if (obj == null) return null
+        val title = cleanText(obj.optString("title")) ?: return null
+        val artist = cleanText(obj.optJSONObject("artist")?.optString("name")) ?: fallbackArtist
+        val durationMs = obj.optLong("duration", 0L).coerceAtLeast(0L) * 1000L
+        val cover = obj.optJSONObject("album")?.let(::deezerCoverUrl) ?: fallbackCover
+        val id = obj.optLong("id", 0L).takeIf { it > 0L }?.let { "deezer:$it" }
+        return PlaylistEntry(
+            artist = artist,
+            title = title,
+            durationMs = durationMs,
+            coverUrl = cover,
+            externalId = id
+        )
+    }
+
+    private fun deezerCoverUrl(obj: JSONObject): String? =
+        obj.optString("cover_xl").takeIf { it.startsWith("http") }
+            ?: obj.optString("cover_big").takeIf { it.startsWith("http") }
+            ?: obj.optString("cover_medium").takeIf { it.startsWith("http") }
 
     // ---- What yt-dlp listed ------------------------------------------------------
 
