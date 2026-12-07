@@ -60,7 +60,10 @@ class WindowsSmtc(private val actions: Mpris.Actions) {
                         ACTION_NEXT -> actions.next()
                         ACTION_PREVIOUS -> actions.previous()
                         ACTION_STOP -> actions.stop()
-                        ACTION_SEEK -> actions.seekTo(value)
+                        ACTION_SEEK -> {
+                            System.err.println("Lucense: OS media seek to ${value}ms")
+                            actions.seekTo(value)
+                        }
                     }
                 }
             }

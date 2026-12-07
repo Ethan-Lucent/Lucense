@@ -49,16 +49,19 @@ object ToolPaths {
     val qjs: File get() = resolve("qjs")
 
     /** Native Windows SMTC bridge DLL packaged inside desktop resources (when built on Windows). */
-    val smtcDll: File?
-        get() {
-            if (!Platform.isWindows) return null
-            val name = "lucense-smtc.dll"
-            bundledDir?.let { File(it, name) }?.takeIf { it.isFile }?.let { return it }
-            return listOf(
-                File("resources/windows-x64/$name"),
-                File("desktop/resources/windows-x64/$name")
-            ).firstOrNull { it.isFile }
-        }
+    val smtcDll: File? get() = windowsNativeDll("lucense-smtc.dll")
+
+    /** Native Windows WASAPI audio bridge DLL packaged inside desktop resources (when built on Windows). */
+    val wasapiDll: File? get() = windowsNativeDll("lucense-wasapi.dll")
+
+    private fun windowsNativeDll(name: String): File? {
+        if (!Platform.isWindows) return null
+        bundledDir?.let { File(it, name) }?.takeIf { it.isFile }?.let { return it }
+        return listOf(
+            File("resources/windows-x64/$name"),
+            File("desktop/resources/windows-x64/$name")
+        ).firstOrNull { it.isFile }
+    }
 
     /** Native macOS Apple-frameworks bridge dylib packaged inside desktop resources (when built on macOS). */
     val macBridgeDylib: File?

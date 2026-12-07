@@ -129,11 +129,12 @@ compose.desktop {
         // ergonomic default is 1/64 of physical RAM, which on a 32 GB machine
         // means half a gigabyte reserved at startup for an app whose live set is
         // around 15 MB. It grows on demand from here.
-        jvmArgs("-Xms32m")
-        jvmArgs("-XX:MinHeapFreeRatio=10")
-        jvmArgs("-XX:MaxHeapFreeRatio=25")
-        jvmArgs("-XX:G1PeriodicGCInterval=15000")
-        jvmArgs("-XX:G1PeriodicGCSystemLoadThreshold=0")
+        jvmArgs("-Xms64m")
+        jvmArgs("-XX:MinHeapFreeRatio=15")
+        jvmArgs("-XX:MaxHeapFreeRatio=45")
+        jvmArgs("-XX:MaxGCPauseMillis=20")
+        jvmArgs("-XX:G1PeriodicGCInterval=60000")
+        jvmArgs("-XX:G1PeriodicGCSystemLoadThreshold=0.5")
         jvmArgs("-XX:+UseStringDeduplication")
         jvmArgs("-XX:SoftRefLRUPolicyMSPerMB=50")
 
