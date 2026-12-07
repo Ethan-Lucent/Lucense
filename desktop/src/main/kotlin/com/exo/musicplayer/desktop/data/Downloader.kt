@@ -8,11 +8,13 @@ import com.exo.musicplayer.data.download.DownloadQuality
 import com.exo.musicplayer.data.download.LinkResolver
 import com.exo.musicplayer.data.download.ResolvedLink
 import com.exo.musicplayer.data.download.YouTubeTrouble
+import com.exo.musicplayer.data.library.DuplicateMatcher
 import com.exo.musicplayer.data.playlist.PlaylistEntry
 import com.exo.musicplayer.data.playlist.PlaylistLinks
 import com.exo.musicplayer.data.recognition.MusicMatch
 import com.exo.musicplayer.data.youtube.YouTubeFormat
 import com.exo.musicplayer.data.youtube.YouTubeLinkFinder
+import com.exo.musicplayer.data.youtube.YouTubeVideo
 import com.exo.musicplayer.desktop.download.DesktopYouTubeBackend
 import com.exo.musicplayer.desktop.download.DownloadArchive
 import com.exo.musicplayer.desktop.download.DownloadProgress
@@ -21,6 +23,8 @@ import com.exo.musicplayer.desktop.download.YtDlp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -52,7 +56,9 @@ internal class Downloader(
     /** yt-dlp and spotdl; a parameter so a test can stand in for them. */
     private val engine: DownloadEngine = YtDlpEngine(youtubeBackend),
     /** Looks for a cover for songs that landed without one. */
-    private val covers: CoverFinishing = CoverFinishing { _, _ -> emptyList() }
+    private val covers: CoverFinishing = CoverFinishing { _, _ -> emptyList() },
+    /** Current tracks in the user's library, used to skip duplicates when downloading artist profiles or playlists. */
+    private val existingTracks: () -> List<DuplicateMatcher.LibraryTrackRef> = { emptyList() }
 ) {
     var tools by mutableStateOf(ToolStatus())
         internal set
@@ -316,8 +322,8 @@ internal class Downloader(
     private suspend fun downloadSongsOf(entry: DownloadEntry, link: String) {
         update(entry.id) { it.status = "Reading the playlist…" }
         val (playlist, problem) = engine.playlist(link)
-        val songs = playlist?.songs.orEmpty()
-        if (songs.isEmpty()) {
+        val rawSongs = playlist?.songs.orEmpty()
+        if (rawSongs.isEmpty()) {
             val said = problem?.let(YouTubeTrouble::reason)?.takeIf { it.isNotBlank() }
             update(entry.id) {
                 it.done = true
@@ -331,6 +337,30 @@ internal class Downloader(
             return
         }
         update(entry.id) { it.display = "Playlist · ${playlist?.title ?: link}" }
+
+        val parsedSongs = PlaylistLinks.fromVideos(playlist?.title, rawSongs).entries
+        val filteredIndices = DuplicateMatcher.filterAgainstLibrary(
+            candidates = rawSongs.indices.toList(),
+            library = existingTracks(),
+            artistOf = { parsedSongs[it].artist },
+            titleOf = { parsedSongs[it].title },
+            durationOf = { (rawSongs[it].durationSeconds ?: 0) * 1000L }
+        )
+        val skippedLibrary = filteredIndices.alreadyInLibrary.size
+        val songs = filteredIndices.toDownload.map { rawSongs[it] }
+        if (songs.isEmpty()) {
+            update(entry.id) {
+                it.done = true
+                it.failed = false
+                it.percent = 1f
+                it.status = if (skippedLibrary > 0) {
+                    "All $skippedLibrary track${if (skippedLibrary == 1) "" else "s"} already in your library"
+                } else {
+                    "Nothing to download"
+                }
+            }
+            return
+        }
 
         val saved = ArrayList<File>()
         val missed = ArrayList<String>()
@@ -421,14 +451,16 @@ internal class Downloader(
 
         val gone = playlist?.gone ?: 0
         val untried = songs.size - finished
+        val totalAlready = already + skippedLibrary
         update(entry.id) {
             it.done = true
             it.percent = 1f
             it.files = saved.toList()
-            it.failed = saved.isEmpty() && already == 0
+            it.failed = saved.isEmpty() && totalAlready == 0
             it.missed = missed.size + untried
             it.status = buildString {
                 append("Saved ${saved.size} of ${songs.size}")
+                if (skippedLibrary > 0) append(", $skippedLibrary already in library")
                 if (already > 0) append(", $already already downloaded")
                 if (missed.size + untried > 0) append(", ${missed.size + untried} not downloaded")
             }
@@ -455,11 +487,15 @@ internal class Downloader(
 
     private suspend fun runDownload(entry: DownloadEntry, url: String, song: YouTubeLinkFinder.Wanted?) {
         if (song == null && isSpotify(url)) {
-            downloadSpotify(entry, url)
+            downloadMetadataService(entry, "Spotify", url, allowSpotdlFallback = true)
             return
         }
         if (song == null && LinkResolver.isAppleMusic(url)) {
-            downloadAppleMusic(entry, url)
+            downloadMetadataService(entry, "Apple Music", url)
+            return
+        }
+        if (song == null && LinkResolver.isDeezer(url)) {
+            downloadMetadataService(entry, "Deezer", url)
             return
         }
 
@@ -503,9 +539,15 @@ internal class Downloader(
             downloadSongsOf(entry, target)
             return
         }
-        // SoundCloud sets (and on.soundcloud.com short links that redirect to sets) are
-        // resolved in one fast API v2 pass and downloaded in parallel song-by-song.
-        if (song == null && LinkResolver.isSoundCloudPlaylist(target)) {
+        // YouTube channels / Music artist pages and Bandcamp artist pages expand
+        // their releases & tracks, deduplicate against the library, and fetch song-by-song.
+        if (song == null && (LinkResolver.isYouTubeArtist(target) || LinkResolver.isBandcampArtist(target))) {
+            downloadArtistOrChannel(entry, target)
+            return
+        }
+        // SoundCloud sets, artist profiles, and on.soundcloud.com short links are resolved
+        // in one fast API v2 pass and downloaded in parallel song-by-song.
+        if (song == null && LinkResolver.isSoundCloudCollection(target)) {
             if (downloadSoundCloudPlaylistIfSet(entry, target)) return
         }
 
@@ -658,22 +700,26 @@ internal class Downloader(
     private fun isSpotify(url: String): Boolean = LinkResolver.isSpotify(url)
 
     /**
-     * Resolves a Spotify track, album or playlist directly via Spotify's public embed /
-     * Pathfinder pages, then matches each track on YouTube ([YouTubeLinkFinder]) and
-     * downloads via yt-dlp in parallel with [DownloadArchive] resume and live progress.
-     *
-     * Falls back to `spotdl` only if Spotify's embed page cannot be read and `spotdl` is installed.
+     * Resolves a Spotify, Apple Music, or Deezer track, album, playlist, or artist profile
+     * via public metadata APIs, deduplicates against the library, matches each track on YouTube,
+     * and downloads via yt-dlp in parallel with [DownloadArchive] resume.
      */
-    private suspend fun downloadSpotify(entry: DownloadEntry, url: String) {
+    private suspend fun downloadMetadataService(
+        entry: DownloadEntry,
+        service: String,
+        url: String,
+        allowSpotdlFallback: Boolean = false
+    ) {
         update(entry.id) {
-            it.status = "Reading Spotify…"
-            it.note = "Spotify's audio is DRM protected, so Lucense reads the track names " +
+            it.status = "Reading $service…"
+            it.note = "$service's audio is DRM protected, so Lucense reads the track names " +
                 "and fetches the matching recordings from YouTube via yt-dlp."
         }
         when (val outcome = engine.readLink(url)) {
             is PlaylistLinks.Outcome.Read -> {
                 val entries = outcome.playlist.entries
-                if (entries.size == 1) {
+                val isArtist = LinkResolver.isArtistProfile(url)
+                if (entries.size == 1 && !isArtist) {
                     val track = entries.first()
                     val wanted = YouTubeLinkFinder.Wanted(
                         title = track.title,
@@ -683,10 +729,10 @@ internal class Downloader(
                     val hint = CoverHint(
                         query = wanted.query,
                         artworkUrl = track.coverUrl,
-                        provider = "Spotify"
+                        provider = service
                     )
                     update(entry.id) {
-                        it.display = "Spotify · ${track.display}"
+                        it.display = "$service · ${track.display}"
                         it.status = "Finding it on YouTube…"
                     }
                     val ytUrl = findYouTubeLink(entry.id, wanted) ?: return
@@ -719,7 +765,7 @@ internal class Downloader(
                 } else {
                     downloadEntriesOf(
                         entry = entry,
-                        service = "Spotify",
+                        service = service,
                         title = outcome.playlist.name,
                         entries = entries,
                         extraNote = outcome.note
@@ -727,7 +773,7 @@ internal class Downloader(
                 }
             }
             is PlaylistLinks.Outcome.Problem -> {
-                if (tools.spotdl) {
+                if (allowSpotdlFallback && tools.spotdl) {
                     downloadWithSpotdl(entry.id, url)
                 } else {
                     update(entry.id) {
@@ -741,94 +787,43 @@ internal class Downloader(
     }
 
     /**
-     * Resolves an Apple Music song, album, or playlist directly via Apple's iTunes Lookup API
-     * and web metadata, then matches each track on YouTube ([YouTubeLinkFinder]) and downloads
-     * via yt-dlp in parallel with [DownloadArchive] resume and high-res Apple cover art.
+     * Resolves a SoundCloud set or artist profile fast via [PlaylistLinks.read] and downloads
+     * its tracks directly in parallel. Returns false when the link isn't a multi-track
+     * collection (or couldn't be read directly), letting the normal yt-dlp path take over cleanly.
      */
-    private suspend fun downloadAppleMusic(entry: DownloadEntry, url: String) {
-        update(entry.id) {
-            it.status = "Reading Apple Music…"
-            it.note = "Apple Music's audio is DRM protected, so Lucense reads the track names " +
-                "and fetches the matching recordings from YouTube via yt-dlp."
-        }
-        when (val outcome = engine.readLink(url)) {
-            is PlaylistLinks.Outcome.Read -> {
-                val entries = outcome.playlist.entries
-                if (entries.size == 1) {
-                    val track = entries.first()
-                    val wanted = YouTubeLinkFinder.Wanted(
-                        title = track.title,
-                        artist = track.artist,
-                        durationMs = track.durationMs.takeIf { it > 0 }
-                    )
-                    val hint = CoverHint(
-                        query = wanted.query,
-                        artworkUrl = track.coverUrl,
-                        provider = "Apple Music"
-                    )
-                    update(entry.id) {
-                        it.display = "Apple Music · ${track.display}"
-                        it.status = "Finding it on YouTube…"
-                    }
-                    val ytUrl = findYouTubeLink(entry.id, wanted) ?: return
-                    update(entry.id) { it.status = "Starting…" }
-                    val result = fetch(ytUrl, wholePlaylist = false) { progress ->
-                        onDownloadProgress(entry.id, progress)
-                    }.result
-                    result.fold(
-                        onSuccess = { files ->
-                            update(entry.id) {
-                                it.done = true
-                                it.percent = 1f
-                                it.files = files
-                                it.status = if (files.isEmpty()) {
-                                    "Finished, but nothing was produced."
-                                } else {
-                                    "Saved ${files.size} file${if (files.size == 1) "" else "s"}"
-                                }
-                            }
-                            landed(entry.id, files, hint)
-                        },
-                        onFailure = { error ->
-                            update(entry.id) {
-                                it.done = true
-                                it.failed = true
-                                it.status = error.message ?: "Download failed."
-                            }
-                        }
-                    )
-                } else {
-                    downloadEntriesOf(
-                        entry = entry,
-                        service = "Apple Music",
-                        title = outcome.playlist.name,
-                        entries = entries,
-                        extraNote = outcome.note
-                    )
-                }
+    private suspend fun downloadSoundCloudPlaylistIfSet(entry: DownloadEntry, url: String): Boolean {
+        val isArtist = LinkResolver.isSoundCloudArtist(url)
+        val isExplicitCollection = "/sets/" in url.lowercase() || isArtist
+        if (isExplicitCollection) {
+            update(entry.id) {
+                it.status = if (isArtist) "Reading SoundCloud artist…" else "Reading SoundCloud playlist…"
             }
-            is PlaylistLinks.Outcome.Problem -> {
+        }
+        val outcome = engine.readLink(url)
+        if (outcome !is PlaylistLinks.Outcome.Read) {
+            if (isArtist && outcome is PlaylistLinks.Outcome.Problem) {
                 update(entry.id) {
                     it.done = true
                     it.failed = true
                     it.status = outcome.message
                 }
+                return true
             }
+            return false
         }
-    }
-
-    /**
-     * Resolves a SoundCloud set fast via [PlaylistLinks.read] and downloads its tracks
-     * directly in parallel. Returns false when the link isn't a multi-track set (or
-     * couldn't be read directly), letting the normal yt-dlp path take over cleanly.
-     */
-    private suspend fun downloadSoundCloudPlaylistIfSet(entry: DownloadEntry, url: String): Boolean {
-        val isExplicitSet = "/sets/" in url.lowercase()
-        if (isExplicitSet) update(entry.id) { it.status = "Reading SoundCloud playlist…" }
-        val outcome = engine.readLink(url) as? PlaylistLinks.Outcome.Read ?: return false
         val entries = outcome.playlist.entries
-        if (entries.size <= 1 && !isExplicitSet) return false
-        if (entries.isEmpty()) return false
+        if (entries.size <= 1 && !isExplicitCollection) return false
+        if (entries.isEmpty()) {
+            if (isArtist) {
+                update(entry.id) {
+                    it.done = true
+                    it.failed = true
+                    it.status = "That SoundCloud artist has no tracks that can be read."
+                }
+                return true
+            }
+            return false
+        }
         downloadEntriesOf(
             entry = entry,
             service = "SoundCloud",
@@ -840,11 +835,77 @@ internal class Downloader(
     }
 
     /**
-     * Downloads a resolved list of [PlaylistEntry] songs in parallel via yt-dlp.
-     *
-     * Entries with a direct [PlaylistEntry.link] (SoundCloud, YouTube) are downloaded
-     * straight from that URL; metadata-only entries (Spotify, Apple Music) are matched on
-     * YouTube with [YouTubeLinkFinder] using their exact artist, title and duration first.
+     * Resolves a YouTube channel / YouTube Music artist or Bandcamp artist profile via yt-dlp
+     * flat listing, expands nested release/album playlists (prioritizing studio releases), and
+     * downloads non-duplicate tracks via [downloadEntriesOf].
+     */
+    private suspend fun downloadArtistOrChannel(entry: DownloadEntry, url: String) {
+        val service = if (LinkResolver.isBandcamp(url)) "Bandcamp" else "YouTube"
+        update(entry.id) { it.status = "Reading $service artist…" }
+        val (playlist, problem) = engine.playlist(url)
+        if (playlist == null) {
+            val said = problem?.let(YouTubeTrouble::reason)?.takeIf { it.isNotBlank() }
+            update(entry.id) {
+                it.done = true
+                it.failed = true
+                it.status = said ?: "Couldn't read that $service artist profile."
+            }
+            return
+        }
+
+        val subTargets = playlist.subPlaylists
+            .sortedBy { sub ->
+                val lower = sub.lowercase()
+                when {
+                    "/releases" in lower || "list=olak" in lower -> 0
+                    "/album/" in lower -> 1
+                    "/videos" in lower -> 2
+                    else -> 3
+                }
+            }
+            .take(MAX_SUB_PLAYLISTS)
+
+        val releaseSongs = ArrayList<YouTubeVideo>()
+        var totalGone = playlist.gone
+        if (subTargets.isNotEmpty()) {
+            val subGate = Semaphore(PLAYLIST_WORKERS)
+            coroutineScope {
+                val results = subTargets.map { subUrl ->
+                    async { subGate.withPermit { engine.playlist(subUrl).first } }
+                }.awaitAll()
+                for (sub in results) {
+                    if (sub == null) continue
+                    releaseSongs += sub.songs
+                    totalGone += sub.gone
+                }
+            }
+        }
+
+        val combined = (releaseSongs + playlist.songs).distinctBy { it.id }
+        val parsed = PlaylistLinks.fromVideos(playlist.title, combined)
+        if (parsed.entries.isEmpty()) {
+            val said = problem?.let(YouTubeTrouble::reason)?.takeIf { it.isNotBlank() }
+            update(entry.id) {
+                it.done = true
+                it.failed = true
+                it.status = said ?: "No tracks could be read from that $service artist profile."
+            }
+            return
+        }
+
+        val note = if (totalGone > 0) "$totalGone of its entries were private or deleted." else null
+        downloadEntriesOf(
+            entry = entry,
+            service = service,
+            title = parsed.name,
+            entries = parsed.entries,
+            extraNote = note
+        )
+    }
+
+    /**
+     * Downloads a resolved list of [PlaylistEntry] songs in parallel via yt-dlp,
+     * excluding intra-catalog duplicates and tracks already present in the library.
      */
     private suspend fun downloadEntriesOf(
         entry: DownloadEntry,
@@ -854,6 +915,30 @@ internal class Downloader(
         extraNote: String? = null
     ) {
         update(entry.id) { it.display = "$service · $title" }
+
+        val filtered = DuplicateMatcher.filterAgainstLibrary(
+            candidates = entries,
+            library = existingTracks(),
+            artistOf = { it.artist },
+            titleOf = { it.title },
+            durationOf = { it.durationMs }
+        )
+        val skippedLibrary = filtered.alreadyInLibrary.size
+        val toFetch = filtered.toDownload
+        if (toFetch.isEmpty()) {
+            update(entry.id) {
+                it.done = true
+                it.failed = false
+                it.percent = 1f
+                it.status = if (skippedLibrary > 0) {
+                    "All $skippedLibrary track${if (skippedLibrary == 1) "" else "s"} already in your library"
+                } else {
+                    "Nothing to download"
+                }
+                it.note = extraNote
+            }
+            return
+        }
 
         val saved = ArrayList<File>()
         val missed = ArrayList<String>()
@@ -869,21 +954,21 @@ internal class Downloader(
         val next = AtomicInteger(0)
 
         fun report(now: String?) = update(entry.id) {
-            it.status = "$finished of ${entries.size}"
+            it.status = "$finished of ${toFetch.size}"
             if (now != null) it.note = now
-            it.percent = (finished + 0.05f) / entries.size
+            it.percent = (finished + 0.05f) / toFetch.size
             it.files = saved.toList()
         }
         report(null)
 
         coroutineScope {
-            repeat(minOf(PLAYLIST_WORKERS, entries.size)) {
+            repeat(minOf(PLAYLIST_WORKERS, toFetch.size)) {
                 launch {
                     while (true) {
                         if (tally.withLock { stopped }) break
                         val index = next.getAndIncrement()
-                        if (index >= entries.size) break
-                        val item = entries[index]
+                        if (index >= toFetch.size) break
+                        val item = toFetch[index]
                         val archiveKey = item.externalId
                             ?: item.link
                             ?: "${service.lowercase()}:${item.display.lowercase()}"
@@ -961,15 +1046,17 @@ internal class Downloader(
             }
         }
 
-        val untried = entries.size - finished
+        val untried = toFetch.size - finished
+        val totalAlready = already + skippedLibrary
         update(entry.id) {
             it.done = true
             it.percent = 1f
             it.files = saved.toList()
-            it.failed = saved.isEmpty() && already == 0
+            it.failed = saved.isEmpty() && totalAlready == 0
             it.missed = missed.size + untried
             it.status = buildString {
-                append("Saved ${saved.size} of ${entries.size}")
+                append("Saved ${saved.size} of ${toFetch.size}")
+                if (skippedLibrary > 0) append(", $skippedLibrary already in library")
                 if (already > 0) append(", $already already downloaded")
                 if (missed.size + untried > 0) append(", ${missed.size + untried} not downloaded")
             }
@@ -1181,5 +1268,8 @@ internal class Downloader(
 
         /** How many of a playlist's missed songs are named before "and N more". */
         const val MISSED_NAMED = 12
+
+        /** Maximum nested album/release playlists expanded from a single artist/channel page. */
+        const val MAX_SUB_PLAYLISTS = 60
     }
 }

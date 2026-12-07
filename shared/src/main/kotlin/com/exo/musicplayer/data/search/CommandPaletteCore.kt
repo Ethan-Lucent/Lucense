@@ -121,8 +121,9 @@ object PaletteLinkClassifier {
     fun hostOf(url: String): String =
         runCatching { URI(url).host?.removePrefix("www.") }.getOrNull()?.takeIf { it.isNotBlank() } ?: url
 
-    /** Whether [url] is a whole playlist or album that Playlists can read. */
+    /** Whether [url] is a whole playlist, album, or artist profile that Playlists/Download can read. */
     fun isList(url: String): Boolean {
+        if (LinkResolver.isArtistProfile(url)) return true
         val uri = runCatching { URI(url.trim()) }.getOrNull() ?: return false
         val path = uri.path.orEmpty().lowercase().split('/').filter { it.isNotEmpty() }
         return when (PlaylistLinks.serviceOf(url)) {
@@ -131,6 +132,7 @@ object PaletteLinkClassifier {
                 "playlist" in path || ("album" in path && uri.query.orEmpty().split('&').none { it.startsWith("i=") })
             PlaylistLinks.Service.YOUTUBE -> LinkResolver.isYouTubePlaylist(url, wholeList = false)
             PlaylistLinks.Service.SOUNDCLOUD -> "sets" in path
+            PlaylistLinks.Service.DEEZER -> "playlist" in path || "album" in path
             else -> false
         }
     }

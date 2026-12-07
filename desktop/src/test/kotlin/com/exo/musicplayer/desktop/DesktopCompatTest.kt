@@ -664,4 +664,44 @@ class DesktopCompatTest {
         assertEquals(screen.width.toFloat(), windowsSpec.size.width.value, 0.01f)
         assertEquals(screen.height.toFloat(), windowsSpec.size.height.value, 0.01f)
     }
+
+    @Test
+    fun `SystemWakeMonitor ignores Windows scheduling jitter and detects real OS sleep`() {
+        // Windows with QueryUnbiasedInterruptTime: thread starved 18s -> unbiased clock also grew 18s -> NOT sleep.
+        kotlin.test.assertNull(
+            com.exo.musicplayer.desktop.system.SystemWakeMonitor.detectSleepGapMs(
+                wallDeltaMs = 18_000L,
+                activeDeltaMs = 17_950L,
+                hasUnbiasedClock = true
+            )
+        )
+        // Windows real suspend for 45s -> wall grew 47s while unbiased clock only ticked 2s -> 45s sleep gap.
+        assertEquals(
+            45_000L,
+            com.exo.musicplayer.desktop.system.SystemWakeMonitor.detectSleepGapMs(
+                wallDeltaMs = 47_000L,
+                activeDeltaMs = 2_000L,
+                hasUnbiasedClock = true
+            )
+        )
+        // Fallback (no unbiased clock): 14s wall jump with 14s active monotonic time -> NOT sleep.
+        kotlin.test.assertNull(
+            com.exo.musicplayer.desktop.system.SystemWakeMonitor.detectSleepGapMs(
+                wallDeltaMs = 14_000L,
+                activeDeltaMs = 14_000L,
+                hasUnbiasedClock = false
+            )
+        )
+    }
+
+    @Test
+    fun `EffectChain softLimit prevents clipping on resampled and crossfaded peaks`() {
+        val engine = PlaybackEngine(rate = 48_000)
+        engine.effects.dspBypass = false
+        val peakBlock = floatArrayOf(1.08f, -1.05f, 0.5f, -0.5f, 1.15f, -1.12f)
+        com.exo.musicplayer.desktop.audio.EffectChain.softLimit(peakBlock)
+        engine.toBytes(peakBlock)
+        assertEquals(0L, engine.clippedSamples)
+        assertTrue(peakBlock.all { it in -1f..1f })
+    }
 }

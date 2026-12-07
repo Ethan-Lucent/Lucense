@@ -116,6 +116,7 @@ class PlaybackEngine(
     @Volatile private var outputsDirty = false
     @Volatile private var framesPlayed = 0L
     @Volatile private var currentSourceRateHz = -1
+    @Volatile private var openedBufferFrames = 0
     @Volatile private var lastWriteErrorAtMs = 0L
     private val _clippedSamples = AtomicLong(0L)
     private val _lineRecoveries = AtomicInteger(0)
@@ -144,7 +145,9 @@ class PlaybackEngine(
     fun formatStatus(backend: AudioBackendKind): AudioFormatStatus {
         val activeSourceRate = currentSourceRateHz.takeIf { it > 0 } ?: rate
         val latencyMs = if (pacing.filling) {
-            (8192L * 1000L / 44_100L).toInt()
+            val frames = openedBufferFrames.takeIf { it > 0 }
+                ?: (if (com.exo.musicplayer.desktop.system.Platform.isWindows) 12_288 else 8_192)
+            (frames.toLong() * 1000L / rate).toInt().coerceAtLeast(1)
         } else {
             (pacing.targetFrames.toLong() * 1000L / rate).toInt().coerceAtLeast(1)
         }
@@ -384,6 +387,7 @@ class PlaybackEngine(
             }
 
             var duration = if (current.durationMs > 0) current.durationMs else -1L
+            var linesPaused = false
 
             resetMeter()
             loop.clear()
@@ -391,6 +395,7 @@ class PlaybackEngine(
                 if (outputsDirty) {
                     outputsDirty = false
                     reopenLines(session)
+                    linesPaused = false
                 }
 
                 // Handled before the pause check, so a seek made while paused
@@ -400,7 +405,8 @@ class PlaybackEngine(
                     // Inside a loop playing from memory, a jump stays there: the
                     // file isn't touched. Anywhere else ends the loop.
                     if (loop.seek(target * rate / 1000)) {
-                        session.lines.forEach { runCatching { it.flush() } }
+                        flushLines(session, resume = playing)
+                        linesPaused = !playing
                         pacing.restart()
                         framesPlayed = loop.positionFrame
                         publishPosition(duration, rate, force = true)
@@ -440,7 +446,8 @@ class PlaybackEngine(
                     // Drops what is already queued at the old position. Without
                     // it, up to a fifth of a second of the old spot still plays
                     // after the jump, which is what makes a seek feel sluggish.
-                    session.lines.forEach { runCatching { it.flush() } }
+                    flushLines(session, resume = playing)
+                    linesPaused = !playing
                     pacing.restart()
                     publishPosition(duration, rate, force = true)
                 }
@@ -455,7 +462,8 @@ class PlaybackEngine(
                         LoopRequest.CLOSE -> if (loop.close(heard)) {
                             if (loop.fromMemory) {
                                 // B is now: what was queued after it isn't heard; A is next.
-                                session.lines.forEach { runCatching { it.flush() } }
+                                flushLines(session, resume = playing)
+                                linesPaused = !playing
                                 pacing.restart()
                             } else {
                                 seekToMs = loop.startFrame * 1000 / rate
@@ -473,16 +481,30 @@ class PlaybackEngine(
                 }
 
                 if (!playing) {
+                    if (!linesPaused) {
+                        session.lines.forEach { runCatching { it.stop() } }
+                        linesPaused = true
+                    }
                     // The line runs dry while paused, which is no underrun.
                     pacing.restart()
                     // Woken by play, a seek or a stop; the timeout is only a backstop.
                     LockSupport.parkNanos(this, PAUSED_PARK_NANOS)
                     continue
                 }
+                if (linesPaused) {
+                    session.lines.forEach { runCatching { it.start() } }
+                    linesPaused = false
+                }
 
                 // Waited for before the block is made rather than after: the
                 // block then carries whatever the sliders say right now.
-                if (!awaitRoom(session)) continue
+                if (!awaitRoom(session)) {
+                    if (session.lines.isEmpty() && !session.stopped) {
+                        _status.update { it.copy(playing = false, error = "Audio output disconnected.") }
+                        break
+                    }
+                    continue
+                }
 
                 // Open the next song early enough to overlap by the chosen
                 // amount. Only possible where this one's length is known -
@@ -591,11 +613,13 @@ class PlaybackEngine(
                     }
                 }
 
+                val wasCrossfading = incoming != null
+                val resampled = currentSourceRateHz > 0 && currentSourceRateHz != rate
                 val hadActiveDsp = effects.hasActiveDsp()
                 val processed = effects.process(raw)
                 framesPlayed += raw.size / 2
                 if (processed.isEmpty()) continue
-                if (!effects.dspBypass && !hadActiveDsp && gain > 1.001f) {
+                if (!effects.dspBypass && !hadActiveDsp && (gain > 1.001f || wasCrossfading || resampled)) {
                     EffectChain.softLimit(processed)
                 }
                 // After the chain, so speed, pitch and reverb are all visible
@@ -690,22 +714,44 @@ class PlaybackEngine(
         }
 
     /**
-     * Sleeps until the primary line has room by [pacing]'s measure. False when
-     * something needs the loop first: a stop, a seek, a pause, new outputs, or
-     * a stalled audio line that had to be reopened.
+     * Sleeps until the primary line has room by [pacing]'s measure (or enough free
+     * space for a non-blocking write when filling). False when something needs the
+     * loop first: a stop, a seek, a pause, new outputs, or a stalled audio line that
+     * had to be reopened.
      */
-    private fun awaitRoom(session: Session): Boolean {
+    private fun awaitRoom(session: Session, neededFrames: Int = BLOCK_FRAMES): Boolean {
+        if (session.lines.isEmpty()) {
+            repeat(EMPTY_LINE_RETRIES) {
+                if (session.stopped || seekToMs != null || !playing) return false
+                reopenLines(session)
+                if (session.lines.isNotEmpty()) {
+                    pacing.restart()
+                    return false
+                }
+                LockSupport.parkNanos(this, EMPTY_LINE_RETRY_NANOS)
+            }
+            return false
+        }
         var lastQueued = -1
+        var lastPos = -1L
         var stalledSinceMs = 0L
         while (true) {
             if (session.stopped || seekToMs != null || !playing || outputsDirty) return false
-            val queued = queuedFrames(session)
-            // TimeStretcher buffers ~85-100 ms before emitting a grain burst, so hold 100 ms when stretching.
-            val dspFloor = if (effects.isTimeStretching()) rate / 10 else 0
-            val wait = pacing.waitNanos(queued, dspFloor)
+            val primary = session.lines.firstOrNull() ?: return false
+            val queued = queuedFrames(primary)
+            val pos = runCatching { primary.longFramePosition }.getOrDefault(-1L)
+            val wait = if (pacing.filling) {
+                val frameSize = primary.format.frameSize.coerceAtLeast(1)
+                val neededBytes = minOf(neededFrames * frameSize, primary.bufferSize / 2).coerceAtLeast(frameSize)
+                if (primary.available() >= neededBytes) 0L else FILL_WAIT_SLICE_NANOS
+            } else {
+                // TimeStretcher buffers ~85-100 ms before emitting a grain burst, so hold 100 ms when stretching.
+                val dspFloor = if (effects.isTimeStretching()) rate / 10 else 0
+                pacing.waitNanos(queued, dspFloor)
+            }
             if (wait <= 0L) return true
             val now = System.currentTimeMillis()
-            if (queued == lastQueued) {
+            if (queued == lastQueued && pos == lastPos) {
                 if (stalledSinceMs == 0L) {
                     stalledSinceMs = now
                 } else if (now - stalledSinceMs >= LINE_STALL_TIMEOUT_MS) {
@@ -719,6 +765,7 @@ class PlaybackEngine(
                 }
             } else {
                 lastQueued = queued
+                lastPos = pos
                 stalledSinceMs = 0L
             }
             LockSupport.parkNanos(this, minOf(wait, MAX_WAIT_SLICE_NANOS))
@@ -727,9 +774,53 @@ class PlaybackEngine(
 
     private fun writeToAll(session: Session, bytes: ByteArray, length: Int) {
         val current = session.lines
-        if (current.isEmpty()) return
-        // The primary write blocks, which is what paces playback when the line is kept full.
-        runCatching { current[0].write(bytes, 0, length) }.onFailure { err ->
+        if (current.isEmpty() || length <= 0) return
+        val frameSize = format.frameSize
+        val primary = current[0]
+        // Chunked non-blocking writes bounded by line.available(): DirectAudioDevice.write()
+        // loops indefinitely inside Java Sound if a DirectSound buffer stalls and ignores Thread.unpark(),
+        // whereas checking available() lets pause, seek, stop, and stall recovery react within milliseconds.
+        runCatching {
+            var offset = 0
+            var lastAvail = -1
+            var lastPos = -1L
+            var stalledSinceMs = 0L
+            while (offset < length && !session.stopped && seekToMs == null && playing && !outputsDirty) {
+                val avail = primary.available()
+                val pos = runCatching { primary.longFramePosition }.getOrDefault(-1L)
+                val remaining = length - offset
+                val rawChunk = minOf(remaining, avail)
+                val chunk = rawChunk - (rawChunk % frameSize)
+                if (chunk > 0) {
+                    val written = primary.write(bytes, offset, chunk)
+                    if (written > 0) {
+                        offset += written
+                        lastAvail = -1
+                        lastPos = -1L
+                        stalledSinceMs = 0L
+                        continue
+                    }
+                }
+                val now = System.currentTimeMillis()
+                if (avail == lastAvail && pos == lastPos) {
+                    if (stalledSinceMs == 0L) {
+                        stalledSinceMs = now
+                    } else if (now - stalledSinceMs >= LINE_STALL_TIMEOUT_MS) {
+                        System.err.println(
+                            "Lucense: primary audio write stalled ($avail bytes avail for ${now - stalledSinceMs} ms); reopening line"
+                        )
+                        _lineRecoveries.incrementAndGet()
+                        outputsDirty = true
+                        break
+                    }
+                } else {
+                    lastAvail = avail
+                    lastPos = pos
+                    stalledSinceMs = 0L
+                }
+                LockSupport.parkNanos(this, FILL_WAIT_SLICE_NANOS)
+            }
+        }.onFailure { err ->
             val now = System.currentTimeMillis()
             if (now - lastWriteErrorAtMs >= WRITE_ERROR_COOLDOWN_MS) {
                 lastWriteErrorAtMs = now
@@ -739,11 +830,10 @@ class PlaybackEngine(
             }
         }
         if (current.size == 1) return
-        val frameSize = format.frameSize
         // Paced, a mirror is held to what the primary has queued: left to fill
         // its whole buffer it would play that much later than the primary, an
         // echo between the two devices. Kept full, both are full, as before.
-        val level = if (pacing.filling) Int.MAX_VALUE else queuedFrames(current[0]) * frameSize
+        val level = if (pacing.filling) Int.MAX_VALUE else queuedFrames(primary) * frameSize
         for (i in 1 until current.size) {
             // Mirrors must never stall the primary, so they get whatever the
             // line can take right now and drop the rest.
@@ -828,19 +918,35 @@ class PlaybackEngine(
     private fun reopenLines(session: Session) {
         closeLines(session)
         val targets = outputs.ifEmpty { listOf(DesktopAudioOutput("System default", null)) }
-        session.lines = targets.mapNotNull { AudioDevices.openLine(it, format) }
-        session.lines.firstOrNull()?.let { pacing.fit(it.bufferSize / it.format.frameSize, BLOCK_FRAMES) }
+        var opened = targets.mapNotNull { AudioDevices.openLine(it, format) }
+        if (opened.isEmpty() && targets.none { it.isDefault }) {
+            System.err.println("Lucense: selected audio output unavailable; falling back to System default")
+            opened = listOfNotNull(AudioDevices.openLine(null, format))
+        }
+        session.lines = opened
+        val primary = opened.firstOrNull()
+        openedBufferFrames = primary?.let { it.bufferSize / it.format.frameSize } ?: 0
+        primary?.let { pacing.fit(it.bufferSize / it.format.frameSize, BLOCK_FRAMES) }
+    }
+
+    /** Stops and clears queued audio cleanly before resuming (or staying paused) on seek/loop. */
+    private fun flushLines(session: Session, resume: Boolean) {
+        session.lines.forEach {
+            runCatching { it.stop() }
+            runCatching { it.flush() }
+            if (resume) runCatching { it.start() }
+        }
     }
 
     /**
-     * Flushed, not drained: what is still queued belongs to a song being stopped
+     * Stopped then flushed, not drained: what is still queued belongs to a song being stopped
      * or a device being left. Runs exclusively on the playback thread that owns [session],
      * so closing DirectSound/ALSA lines never freezes the UI thread.
      */
     private fun closeLines(session: Session) {
         session.lines.forEach {
-            runCatching { it.flush() }
             runCatching { it.stop() }
+            runCatching { it.flush() }
             runCatching { it.close() }
         }
         session.lines = emptyList()
@@ -865,6 +971,13 @@ class PlaybackEngine(
 
         /** The longest single sleep while waiting for room, so nothing waits on a stale estimate. */
         const val MAX_WAIT_SLICE_NANOS = 20_000_000L
+
+        /** Short poll slice for non-blocking DirectSound buffer room checks. */
+        const val FILL_WAIT_SLICE_NANOS = 5_000_000L
+
+        /** Retries before giving up when audio endpoints momentarily vanish (e.g. USB replug). */
+        const val EMPTY_LINE_RETRIES = 6
+        const val EMPTY_LINE_RETRY_NANOS = 250_000_000L
 
         /** If queued frames do not advance for this long while playing, the audio sink is assumed stalled. */
         const val LINE_STALL_TIMEOUT_MS = 1_500L

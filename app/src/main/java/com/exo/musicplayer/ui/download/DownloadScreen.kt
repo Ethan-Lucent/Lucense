@@ -123,8 +123,8 @@ fun DownloadScreen(
         }
 
         Text(
-            text = "Paste a YouTube, SoundCloud, Bandcamp or Spotify link (track, album or playlist), " +
-                "or type an artist and song name. Audio arrives tagged in your library.",
+            text = "Paste a track, album, playlist, or artist profile link from YouTube, SoundCloud, Bandcamp, Spotify, Apple Music or Deezer, " +
+                "or type an artist and song name. Tracks already in your library are skipped automatically.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)

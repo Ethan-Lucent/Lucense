@@ -2,7 +2,9 @@ package com.exo.musicplayer.desktop.data
 
 import com.exo.musicplayer.compat.AudioDeviceConnectAction
 import com.exo.musicplayer.compat.AudioDeviceDisconnectAction
+import com.exo.musicplayer.compat.AudioDeviceKind
 import com.exo.musicplayer.compat.AudioDeviceTracker
+import com.exo.musicplayer.compat.DesktopEnvironmentDetector
 import com.exo.musicplayer.compat.SystemDiagnosticsReport
 import com.exo.musicplayer.data.sync.DiscoveredParty
 import com.exo.musicplayer.data.sync.LanPartyScanner
@@ -40,6 +42,7 @@ import com.exo.musicplayer.data.audio.Trim
 import androidx.compose.ui.graphics.toArgb
 import com.exo.musicplayer.data.art.CoverColour
 import com.exo.musicplayer.data.library.AutoPlaylist
+import com.exo.musicplayer.data.library.DuplicateMatcher
 import com.exo.musicplayer.data.library.SearchQuery
 import com.exo.musicplayer.data.library.Genres
 import androidx.compose.runtime.Stable
@@ -4830,7 +4833,10 @@ class DesktopController(parent: CoroutineScope) {
         signIn = signIn,
         addToLibrary = { files -> addToLibrary(files) },
         rescan = { rescan() },
-        covers = autoCover
+        covers = autoCover,
+        existingTracks = {
+            tracks.map { DuplicateMatcher.LibraryTrackRef(it.artist, it.title, it.durationMs) }
+        }
     )
 
     val tools: ToolStatus get() = downloader.tools
@@ -6037,7 +6043,7 @@ class DesktopController(parent: CoroutineScope) {
     private var knownAudioDevices: Set<String>? = null
     private var mutedByDeviceDisconnect: Boolean = false
 
-    fun refreshOutputs(reopenDefaultIfPlaying: Boolean = false) {
+    fun refreshOutputs(reopenDefaultIfPlaying: Boolean = false, reopenActiveIfPlaying: Boolean = false) {
         scope.launch {
             val found = io { AudioDevices.outputs() }
             val currentDevices = io { compat.detectAudioDeviceIds(found) }
@@ -6058,9 +6064,13 @@ class DesktopController(parent: CoroutineScope) {
                             if (volume <= 0.001f) toggleMute()
                         }
                         val newMixerName = delta.connected
-                            .firstOrNull { it.startsWith("mixer:") }
-                            ?.removePrefix("mixer:")
-                        if (newMixerName != null && found.any { it.name == newMixerName }) {
+                            .asSequence()
+                            .filter { it.startsWith("mixer:") }
+                            .map { it.removePrefix("mixer:") }
+                            .firstOrNull { name ->
+                                found.any { it.name == name } && !isVirtualOrDisplayEndpoint(name)
+                            }
+                        if (newMixerName != null) {
                             next = listOf(newMixerName)
                         }
                     }
@@ -6071,7 +6081,7 @@ class DesktopController(parent: CoroutineScope) {
             selectedOutputs = next
             if (selectionChanged) {
                 applyOutputs()
-            } else if (reopenDefaultIfPlaying && "System default" in next &&
+            } else if ((reopenActiveIfPlaying || (reopenDefaultIfPlaying && "System default" in next)) &&
                 !(delta.connected.isNotEmpty() && deviceConnectAction == AudioDeviceConnectAction.DO_NOTHING)
             ) {
                 engine.reopenIfPlaying()
@@ -6079,31 +6089,52 @@ class DesktopController(parent: CoroutineScope) {
 
             if (delta.connected.isNotEmpty() && deviceConnectAction == AudioDeviceConnectAction.RESUME) {
                 val status = engine.status.value
-                if (status.track != null && !status.playing) {
+                val hadRealDevice = delta.connected.any { id ->
+                    !id.startsWith("mixer:") || !isVirtualOrDisplayEndpoint(id.removePrefix("mixer:"))
+                }
+                if (hadRealDevice && status.track != null && !status.playing) {
                     System.err.println("Lucense: resuming playback after new audio device connected")
                     togglePlay()
                 }
             } else if (delta.disconnected.isNotEmpty()) {
-                when (deviceDisconnectAction) {
-                    AudioDeviceDisconnectAction.PAUSE -> {
-                        if (engine.status.value.playing) {
-                            System.err.println("Lucense: pausing playback after audio device disconnected")
-                            togglePlay()
+                // Only react to a disconnect if the user's active output was actually removed
+                // (or when routing through System default where the active sink may have moved).
+                val activeDisconnected = "System default" in previousSelected ||
+                    kept.size < previousSelected.size ||
+                    previousSelected.any { name -> "mixer:$name" in delta.disconnected }
+                if (activeDisconnected) {
+                    when (deviceDisconnectAction) {
+                        AudioDeviceDisconnectAction.PAUSE -> {
+                            if (engine.status.value.playing) {
+                                System.err.println("Lucense: pausing playback after audio device disconnected")
+                                togglePlay()
+                            }
                         }
-                    }
-                    AudioDeviceDisconnectAction.KEEP_PLAYING -> {
-                        if ("System default" in next) engine.reopenIfPlaying()
-                    }
-                    AudioDeviceDisconnectAction.MUTE -> {
-                        if (volume > 0.001f) {
-                            mutedByDeviceDisconnect = true
-                            toggleMute()
+                        AudioDeviceDisconnectAction.KEEP_PLAYING -> {
+                            if ("System default" in next) engine.reopenIfPlaying()
                         }
-                        if ("System default" in next) engine.reopenIfPlaying()
+                        AudioDeviceDisconnectAction.MUTE -> {
+                            if (volume > 0.001f) {
+                                mutedByDeviceDisconnect = true
+                                toggleMute()
+                            }
+                            if ("System default" in next) engine.reopenIfPlaying()
+                        }
                     }
                 }
             }
         }
+    }
+
+    private fun isVirtualOrDisplayEndpoint(name: String): Boolean {
+        if (DesktopEnvironmentDetector.classifyDesktopDevice(name) == AudioDeviceKind.HDMI) return true
+        val lower = name.lowercase()
+        return "virtual" in lower ||
+            "steam streaming" in lower ||
+            "nvidia broadcast" in lower ||
+            "oculus" in lower ||
+            "vb-audio" in lower ||
+            "virtual audio cable" in lower
     }
 
     private val audioHotplug = DesktopAudioHotplugMonitor { defaultSinkChanged ->
@@ -6112,7 +6143,7 @@ class DesktopController(parent: CoroutineScope) {
 
     private val wakeMonitor = SystemWakeMonitor { gapMs ->
         System.err.println("Lucense: system resume detected after ${gapMs}ms sleep; refreshing audio outputs")
-        refreshOutputs(reopenDefaultIfPlaying = true)
+        refreshOutputs(reopenDefaultIfPlaying = true, reopenActiveIfPlaying = true)
     }
 
     // ---- Lifecycle ----------------------------------------------------------
