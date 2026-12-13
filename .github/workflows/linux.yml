@@ -12,6 +12,10 @@ on:
         description: "Optional release tag to build and attach Linux files to (e.g. v1.61.0). Leave blank to test-build current branch."
         required: false
         default: ""
+      ref:
+        description: "Optional git ref to check out (defaults to tag or current ref)"
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -23,7 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.tag || github.ref }}
+          ref: ${{ inputs.ref || inputs.tag || github.ref }}
 
       - name: Which release
         run: |

@@ -24,7 +24,9 @@ if [ ! -d "$IMAGE_DIR" ] || [ ! -f "$IMAGE_DIR/bin/Lucense" ]; then
 fi
 [ -n "$VERSION" ] || { echo "Version could not be determined." >&2; exit 1; }
 
+IMAGE_DIR="$(cd "$IMAGE_DIR" && pwd)"
 mkdir -p "$OUT_DIR"
+OUT_DIR="$(cd "$OUT_DIR" && pwd)"
 PKG_NAME="lucense-${VERSION}-${PKGREL}-x86_64.pkg.tar.zst"
 OUT_PKG="$OUT_DIR/$PKG_NAME"
 rm -f "$OUT_PKG"
