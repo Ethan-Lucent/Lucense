@@ -31,6 +31,8 @@ import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Healing
 import androidx.compose.material.icons.filled.Lyrics
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Undo
 import androidx.compose.material3.Icon
@@ -49,14 +51,17 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.exo.musicplayer.desktop.data.Backup
 import com.exo.musicplayer.desktop.data.BulkJob
 import com.exo.musicplayer.desktop.data.BulkKind
 import com.exo.musicplayer.desktop.data.bulkRunningCounts
 import com.exo.musicplayer.desktop.data.DesktopController
 import com.exo.musicplayer.desktop.data.DesktopDuplicateGroup
 import com.exo.musicplayer.desktop.data.FIX_LABEL
+import com.exo.musicplayer.desktop.data.MissingBackupTrack
 import com.exo.musicplayer.desktop.library.DesktopTrack
 import com.exo.musicplayer.util.asDuration
+import java.io.File
 import java.util.Locale
 import com.exo.musicplayer.desktop.system.Platform
 
@@ -916,5 +921,152 @@ fun ShortcutsDialog(onDismiss: () -> Unit) {
             Spacer(Modifier.weight(1f))
             GhostButton("Close", onClick = onDismiss)
         }
+    }
+}
+
+/**
+ * Shown when an imported backup contains songs (especially Most Listened tracks)
+ * whose files couldn't be found automatically, letting the user scan another folder
+ * or provide a file directly for each song.
+ */
+@Composable
+fun MissingBackupTracksDialog(
+    controller: DesktopController,
+    onChooseFolder: () -> File?,
+    onChooseTrackFile: (suggestedName: String) -> File?,
+    onDismiss: () -> Unit
+) {
+    val missing = controller.missingBackupTracks
+    var filter by remember { mutableStateOf("") }
+    val shown = remember(missing, filter) {
+        val q = filter.trim().lowercase(Locale.ROOT)
+        if (q.isEmpty()) missing else missing.filter { item ->
+            item.displayTitle.lowercase(Locale.ROOT).contains(q) ||
+                item.displayArtist?.lowercase(Locale.ROOT)?.contains(q) == true ||
+                item.originalPath.lowercase(Locale.ROOT).contains(q)
+        }
+    }
+
+    ScrimDialog(
+        title = if (missing.isEmpty()) "All songs matched" else "Locate missing songs (${missing.size})",
+        subtitle = if (missing.isEmpty()) {
+            "Every song from the backup has been linked to your library."
+        } else {
+            "Ordered by most listened. Scan a folder to match in bulk or provide a file for any song."
+        },
+        onDismiss = onDismiss
+    ) {
+        if (missing.isNotEmpty()) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                AccentButton("Scan a folder…", icon = Icons.Default.FolderOpen) {
+                    onChooseFolder()?.let { dir ->
+                        controller.scanFolderForMissingTracks(dir)
+                    }
+                }
+                if (missing.size > 6) {
+                    TextInput(
+                        value = filter,
+                        onValueChange = { filter = it },
+                        placeholder = "Filter missing songs",
+                        leading = Icons.Default.Search,
+                        search = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            LazyColumn(
+                Modifier.fillMaxWidth().heightIn(max = 360.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(shown, key = { it.originalPath }) { item ->
+                    MissingBackupTrackRow(
+                        item = item,
+                        onLocate = {
+                            onChooseTrackFile(item.displayTitle)?.let { chosen ->
+                                controller.relinkMissingTrack(item.originalPath, chosen)
+                            }
+                        }
+                    )
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Text(
+                if (missing.isEmpty()) "Your stats, playlists and favourites are up to date."
+                else "Unlinked songs remain visible in Stats → Most listened with a Locate button.",
+                style = MaterialTheme.typography.bodySmall,
+                color = Palette.TextDim,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(Modifier.width(12.dp))
+            GhostButton("Done", onClick = onDismiss)
+        }
+    }
+}
+
+@Composable
+private fun MissingBackupTrackRow(
+    item: MissingBackupTrack,
+    onLocate: () -> Unit
+) {
+    val details = buildList {
+        if (item.listenedMs > 0L) {
+            val mins = item.listenedMs / 60_000L
+            add(if (mins >= 60L) "${mins / 60L}h ${mins % 60L}m" else "${mins.coerceAtLeast(1L)}m")
+        }
+        if (item.plays > 0) add("${item.plays} play${if (item.plays == 1) "" else "s"}")
+        if (item.isFavourite) add("Favourite")
+        if (item.rating > 0) add("${item.rating}★")
+        if (item.playlistNames.isNotEmpty()) {
+            val preview = item.playlistNames.take(2).joinToString(", ")
+            add("Playlist: $preview" + if (item.playlistNames.size > 2) " +${item.playlistNames.size - 2}" else "")
+        }
+    }.joinToString(" · ")
+
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(Palette.Well)
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(Icons.Default.MusicNote, null, Modifier.size(18.dp), tint = Palette.Accent)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                item.displayTitle,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = Palette.Text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            val sub = listOfNotNull(item.displayArtist, details.takeIf { it.isNotBlank() }).joinToString(" · ")
+            if (sub.isNotBlank()) {
+                Text(
+                    sub,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Palette.Accent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Text(
+                Backup.crossPlatformFileName(item.originalPath),
+                style = MaterialTheme.typography.labelSmall,
+                color = Palette.TextFaint,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Spacer(Modifier.width(10.dp))
+        GhostButton("Choose file…", icon = Icons.Default.FolderOpen, onClick = onLocate)
     }
 }

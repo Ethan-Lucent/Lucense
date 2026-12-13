@@ -20,9 +20,12 @@ import com.exo.musicplayer.desktop.system.DesktopAudioHotplugMonitor
 import com.exo.musicplayer.desktop.system.DesktopCompatibilityFacade
 import com.exo.musicplayer.desktop.system.DesktopPartyClient
 import com.exo.musicplayer.desktop.system.LanSyncServer
+import com.exo.musicplayer.desktop.system.LinuxTray
 import com.exo.musicplayer.desktop.system.ListeningPartyHost
 import com.exo.musicplayer.desktop.system.Platform
 import com.exo.musicplayer.desktop.system.Mpris
+import com.exo.musicplayer.desktop.system.WindowsGraphicsGuard
+import com.exo.musicplayer.desktop.system.GraphicsRendererMode
 import com.exo.musicplayer.desktop.system.WindowsSmtc
 import com.exo.musicplayer.desktop.system.SystemWakeMonitor
 import com.exo.musicplayer.desktop.ui.Glass
@@ -712,6 +715,26 @@ class DesktopController(parent: CoroutineScope) {
         }
     }
 
+    /**
+     * Adds a user-provided audio file (e.g. located for a missing backup song) to
+     * `linked_files` if it lives outside the configured library folders, and loads
+     * it into the active library immediately.
+     */
+    fun addLinkedTrack(file: File) {
+        if (!file.isFile || !AudioTypes.isProbablyAudio(null, file.name)) return
+        val normRoots = roots().map { it.absoluteFile.normalize().path.trimEnd('\\', '/').lowercase() + File.separator }
+        val filePathLower = file.absoluteFile.normalize().path.lowercase()
+        val insideRoots = normRoots.any { filePathLower.startsWith(it) }
+        scope.launch {
+            if (!insideRoots) io { store.addLinkedFile(file.absolutePath) }
+            val added = FolderLibrary.readFiles(listOf(file))
+            if (added.isEmpty()) return@launch
+            val paths = added.map { it.file.absolutePath }.toSet()
+            tracks = (tracks.filterNot { it.file.absolutePath in paths } + added)
+                .sortedWith(FolderLibrary.ORDER)
+            refreshAggregates()
+        }
+    }
     /** Every folder the library reads from, the download folder included. */
     private fun roots(): List<File> = (folders + settings.downloadDir)
         .map(::File)
@@ -749,7 +772,12 @@ class DesktopController(parent: CoroutineScope) {
                 // The download folder always counts, so anything downloaded is in the
                 // library whether or not that folder was ever added by hand.
                 val roots = roots()
-                if (roots.isEmpty()) {
+                val linkedFiles = io {
+                    store.linkedFiles()
+                        .map(::File)
+                        .filter { it.isFile && AudioTypes.isProbablyAudio(null, it.name) }
+                }
+                if (roots.isEmpty() && linkedFiles.isEmpty()) {
                     tracks = emptyList()
                     scanning = false
                     break
@@ -757,27 +785,59 @@ class DesktopController(parent: CoroutineScope) {
                 scanning = true
                 scanned = 0
                 val known = io { runCatching { store.libraryCache() }.getOrDefault(emptyMap()) }
+                val linkedSet = linkedFiles.mapTo(HashSet()) { it.absolutePath }
                 // At startup, the library as the last scan left it, straight away,
                 // while this one makes sure of it - which, with nothing changed, is
                 // a stat per file rather than every tag read again.
                 if (tracks.isEmpty() && known.isNotEmpty()) {
                     val inRoots = roots.map { it.absolutePath + File.separator }
                     tracks = known.entries
-                        .filter { (path, entry) -> entry.track != null && inRoots.any { path.startsWith(it) } }
+                        .filter { (path, entry) ->
+                            entry.track != null && (path in linkedSet || inRoots.any { path.startsWith(it) })
+                        }
                         .mapNotNull { it.value.track }
                         .sortedWith(FolderLibrary.ORDER)
                     refreshAggregates()
                     if (tracks.any { it.file.absolutePath == settings.lastTrack }) restorePlace()
                 }
-                val (found, kept) = FolderLibrary.scan(roots, known, { count, name ->
-                    // Called from the IO dispatcher; only cheap value writes here.
-                    scanned = count
-                    scanningName = name
-                })
+                val (scannedTracks, scannedCache) = if (roots.isNotEmpty()) {
+                    FolderLibrary.scan(roots, known, { count, name ->
+                        // Called from the IO dispatcher; only cheap value writes here.
+                        scanned = count
+                        scanningName = name
+                    })
+                } else {
+                    emptyList<DesktopTrack>() to emptyMap()
+                }
+                val mergedCache = LinkedHashMap(scannedCache)
+                val seenPaths = scannedTracks.mapTo(HashSet()) { it.file.absolutePath }
+                val extraLinkedFiles = linkedFiles.filter { it.absolutePath !in seenPaths }
+                val extraTracks = if (extraLinkedFiles.isNotEmpty()) {
+                    val cached = mutableListOf<DesktopTrack>()
+                    val needRead = mutableListOf<File>()
+                    for (f in extraLinkedFiles) {
+                        val p = f.absolutePath
+                        val before = known[p]
+                        if (before != null && before.size == f.length() && before.modified == f.lastModified()) {
+                            mergedCache[p] = before
+                            before.track?.let { cached += it }
+                        } else {
+                            needRead += f
+                        }
+                    }
+                    val fresh = if (needRead.isNotEmpty()) FolderLibrary.readFiles(needRead) else emptyList()
+                    fresh.forEach { t ->
+                        mergedCache[t.file.absolutePath] = FolderLibrary.Cached(t.file.length(), t.file.lastModified(), t)
+                    }
+                    cached + fresh
+                } else {
+                    emptyList()
+                }
+                val found = (scannedTracks + extraTracks).sortedWith(FolderLibrary.ORDER)
                 if (tracks != found) tracks = found
                 scanning = false
                 io {
-                    runCatching { store.saveLibraryCache(kept) }
+                    runCatching { store.saveLibraryCache(mergedCache) }
                         .onFailure { System.err.println("Lucense: the library cache wasn't saved: ${it.message}") }
                 }
                 refreshAggregates()
@@ -1372,6 +1432,17 @@ class DesktopController(parent: CoroutineScope) {
         set(value) {
             backdropState.value = value
             settings.backdrop = value.name
+        }
+
+    private val graphicsRendererState = mutableStateOf(GraphicsRendererMode.fromName(settings.graphicsRenderer))
+
+    /** Windows Skiko graphics backend preference (applied on next launch). */
+    var graphicsRenderer: GraphicsRendererMode
+        get() = graphicsRendererState.value
+        set(value) {
+            graphicsRendererState.value = value
+            settings.graphicsRenderer = value.name
+            WindowsGraphicsGuard.saveUserMode(value)
         }
 
     private val unfocusedBackdropState = mutableStateOf(UnfocusedBackdropMode.fromName(settings.unfocusedBackdrop))
@@ -1997,6 +2068,8 @@ class DesktopController(parent: CoroutineScope) {
                 }
             }
         }
+        override val canRaise: Boolean get() = true
+        override fun raise() { scope.launch { showWindow() } }
     }
 
     /** Linux's media keys and media controls: Lucense announced on D-Bus. */
@@ -4719,13 +4792,20 @@ class DesktopController(parent: CoroutineScope) {
 
     // ---- Stats --------------------------------------------------------------
 
+    data class TopListenEntry(
+        val row: ListenRow,
+        val track: DesktopTrack?,
+        val displayTitle: String,
+        val displayArtist: String?
+    )
+
     var statsTotalMs by mutableStateOf(0L)
         private set
     var statsPlays by mutableStateOf(0)
         private set
     var statsTracks by mutableStateOf(0)
         private set
-    var statsTop by mutableStateOf<List<Pair<DesktopTrack, ListenRow>>>(emptyList())
+    var statsTop by mutableStateOf<List<TopListenEntry>>(emptyList())
         private set
     var statsByHour by mutableStateOf<Map<Int, Int>>(emptyMap())
         private set
@@ -4744,8 +4824,19 @@ class DesktopController(parent: CoroutineScope) {
             statsByHour = io { store.playsByHour() }
             statsByWeather = io { store.playsByWeather() }
             val rows = io { store.topByListenTime(12) }
+            val metaByPath = io { store.backupTrackMeta() }
             val byPath = tracks.associateBy { it.file.absolutePath }
-            statsTop = rows.mapNotNull { row -> byPath[row.path]?.let { it to row } }
+            statsTop = rows.map { row ->
+                val track = byPath[row.path]
+                val meta = metaByPath[row.path]
+                val fallbackTitle = Backup.stripExtension(Backup.crossPlatformFileName(row.path)).ifBlank { row.path }
+                TopListenEntry(
+                    row = row,
+                    track = track,
+                    displayTitle = track?.title ?: meta?.title?.takeIf { it.isNotBlank() } ?: fallbackTitle,
+                    displayArtist = track?.displayArtist ?: meta?.artist?.takeIf { it.isNotBlank() }
+                )
+            }
         }
     }
 
@@ -5398,8 +5489,13 @@ class DesktopController(parent: CoroutineScope) {
     /** Whether the small always-on-top player is open. */
     var miniPlayer by mutableStateOf(false)
 
+    /** Whether KDE/Freedesktop StatusNotifierItem tray is active on Linux. */
+    val linuxSniTrayAvailable: Boolean by lazy { Platform.isLinux && LinuxTray.isWatcherAvailable() }
+
     /** Whether this desktop has a tray to keep Lucense in. Windows always does; plain GNOME doesn't. */
-    val trayAvailable: Boolean by lazy { runCatching { java.awt.SystemTray.isSupported() }.getOrDefault(false) }
+    val trayAvailable: Boolean by lazy {
+        linuxSniTrayAvailable || runCatching { java.awt.SystemTray.isSupported() }.getOrDefault(false)
+    }
 
     private val keepInTrayState = mutableStateOf(settings.keepInTray)
 
@@ -5653,15 +5749,20 @@ class DesktopController(parent: CoroutineScope) {
     var backups by mutableStateOf<List<File>>(emptyList())
         private set
 
+    var missingBackupTracks by mutableStateOf<List<MissingBackupTrack>>(emptyList())
+        private set
+
+    var showMissingBackupDialog by mutableStateOf(false)
+
     fun refreshBackups() {
         backups = Backup.existing()
     }
 
     fun backUpNow() {
         scope.launch {
-            val file = io { Backup.take(store, settings) }
+            val file = io { Backup.take(store, settings, tracks) }
             refreshBackups()
-            backupNote = "Saved ${file.name}."
+            backupNote = "Saved ${file.name} (full backup)."
         }
     }
 
@@ -5672,12 +5773,161 @@ class DesktopController(parent: CoroutineScope) {
                 backupNote = "${file.name} could not be read."
                 return@launch
             }
-            val summary = io { Backup.restore(store, snapshot) }
+            val matchPlan = io { BackupTrackMatcher.matchSnapshot(snapshot, tracks) }
+            val result = io { Backup.restore(store, settings, snapshot, matchPlan) }
+            if (result.autoAddedFiles.isNotEmpty()) {
+                val added = FolderLibrary.readFiles(result.autoAddedFiles)
+                if (added.isNotEmpty()) {
+                    val paths = added.map { it.file.absolutePath }.toSet()
+                    tracks = (tracks.filterNot { it.file.absolutePath in paths } + added)
+                        .sortedWith(FolderLibrary.ORDER)
+                }
+            }
+            val foldersBefore = folders
+            reloadSettingsFromPrefs()
+            if (folders != foldersBefore) {
+                watcher.watch(roots())
+                rescan()
+            }
+            favourites = io { store.favourites() }
+            refreshPlaylists()
+            refreshSmartPlaylists()
+            refreshAggregates()
+            refreshRecentlyPlayed()
+            refreshStats()
+            loadWallpaper()
+            missingBackupTracks = result.missingTracks
+            if (result.missingTracks.isNotEmpty()) {
+                showMissingBackupDialog = true
+            }
+            backupNote = "Restored ${result.summary} from ${file.name}."
+        }
+    }
+
+    /**
+     * Links [chosenFile] to an unresolved [originalPath] from an imported backup,
+     * moving all play history, favourites, ratings, playlists, lyrics, and FX over
+     * and adding the file to the library.
+     */
+    fun relinkMissingTrack(originalPath: String, chosenFile: File) {
+        if (!chosenFile.isFile || !AudioTypes.isProbablyAudio(null, chosenFile.name)) return
+        scope.launch {
+            io {
+                store.remapPath(originalPath, chosenFile.absolutePath)
+                store.addLinkedFile(chosenFile.absolutePath)
+            }
+            val added = FolderLibrary.readFiles(listOf(chosenFile))
+            if (added.isNotEmpty()) {
+                val paths = added.map { it.file.absolutePath }.toSet()
+                tracks = (tracks.filterNot { it.file.absolutePath in paths } + added)
+                    .sortedWith(FolderLibrary.ORDER)
+            }
+            missingBackupTracks = missingBackupTracks.filterNot { it.originalPath == originalPath }
             favourites = io { store.favourites() }
             refreshPlaylists()
             refreshAggregates()
-            backupNote = "Restored $summary from ${file.name}."
+            refreshRecentlyPlayed()
+            refreshStats()
+            dropNote = "Linked \"${added.firstOrNull()?.title ?: chosenFile.nameWithoutExtension}\" to your stats and library."
         }
+    }
+
+    /**
+     * Scans [dir] for audio files matching any currently missing backup songs,
+     * remapping matches automatically and optionally adding [dir] as a library folder.
+     */
+    fun scanFolderForMissingTracks(dir: File, alsoAddFolderToLibrary: Boolean = true) {
+        if (!dir.isDirectory || missingBackupTracks.isEmpty()) return
+        scope.launch {
+            val found = FolderLibrary.scan(listOf(dir))
+            val meta = io { store.backupTrackMeta() }
+            val matched = io { BackupTrackMatcher.matchMissing(missingBackupTracks, found, meta) }
+            if (matched.isNotEmpty()) {
+                io {
+                    for ((oldPath, track) in matched) {
+                        store.remapPath(oldPath, track.file.absolutePath)
+                        if (!alsoAddFolderToLibrary) {
+                            store.addLinkedFile(track.file.absolutePath)
+                        }
+                    }
+                }
+                if (!alsoAddFolderToLibrary) {
+                    val newTracks = matched.values.distinctBy { it.file.absolutePath }
+                    val newPaths = newTracks.map { it.file.absolutePath }.toSet()
+                    tracks = (tracks.filterNot { it.file.absolutePath in newPaths } + newTracks)
+                        .sortedWith(FolderLibrary.ORDER)
+                }
+                missingBackupTracks = missingBackupTracks.filterNot { it.originalPath in matched.keys }
+                favourites = io { store.favourites() }
+                refreshPlaylists()
+                refreshAggregates()
+                refreshRecentlyPlayed()
+                refreshStats()
+            }
+            if (alsoAddFolderToLibrary) {
+                addFolder(dir)
+            }
+            backupNote = if (matched.isNotEmpty()) {
+                "Matched ${matched.size} missing song${if (matched.size == 1) "" else "s"} in ${dir.name}."
+            } else {
+                "No missing backup songs matched files in ${dir.name}."
+            }
+        }
+    }
+
+    private fun reloadSettingsFromPrefs() {
+        folders = settings.folders
+        sort = SortMode.entries.firstOrNull { it.name == settings.librarySort } ?: SortMode.ARTIST
+        levellingState.value = settings.levelling
+        dspBypassState.value = settings.dspBypass
+        engine.effects.dspBypass = settings.dspBypass
+        deviceConnectState.value = AudioDeviceConnectAction.fromName(settings.deviceConnectAction)
+        deviceDisconnectState.value = AudioDeviceDisconnectAction.fromName(settings.deviceDisconnectAction)
+        volumeState.value = settings.volume
+        pushVolume()
+        duckEnabledState.value = settings.duckEnabled
+        duckKeyState.value = DuckKey.fromName(settings.duckKeyName)
+        duckPercentState.value = settings.duckPercent
+        shuffleState.value = settings.shuffle
+        repeatState.value = RepeatMode.fromName(settings.repeat)
+        mouseButtonsState.value = MouseButtonsMode.fromName(settings.mouseButtons)
+        tipsSeenState.value = settings.tipsSeen
+        railMoreState.value = settings.railMoreOpen
+        ThemeColors.decode(settings.customTheme)?.let(Palette::setCustom)
+        Palette.setStars(ThemeColors.parse(settings.backdropColor))
+        Palette.setLyricsActive(ThemeColors.parse(settings.lyricsActiveColor))
+        Palette.setLyricsInactive(ThemeColors.parse(settings.lyricsInactiveColor))
+        Palette.use(AccentChoice.fromName(settings.accentName))
+        Glass.on = settings.glass
+        Glass.seeThrough = settings.glassSeeThrough.coerceIn(0f, 1f)
+        Glass.colourful = settings.glassRainbow
+        Glass.refractiveLens = settings.glassRefractive
+        Notes.on = settings.hoverNotes
+        Advanced.on = settings.advancedMode
+        UiScale.factor = settings.uiScale.coerceIn(UI_SCALES.first().second, UI_SCALES.last().second)
+        coverColoursState.value = settings.coverColours
+        backdropState.value = BackdropStyle.fromName(settings.backdrop)
+        graphicsRendererState.value = GraphicsRendererMode.fromName(settings.graphicsRenderer)
+        unfocusedBackdropState.value = UnfocusedBackdropMode.fromName(settings.unfocusedBackdrop)
+        reactiveModeState.value = ReactiveMode.fromName(settings.reactiveMode)
+        reactiveIntensityState.value = ReactiveIntensity.fromName(settings.reactiveIntensity)
+        ballCoverState.value = settings.ballCover
+        wallpaperDimState.value = settings.wallpaperDim
+        sleepFadeState.value = settings.sleepFade
+        mediaKeysState.value = settings.mediaKeys
+        ignoreExternalPauseState.value = settings.ignoreExternalPause
+        notifySongsState.value = settings.notifySongs
+        updateNoticeState.value = settings.updateNotice
+        crossfadeState.value = settings.crossfadeMs / 1000
+        engine.crossfadeMs = settings.crossfadeMs
+        weatherPlace = settings.weatherPlace
+        discordState.value = settings.discord
+        discordId = settings.discordId
+        discordCoverState.value = settings.discordCover
+        keepInTrayState.value = settings.keepInTray
+        trayMiniPlayerState.value = settings.trayMiniPlayer
+        if (coverColours) followCover(engine.status.value.track)
+        applyDiscord()
     }
 
     fun revealBackups() = Explorer.reveal(Backup.folder)

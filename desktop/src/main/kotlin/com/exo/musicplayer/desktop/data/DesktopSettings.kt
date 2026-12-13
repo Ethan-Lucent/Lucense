@@ -585,10 +585,58 @@ class DesktopSettings(
         get() = prefs.get(KEY_LAST_PARTY_ADDRESS, "")
         set(value) = prefs.put(KEY_LAST_PARTY_ADDRESS, value)
 
+    /** Windows Skiko renderer preference: AUTO, OPENGL, DIRECT3D, or SOFTWARE. */
+    var graphicsRenderer: String
+        get() = prefs.get(KEY_GRAPHICS_RENDERER, "AUTO")
+        set(value) = prefs.put(KEY_GRAPHICS_RENDERER, value)
+
     /** Every setting as it stands, for writing into a backup. */
     fun all(): Map<String, String> = runCatching {
         prefs.keys().associateWith { prefs.get(it, "") }
     }.getOrDefault(emptyMap())
+
+    /**
+     * Restores settings from a backup while keeping machine-specific paths and
+     * audio hardware keys safe across Windows / Linux / macOS.
+     */
+    fun restoreAll(entries: Map<String, String>, pathMapper: (String) -> String = { it }) {
+        if (entries.isEmpty()) return
+        for ((key, value) in entries) {
+            when (key) {
+                KEY_FOLDERS -> {
+                    val valid = value.split('|')
+                        .map { it.trim() }
+                        .filter { it.isNotBlank() && File(it).isDirectory }
+                    if (valid.isNotEmpty()) {
+                        folders = (folders + valid).distinct()
+                    }
+                }
+                KEY_DOWNLOAD_DIR -> {
+                    val dir = File(value)
+                    if (dir.isDirectory || dir.parentFile?.isDirectory == true) {
+                        prefs.put(key, value)
+                    }
+                }
+                KEY_YOUTUBE_COOKIE_FILE -> {
+                    if (value.isNotBlank() && File(value).isFile) {
+                        prefs.put(key, value)
+                    }
+                }
+                KEY_LAST_TRACK -> {
+                    val mapped = pathMapper(value)
+                    if (mapped.isNotBlank() && File(mapped).isFile) {
+                        prefs.put(key, mapped)
+                    }
+                }
+                KEY_MUSIXMATCH_TOKEN -> {
+                    musixmatchToken = value
+                }
+                KEY_OUTPUTS, KEY_CACHED_SERVER_RATE -> Unit
+                else -> prefs.put(key, value)
+            }
+        }
+        runCatching { prefs.flush() }
+    }
 
     private companion object {
         const val KEY_FOLDERS = "library_folders"
@@ -685,6 +733,7 @@ class DesktopSettings(
         const val KEY_LB_ENABLED = "listenbrainz_enabled"
         const val KEY_LB_TOKEN = "listenbrainz_token"
         const val KEY_LAST_PARTY_ADDRESS = "last_party_address"
+        const val KEY_GRAPHICS_RENDERER = "graphics_renderer"
     }
 }
 

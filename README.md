@@ -84,7 +84,7 @@ flowchart LR
 | Album & artist pages with custom drag-to-reorder track order | ✅ | ✅ | 🚧 |
 | Acoustic duplicate finder (audio fingerprinting, catches mismatched names/bitrates) | ✅ | ✅ | 🚧 |
 | Bulk tools & selective Fix (tags, covers, lyrics, folder-tree names, Telegram header repair) | ✅ | ✅ | 🚧 |
-| One-click Revert to original file tags, plain-text backups & local Wi-Fi LAN Sync (PC ↔ Phone & PC ↔ PC) | ✅ | ✅ | 🚧 |
+| One-click Revert to original file tags, full-state backups (`.zip` with stats, settings, queue, wallpaper & missing-song relinking), & local Wi-Fi LAN Sync | ✅ | ✅ | 🚧 |
 
 ### Identify, Discover, Stream & Download
 | Feature / Use Case | Windows | Linux | Android *(WIP)* |
@@ -109,7 +109,7 @@ flowchart LR
 | Scoped Hybrid Liquid Glass (cached backdrop frosting + SkSL/AGSL refractive optical lens & sheen) | ✅ | ✅ | 🚧 *(MiniPlayer)* |
 | Custom wallpaper & animated backdrops (Stars, Aurora, Fireflies, Snow, Waves, Reactive Ball/Bars/Enso/Eclipse/Hex Grid/Neon Horizon; optional unfocused when-visible animation) | ✅ | ✅ | 🚧 |
 | Custom frameless window with native OS drag/resize/snap, generous hitboxes & 1:1 DPI scaling | ✅ | ✅ | — |
-| Mini player, tray playback, fast single-instance handoff, drag songs out to apps/chats | ✅ | ✅ | — |
+| Mini player (with KDE Plasma / Wayland EWMH stacking & drag), StatusNotifier + AWT tray playback, fast single-instance handoff, drag songs out | ✅ | ✅ | — |
 | Global keyboard shortcuts, Command Palette (`Ctrl+K`), media keys, Windows SMTC overlay & Linux MPRIS (+ notification pause guard) | ✅ | ✅ | — |
 | System Compatibility Layer & System Health diagnostics (plus Android Auto, Home Screen widget & OEM battery guidance) | ✅ | ✅ | 🚧 |
 | Game-ducking global hotkey (`RegisterHotKey`) & Explorer *Open with* | ✅ | — | — |
@@ -123,11 +123,11 @@ flowchart LR
 | Platform | Package | Requirements |
 |---|---|---|
 | **Windows** | `Lucense-<version>-Setup.exe` (or `.msi` / portable `.zip`) | Windows 10 or 11 (64-bit). Java runtime, `yt-dlp`, `ffmpeg`, `qjs`, and `spotdl` are bundled — nothing else to install. |
-| **Linux** | `lucense_<version>_amd64.deb`, `lucense-<version>-1.x86_64.rpm`, or `Lucense-<version>-linux-x64.tar.gz` | 64-bit desktop Linux (Ubuntu 22.04+, Debian 12+, Fedora, Pop!_OS, etc.). Runtime and tools bundled. |
+| **Linux** | `lucense_<version>_amd64.deb`, `lucense-<version>-1.x86_64.rpm`, `lucense-<version>-1-x86_64.pkg.tar.zst`, or `Lucense-<version>-linux-x64.tar.gz` | 64-bit desktop Linux (Arch / CachyOS / EndeavourOS / Manjaro, Ubuntu 22.04+, Debian 12+, Fedora, Pop!_OS, etc.). Runtime and tools bundled. |
 | **Android *(WIP)*** | `Lucense-<version>.apk` *(work in progress)* | Android 7.0+ (API 24+). Universal APK or per-ABI builds (`arm64-v8a`, `armeabi-v7a`, `x86_64`, `x86`). |
 
 - **Windows SmartScreen:** releases are currently unsigned, so Windows may show *Windows protected your PC*. Choose **More info → Run anyway**. Upgrades replace your previous install while preserving your library, playlists, ratings, and history.
-- **Linux desktop integration:** `.deb` and `.rpm` install Lucense into your application menu and *Open with* audio handlers, integrate with MPRIS media controls, and match Windows element scaling 1:1 across fractional DPI displays (`125%`, `150%`, `175%`, `200%`). The `.tar.gz` runs directly from `Lucense/bin/Lucense`.
+- **Linux desktop integration:** `.deb`, `.rpm`, and Arch `.pkg.tar.zst` install Lucense into your application menu and *Open with* audio handlers, integrate with MPRIS media controls and KDE Plasma StatusNotifierItem tray, and match Windows element scaling 1:1 across fractional DPI displays (`125%`, `150%`, `175%`, `200%`). On Arch-based distros (Arch, CachyOS, EndeavourOS, Manjaro), install via `sudo pacman -U lucense-<version>-1-x86_64.pkg.tar.zst` or build from `packaging/arch/` (`makepkg -si`). The `.tar.gz` runs directly from `Lucense/bin/Lucense`.
 - **In-app delta updates:** Lucense checks GitHub Releases and updates in place by downloading only changed files over HTTPS with SHA-256 verification (**Settings → About → Updates**). See [docs/UPDATES.md](docs/UPDATES.md).
 
 ---

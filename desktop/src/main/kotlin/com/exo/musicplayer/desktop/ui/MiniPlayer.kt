@@ -1,8 +1,11 @@
 package com.exo.musicplayer.desktop.ui
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -35,18 +38,27 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.WindowScope
 import com.exo.musicplayer.desktop.audio.PlaybackStatus
 import com.exo.musicplayer.desktop.data.DesktopController
+import com.exo.musicplayer.desktop.system.Platform
 import com.exo.musicplayer.util.asDuration
+import java.awt.MouseInfo
+import java.awt.Rectangle
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * The small window that stays on top of everything: what is playing, how far
@@ -58,9 +70,14 @@ import com.exo.musicplayer.util.asDuration
  * be dragged out of it, by its cover, as its file.
  */
 @Composable
-fun WindowScope.MiniPlayer(controller: DesktopController, onExpand: () -> Unit, onClose: () -> Unit) {
+fun WindowScope.MiniPlayer(
+    controller: DesktopController,
+    onExpand: () -> Unit,
+    onClose: () -> Unit,
+    transparentWindow: Boolean = true
+) {
     val status by controller.engine.status.collectAsState()
-    WindowDraggableArea(Modifier.fillMaxSize()) {
+    val card: @Composable () -> Unit = {
         MiniPlayerCard(
             status = status,
             onSeek = { controller.seekFraction(it) },
@@ -68,8 +85,53 @@ fun WindowScope.MiniPlayer(controller: DesktopController, onExpand: () -> Unit, 
             onPlayPause = { controller.togglePlay() },
             onNext = { controller.next() },
             onExpand = onExpand,
-            onClose = onClose
+            onClose = onClose,
+            transparentWindow = transparentWindow
         )
+    }
+    if (Platform.isLinux) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .pointerInput(window) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = true)
+                        if (currentEvent.buttons.isSecondaryPressed) {
+                            if (LinuxFrame.showWindowMenu(window)) {
+                                down.consume()
+                                return@awaitEachGesture
+                            }
+                        }
+                        val start = MouseInfo.getPointerInfo()?.location ?: return@awaitEachGesture
+                        var from = window.location
+                        var draggingManually = false
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            if (event.changes.none { it.pressed }) break
+                            if (event.changes.any { it.isConsumed }) break
+                            val at = MouseInfo.getPointerInfo()?.location ?: break
+                            if (!draggingManually && (abs(at.x - start.x) > 4 || abs(at.y - start.y) > 4)) {
+                                if (LinuxFrame.available && LinuxFrame.startMove(window)) {
+                                    event.changes.forEach { it.consume() }
+                                    return@awaitEachGesture
+                                }
+                                draggingManually = true
+                                from = window.location
+                            }
+                            if (draggingManually) {
+                                window.setLocation(from.x + at.x - start.x, from.y + at.y - start.y)
+                                event.changes.forEach { it.consume() }
+                            }
+                        }
+                    }
+                }
+        ) {
+            card()
+        }
+    } else {
+        WindowDraggableArea(Modifier.fillMaxSize()) {
+            card()
+        }
     }
 }
 
@@ -82,12 +144,15 @@ fun MiniPlayerCard(
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
     onExpand: () -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    transparentWindow: Boolean = true
 ) {
     val track = status.track
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
-    val shape = RoundedCornerShape(16.dp)
+    val cornerRadius = if (transparentWindow) 16.dp else 0.dp
+    val shape = RoundedCornerShape(cornerRadius)
+    val actionAlpha by animateFloatAsState(if (hovered) 1f else 0.45f)
 
     Box(
         Modifier
@@ -124,7 +189,7 @@ fun MiniPlayerCard(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    if (hovered) {
+                    Row(Modifier.alpha(actionAlpha)) {
                         Small(Icons.Default.OpenInFull, "Open Lucense", 14.dp, onExpand)
                         Small(Icons.Default.Close, "Close the mini player", 15.dp, onClose)
                     }
@@ -187,4 +252,39 @@ private fun Small(icon: ImageVector, label: String, size: Dp, onClick: () -> Uni
     ) {
         Icon(icon, label, Modifier.size(size), tint = Palette.TextDim)
     }
+}
+
+/**
+ * Resolves the mini player's initial window position from [saved] (`"x,y"` in dp),
+ * clamping to the visible display when valid and otherwise tucking it cleanly into
+ * the bottom-right corner of [workingArea] (above panels/taskbars like KDE Plasma's).
+ */
+internal fun resolveMiniPlayerPosition(
+    saved: String,
+    widthDp: Int,
+    heightDp: Int,
+    screens: List<Rectangle>,
+    workingArea: Rectangle,
+    marginDp: Int = 16
+): WindowPosition {
+    val parsed = saved.split(',')
+        .mapNotNull { it.trim().toFloatOrNull() }
+        .takeIf { it.size == 2 }
+    if (parsed != null && screens.isNotEmpty()) {
+        val x = parsed[0].roundToInt()
+        val y = parsed[1].roundToInt()
+        val rect = Rectangle(x, y, widthDp, heightDp)
+        val host = screens.firstOrNull { screen ->
+            val intersection = screen.intersection(rect)
+            intersection.width >= 48 && intersection.height >= 48
+        }
+        if (host != null) {
+            val maxX = (host.x + host.width - widthDp).coerceAtLeast(host.x)
+            val maxY = (host.y + host.height - heightDp).coerceAtLeast(host.y)
+            return WindowPosition(x.coerceIn(host.x, maxX).dp, y.coerceIn(host.y, maxY).dp)
+        }
+    }
+    val x = (workingArea.x + workingArea.width - widthDp - marginDp).coerceAtLeast(workingArea.x)
+    val y = (workingArea.y + workingArea.height - heightDp - marginDp).coerceAtLeast(workingArea.y)
+    return WindowPosition(x.dp, y.dp)
 }

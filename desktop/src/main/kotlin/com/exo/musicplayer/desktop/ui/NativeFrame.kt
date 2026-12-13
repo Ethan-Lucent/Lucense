@@ -88,6 +88,7 @@ object NativeFrame {
      */
     fun install(window: Window, frame: WindowFrame): Boolean {
         if (!System.getProperty("os.name").orEmpty().startsWith("Windows")) return false
+        if (!window.isDisplayable) return false
         val api = user32 ?: return false
         return runCatching {
             val hwnd = Native.getComponentPointer(window) ?: return false

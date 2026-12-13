@@ -4,18 +4,17 @@
 name: Linux
 
 on:
-  workflow_dispatch:
   push:
-    branches: [riff-features]
-    paths:
-      - "desktop/**"
-      - "shared/**"
-      - "gradle/**"
-      - "gradle.properties"
-      - "settings.gradle.kts"
-      - "build.gradle.kts"
-      - "tools/fetch-tools.sh"
-      - ".github/workflows/linux.yml"
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Optional release tag to build and attach Linux files to (e.g. v1.61.0). Leave blank to test-build current branch."
+        required: false
+        default: ""
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -23,6 +22,17 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Which release
+        run: |
+          tag="${{ inputs.tag }}"
+          if [ -z "$tag" ] && [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            tag="${GITHUB_REF#refs/tags/}"
+          fi
+          echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
+          echo "Building Linux release (release tag: ${tag:-none})"
 
       - uses: actions/setup-java@v6
         with:
@@ -36,7 +46,7 @@ jobs:
       - name: What the tests and packages need
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb dbus-x11 playerctl rpm fakeroot openbox wmctrl
+          sudo apt-get install -y xvfb dbus-x11 playerctl rpm fakeroot openbox wmctrl zstd
 
       - name: The bundled tools, Linux builds
         run: bash tools/fetch-tools.sh linux
@@ -47,7 +57,7 @@ jobs:
         run: |
           export DBUS_SESSION_BUS_ADDRESS="unix:path=$RUNNER_TEMP/session-bus"
           dbus-daemon --session --address="$DBUS_SESSION_BUS_ADDRESS" --fork
-          xvfb-run -a bash -c 'openbox & sleep 2; gradle :desktop:test --console=plain'
+          xvfb-run -a bash -c 'openbox & sleep 2; gradle :shared:test :desktop:test --console=plain'
 
       # Under a display: making the app image opens the app once, to note which
       # classes it loads, so that it starts faster for everyone after.
@@ -63,16 +73,19 @@ jobs:
           cp desktop/build/compose/binaries/main/rpm/*.rpm out/
           # The portable archive is the app image itself, which the .deb and .rpm are packaged from.
           tar -C desktop/build/compose/binaries/main/app -czf "out/Lucense-$version-linux-x64.tar.gz" Lucense
+          # Arch-based Linux package (.pkg.tar.zst) from the same app image.
+          bash tools/package-arch.sh desktop/build/compose/binaries/main/app/Lucense out "$version"
           # The same image as a zip, one entry per file, and its manifest: what in-app updates read.
           cp "desktop/build/release/Lucense-$version-linux-x64.zip" "desktop/build/release/Lucense-$version-linux-x64-manifest.json" out/
-          (cd out && sha256sum *.deb *.rpm *.tar.gz *.zip *-manifest.json > SHA256SUMS)
+          (cd out && sha256sum *.deb *.rpm *.pkg.tar.zst *.tar.gz *.zip *-manifest.json > SHA256SUMS)
           ls -la out
           dpkg-deb --info out/*.deb
           dpkg-deb --contents out/*.deb | grep -E "\.desktop|/bin/|resources/" | head -40
-          # The tools have to arrive able to run, in all three.
+          # The tools have to arrive able to run, in all four.
           rpm -qlpv out/*.rpm | grep -E "resources/(yt-dlp|ffmpeg|qjs|spotdl)$"
           rpm -qlpv out/*.rpm | grep -E "resources/(yt-dlp|ffmpeg|qjs|spotdl)$" | grep -c "^-rwxr-xr-x" | grep -qx 4
           dpkg-deb --contents out/*.deb | grep -E "resources/(yt-dlp|ffmpeg|qjs|spotdl)$" | grep -c "^-rwxr-xr-x" | grep -qx 4
+          zstd -dc out/*.pkg.tar.zst | tar -tvf - | grep -E "resources/(yt-dlp|ffmpeg|qjs|spotdl)$" | grep -c "^-rwx" | grep -qx 4
           tar -tvzf out/*.tar.gz | grep -E "resources/(yt-dlp|ffmpeg|qjs|spotdl)$" | grep -c "^-rwxr-xr-x" | grep -qx 4
           # The zip: the class archive is in it, and the four tools and the launcher keep their exec bits.
           unzip -Z1 out/*.zip | grep -qx "Lucense/lib/runtime/lib/server/classes.jsa"
@@ -92,6 +105,19 @@ jobs:
         with:
           name: test-reports
           path: desktop/build/reports/tests/
+
+      - name: Attach Linux assets to GitHub Release
+        if: env.RELEASE_TAG != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in $(seq 1 30); do
+            if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+              break
+            fi
+            sleep 5
+          done
+          gh release upload "$RELEASE_TAG" out/* --clobber
 
   smoke:
     needs: build

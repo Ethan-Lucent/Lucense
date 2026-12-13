@@ -182,7 +182,16 @@ enum class LinuxPackageFormat(val label: String) {
     FLATPAK("Flatpak"),
     APPIMAGE("AppImage"),
     SNAP("Snap"),
+    PACMAN("Arch package"),
     NATIVE("Native")
+}
+
+enum class LinuxDistroFamily(val label: String) {
+    ARCH("Arch-based"),
+    DEBIAN("Debian/Ubuntu"),
+    FEDORA("Fedora/RHEL"),
+    SUSE("openSUSE"),
+    GENERIC("Linux")
 }
 
 object DesktopEnvironmentDetector {
@@ -235,12 +244,46 @@ object DesktopEnvironmentDetector {
     fun detectLinuxPackage(
         flatpakId: String? = null,
         appImagePath: String? = null,
-        snapName: String? = null
+        snapName: String? = null,
+        pacmanInstalled: Boolean = false
     ): LinuxPackageFormat = when {
         !flatpakId.isNullOrBlank() -> LinuxPackageFormat.FLATPAK
         !appImagePath.isNullOrBlank() -> LinuxPackageFormat.APPIMAGE
         !snapName.isNullOrBlank() -> LinuxPackageFormat.SNAP
+        pacmanInstalled -> LinuxPackageFormat.PACMAN
         else -> LinuxPackageFormat.NATIVE
+    }
+
+    /** Parses `/etc/os-release` text into `(LinuxDistroFamily, prettyName)`. */
+    fun detectLinuxDistro(osReleaseContent: String?): Pair<LinuxDistroFamily, String?> {
+        if (osReleaseContent.isNullOrBlank()) return LinuxDistroFamily.GENERIC to null
+        val fields = HashMap<String, String>()
+        for (raw in osReleaseContent.lineSequence()) {
+            val line = raw.trim()
+            if (line.isEmpty() || line.startsWith("#")) continue
+            val eq = line.indexOf('=')
+            if (eq <= 0) continue
+            val k = line.substring(0, eq).trim()
+            val v = line.substring(eq + 1).trim().removeSurrounding("\"").removeSurrounding("'")
+            fields[k] = v
+        }
+        val id = fields["ID"].orEmpty().lowercase()
+        val idLike = fields["ID_LIKE"].orEmpty().lowercase().split(Regex("\\s+")).filter { it.isNotBlank() }
+        val pretty = fields["PRETTY_NAME"]?.takeIf { it.isNotBlank() }
+            ?: fields["NAME"]?.takeIf { it.isNotBlank() }
+        val tokens = listOf(id) + idLike
+        val family = when {
+            tokens.any {
+                it in setOf("arch", "cachyos", "endeavouros", "manjaro", "garuda", "artix", "steamos", "blackarch")
+            } -> LinuxDistroFamily.ARCH
+            tokens.any { it in setOf("debian", "ubuntu", "pop", "linuxmint", "elementary", "zorin") } ->
+                LinuxDistroFamily.DEBIAN
+            tokens.any { it in setOf("fedora", "rhel", "centos", "rocky", "almalinux", "nobara") } ->
+                LinuxDistroFamily.FEDORA
+            tokens.any { it.contains("suse") } -> LinuxDistroFamily.SUSE
+            else -> LinuxDistroFamily.GENERIC
+        }
+        return family to pretty
     }
 
     /** Infers the Linux audio server from `pactl info` output. */

@@ -32,6 +32,50 @@ data class StoredSmartPlaylist(val id: Long, val name: String, val rule: String)
 
 data class StoredPlaylist(val id: Long, val name: String, val size: Int)
 
+data class PlayEventRow(
+    val path: String,
+    val startedAt: Long,
+    val listenedMs: Long,
+    val hourOfDay: Int,
+    val weatherGroup: String?
+)
+
+data class FavouriteRow(val path: String, val addedAt: Long)
+
+data class StoredLyricsRow(
+    val path: String,
+    val plain: String?,
+    val synced: String?,
+    val source: String,
+    val updatedAt: Long
+)
+
+data class StoredOriginalRow(
+    val path: String,
+    val title: String?,
+    val artist: String?,
+    val album: String?,
+    val year: String?,
+    val genre: String?,
+    val capturedAt: Long
+)
+
+data class StoredMarkRow(
+    val path: String,
+    val artCheckedAt: Long?,
+    val identifiedAt: Long?,
+    val lyricsCheckedAt: Long?,
+    val fingerprintedAt: Long?
+)
+
+data class BackupTrackMeta(
+    val path: String,
+    val title: String?,
+    val artist: String?,
+    val album: String?,
+    val durationMs: Long
+)
+
 /**
  * Desktop persistence: listening history, lyrics and bulk-job bookkeeping.
  *
@@ -217,6 +261,27 @@ class DesktopStore(databaseFile: File) {
                 CREATE TABLE IF NOT EXISTS album_orders (
                     album TEXT PRIMARY KEY,
                     paths TEXT NOT NULL
+                )
+                """.trimIndent()
+            )
+            // Explicitly linked files (e.g. user-located missing backup songs outside library folders).
+            st.executeUpdate(
+                """
+                CREATE TABLE IF NOT EXISTS linked_files (
+                    path TEXT PRIMARY KEY,
+                    addedAt INTEGER NOT NULL
+                )
+                """.trimIndent()
+            )
+            // Display metadata cached for unresolved backup tracks so Stats / Most listened remain readable.
+            st.executeUpdate(
+                """
+                CREATE TABLE IF NOT EXISTS backup_track_meta (
+                    path TEXT PRIMARY KEY,
+                    title TEXT,
+                    artist TEXT,
+                    album TEXT,
+                    durationMs INTEGER NOT NULL DEFAULT 0
                 )
                 """.trimIndent()
             )
@@ -827,11 +892,418 @@ class DesktopStore(databaseFile: File) {
         if (paths.isEmpty()) return
         for (table in listOf(
             "play_events", "lyrics", "marks", "playlist_items", "favourites", "track_fx",
-            "cover_urls", "original_tags", "prints"
+            "cover_urls", "original_tags", "prints", "ratings", "levels", "linked_files", "backup_track_meta"
         )) {
             connection.prepareStatement("DELETE FROM $table WHERE path = ?").use { ps ->
                 for (path in paths) { ps.setString(1, path); ps.addBatch() }
                 ps.executeBatch()
+            }
+        }
+    }
+
+    // ---- Full backup export & relinking ----
+
+    fun allPlayEvents(): List<PlayEventRow> = buildList {
+        connection.createStatement().use { st ->
+            st.executeQuery(
+                "SELECT path, startedAt, listenedMs, hourOfDay, weatherGroup FROM play_events ORDER BY startedAt ASC, id ASC"
+            ).use { rs ->
+                while (rs.next()) {
+                    add(
+                        PlayEventRow(
+                            path = rs.getString(1),
+                            startedAt = rs.getLong(2),
+                            listenedMs = rs.getLong(3),
+                            hourOfDay = rs.getInt(4),
+                            weatherGroup = rs.getString(5)
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    /**
+     * Inserts [events] while deduplicating against existing `(path, startedAt, listenedMs)` rows
+     * so restoring the same backup multiple times never doubles listening history.
+     */
+    fun insertPlayEvents(events: List<PlayEventRow>): Int {
+        if (events.isEmpty()) return 0
+        return synchronized(connection) {
+            synchronized(statementLock) {
+                val existing = HashSet<String>()
+                connection.createStatement().use { st ->
+                    st.executeQuery("SELECT path, startedAt, listenedMs FROM play_events").use { rs ->
+                        while (rs.next()) {
+                            existing.add("${rs.getString(1)}\u0000${rs.getLong(2)}\u0000${rs.getLong(3)}")
+                        }
+                    }
+                }
+                val toInsert = events.filter { ev ->
+                    existing.add("${ev.path}\u0000${ev.startedAt}\u0000${ev.listenedMs}")
+                }
+                if (toInsert.isEmpty()) return@synchronized 0
+                val auto = connection.autoCommit
+                connection.autoCommit = false
+                try {
+                    connection.prepareStatement(
+                        "INSERT INTO play_events(path, startedAt, listenedMs, hourOfDay, weatherGroup) VALUES (?,?,?,?,?)"
+                    ).use { ps ->
+                        for (ev in toInsert) {
+                            ps.setString(1, ev.path)
+                            ps.setLong(2, ev.startedAt)
+                            ps.setLong(3, ev.listenedMs)
+                            ps.setInt(4, ev.hourOfDay)
+                            if (ev.weatherGroup != null) ps.setString(5, ev.weatherGroup)
+                            else ps.setNull(5, java.sql.Types.VARCHAR)
+                            ps.addBatch()
+                        }
+                        ps.executeBatch()
+                    }
+                    connection.commit()
+                    toInsert.size
+                } catch (t: Throwable) {
+                    runCatching { connection.rollback() }
+                    throw t
+                } finally {
+                    connection.autoCommit = auto
+                }
+            }
+        }
+    }
+
+    fun allFavourites(): List<FavouriteRow> = buildList {
+        connection.createStatement().use { st ->
+            st.executeQuery("SELECT path, addedAt FROM favourites ORDER BY addedAt ASC").use { rs ->
+                while (rs.next()) add(FavouriteRow(rs.getString(1), rs.getLong(2)))
+            }
+        }
+    }
+
+    fun setFavouriteWithTime(path: String, addedAt: Long) {
+        connection.prepareStatement(
+            "INSERT INTO favourites(path, addedAt) VALUES (?,?) ON CONFLICT(path) DO NOTHING"
+        ).use {
+            it.setString(1, path)
+            it.setLong(2, addedAt)
+            it.executeUpdate()
+        }
+    }
+
+    fun allPlaylistsWithPaths(): List<Triple<String, Long, List<String>>> {
+        val headers = buildList {
+            connection.createStatement().use { st ->
+                st.executeQuery("SELECT id, name, createdAt FROM playlists ORDER BY createdAt ASC, id ASC").use { rs ->
+                    while (rs.next()) add(Triple(rs.getLong(1), rs.getString(2), rs.getLong(3)))
+                }
+            }
+        }
+        return headers.map { (id, name, createdAt) ->
+            Triple(name, createdAt, playlistPaths(id))
+        }
+    }
+
+    fun allSmartPlaylists(): List<Triple<String, String, Long>> = buildList {
+        connection.createStatement().use { st ->
+            st.executeQuery("SELECT name, rule, createdAt FROM smart_playlists ORDER BY createdAt ASC, id ASC").use { rs ->
+                while (rs.next()) add(Triple(rs.getString(1), rs.getString(2), rs.getLong(3)))
+            }
+        }
+    }
+
+    fun allTrackFx(): Map<String, String> = buildMap {
+        connection.createStatement().use { st ->
+            st.executeQuery("SELECT path, settings FROM track_fx").use { rs ->
+                while (rs.next()) put(rs.getString(1), rs.getString(2))
+            }
+        }
+    }
+
+    fun allLyrics(): List<StoredLyricsRow> = buildList {
+        connection.createStatement().use { st ->
+            st.executeQuery("SELECT path, plain, synced, source, updatedAt FROM lyrics").use { rs ->
+                while (rs.next()) {
+                    add(StoredLyricsRow(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getLong(5)))
+                }
+            }
+        }
+    }
+
+    fun saveLyricsWithTime(row: StoredLyricsRow) {
+        connection.prepareStatement(
+            "INSERT INTO lyrics(path, plain, synced, source, updatedAt) VALUES (?,?,?,?,?) " +
+                "ON CONFLICT(path) DO NOTHING"
+        ).use {
+            it.setString(1, row.path)
+            it.setString(2, row.plain)
+            it.setString(3, row.synced)
+            it.setString(4, row.source)
+            it.setLong(5, row.updatedAt)
+            it.executeUpdate()
+        }
+    }
+
+    fun allOriginals(): List<StoredOriginalRow> = buildList {
+        connection.createStatement().use { st ->
+            st.executeQuery("SELECT path, title, artist, album, year, genre, capturedAt FROM original_tags").use { rs ->
+                while (rs.next()) {
+                    add(
+                        StoredOriginalRow(
+                            rs.getString(1), rs.getString(2), rs.getString(3),
+                            rs.getString(4), rs.getString(5), rs.getString(6), rs.getLong(7)
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun saveOriginalWithTime(row: StoredOriginalRow) {
+        connection.prepareStatement(
+            "INSERT OR IGNORE INTO original_tags(path, title, artist, album, year, genre, capturedAt) VALUES (?,?,?,?,?,?,?)"
+        ).use {
+            it.setString(1, row.path)
+            it.setString(2, row.title)
+            it.setString(3, row.artist)
+            it.setString(4, row.album)
+            it.setString(5, row.year)
+            it.setString(6, row.genre)
+            it.setLong(7, row.capturedAt)
+            it.executeUpdate()
+        }
+    }
+
+    fun allCoverUrls(): Map<String, String> = buildMap {
+        connection.createStatement().use { st ->
+            st.executeQuery("SELECT path, url FROM cover_urls").use { rs ->
+                while (rs.next()) put(rs.getString(1), rs.getString(2))
+            }
+        }
+    }
+
+    fun allMarks(): List<StoredMarkRow> = buildList {
+        connection.createStatement().use { st ->
+            st.executeQuery("SELECT path, artCheckedAt, identifiedAt, lyricsCheckedAt, fingerprintedAt FROM marks").use { rs ->
+                while (rs.next()) {
+                    add(
+                        StoredMarkRow(
+                            path = rs.getString(1),
+                            artCheckedAt = rs.getLong(2).takeUnless { rs.wasNull() },
+                            identifiedAt = rs.getLong(3).takeUnless { rs.wasNull() },
+                            lyricsCheckedAt = rs.getLong(4).takeUnless { rs.wasNull() },
+                            fingerprintedAt = rs.getLong(5).takeUnless { rs.wasNull() }
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun saveMark(row: StoredMarkRow) {
+        connection.prepareStatement(
+            "INSERT INTO marks(path, artCheckedAt, identifiedAt, lyricsCheckedAt, fingerprintedAt) VALUES (?,?,?,?,?) " +
+                "ON CONFLICT(path) DO UPDATE SET " +
+                "artCheckedAt = COALESCE(marks.artCheckedAt, excluded.artCheckedAt), " +
+                "identifiedAt = COALESCE(marks.identifiedAt, excluded.identifiedAt), " +
+                "lyricsCheckedAt = COALESCE(marks.lyricsCheckedAt, excluded.lyricsCheckedAt), " +
+                "fingerprintedAt = COALESCE(marks.fingerprintedAt, excluded.fingerprintedAt)"
+        ).use { ps ->
+            ps.setString(1, row.path)
+            if (row.artCheckedAt != null) ps.setLong(2, row.artCheckedAt) else ps.setNull(2, java.sql.Types.INTEGER)
+            if (row.identifiedAt != null) ps.setLong(3, row.identifiedAt) else ps.setNull(3, java.sql.Types.INTEGER)
+            if (row.lyricsCheckedAt != null) ps.setLong(4, row.lyricsCheckedAt) else ps.setNull(4, java.sql.Types.INTEGER)
+            if (row.fingerprintedAt != null) ps.setLong(5, row.fingerprintedAt) else ps.setNull(5, java.sql.Types.INTEGER)
+            ps.executeUpdate()
+        }
+    }
+
+    fun addLinkedFile(path: String) {
+        connection.prepareStatement(
+            "INSERT INTO linked_files(path, addedAt) VALUES (?,?) ON CONFLICT(path) DO NOTHING"
+        ).use {
+            it.setString(1, path)
+            it.setLong(2, System.currentTimeMillis())
+            it.executeUpdate()
+        }
+    }
+
+    fun linkedFiles(): Set<String> = buildSet {
+        connection.createStatement().use { st ->
+            st.executeQuery("SELECT path FROM linked_files").use { rs ->
+                while (rs.next()) add(rs.getString(1))
+            }
+        }
+    }
+
+    fun removeLinkedFile(path: String) {
+        connection.prepareStatement("DELETE FROM linked_files WHERE path = ?").use {
+            it.setString(1, path)
+            it.executeUpdate()
+        }
+    }
+
+    fun saveBackupTrackMeta(items: Collection<BackupTrackMeta>) {
+        if (items.isEmpty()) return
+        synchronized(connection) {
+            synchronized(statementLock) {
+                val auto = connection.autoCommit
+                connection.autoCommit = false
+                try {
+                    connection.prepareStatement(
+                        "INSERT INTO backup_track_meta(path, title, artist, album, durationMs) VALUES (?,?,?,?,?) " +
+                            "ON CONFLICT(path) DO UPDATE SET " +
+                            "title = COALESCE(excluded.title, backup_track_meta.title), " +
+                            "artist = COALESCE(excluded.artist, backup_track_meta.artist), " +
+                            "album = COALESCE(excluded.album, backup_track_meta.album), " +
+                            "durationMs = CASE WHEN excluded.durationMs > 0 THEN excluded.durationMs ELSE backup_track_meta.durationMs END"
+                    ).use { ps ->
+                        for (item in items) {
+                            ps.setString(1, item.path)
+                            if (item.title != null) ps.setString(2, item.title) else ps.setNull(2, java.sql.Types.VARCHAR)
+                            if (item.artist != null) ps.setString(3, item.artist) else ps.setNull(3, java.sql.Types.VARCHAR)
+                            if (item.album != null) ps.setString(4, item.album) else ps.setNull(4, java.sql.Types.VARCHAR)
+                            ps.setLong(5, item.durationMs)
+                            ps.addBatch()
+                        }
+                        ps.executeBatch()
+                    }
+                    connection.commit()
+                } catch (t: Throwable) {
+                    runCatching { connection.rollback() }
+                    throw t
+                } finally {
+                    connection.autoCommit = auto
+                }
+            }
+        }
+    }
+
+    fun backupTrackMeta(): Map<String, BackupTrackMeta> = buildMap {
+        connection.createStatement().use { st ->
+            st.executeQuery("SELECT path, title, artist, album, durationMs FROM backup_track_meta").use { rs ->
+                while (rs.next()) {
+                    val path = rs.getString(1)
+                    put(
+                        path,
+                        BackupTrackMeta(
+                            path = path,
+                            title = rs.getString(2),
+                            artist = rs.getString(3),
+                            album = rs.getString(4),
+                            durationMs = rs.getLong(5)
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun deleteBackupTrackMeta(path: String) {
+        connection.prepareStatement("DELETE FROM backup_track_meta WHERE path = ?").use {
+            it.setString(1, path)
+            it.executeUpdate()
+        }
+    }
+
+    /**
+     * Remaps all database records from [oldPath] to [newPath] atomically inside one transaction,
+     * safely merging primary-keyed tables if [newPath] already has rows.
+     */
+    fun remapPath(oldPath: String, newPath: String) {
+        if (oldPath == newPath) return
+        synchronized(connection) {
+            synchronized(statementLock) {
+                val auto = connection.autoCommit
+                connection.autoCommit = false
+                try {
+                    connection.prepareStatement("UPDATE play_events SET path = ? WHERE path = ?").use { ps ->
+                        ps.setString(1, newPath); ps.setString(2, oldPath); ps.executeUpdate()
+                    }
+
+                    // Keyed tables where newPath may already exist: copy if absent, then drop oldPath.
+                    val simpleMergeSql = listOf(
+                        "INSERT OR IGNORE INTO favourites(path, addedAt) SELECT ?, addedAt FROM favourites WHERE path = ?",
+                        "INSERT OR IGNORE INTO ratings(path, stars) SELECT ?, stars FROM ratings WHERE path = ?",
+                        "INSERT OR IGNORE INTO track_fx(path, settings) SELECT ?, settings FROM track_fx WHERE path = ?",
+                        "INSERT OR IGNORE INTO lyrics(path, plain, synced, source, updatedAt) SELECT ?, plain, synced, source, updatedAt FROM lyrics WHERE path = ?",
+                        "INSERT OR IGNORE INTO original_tags(path, title, artist, album, year, genre, capturedAt) SELECT ?, title, artist, album, year, genre, capturedAt FROM original_tags WHERE path = ?",
+                        "INSERT OR IGNORE INTO cover_urls(path, url) SELECT ?, url FROM cover_urls WHERE path = ?",
+                        "INSERT OR IGNORE INTO levels(path, dbfs, peak) SELECT ?, dbfs, peak FROM levels WHERE path = ?",
+                        "INSERT OR IGNORE INTO marks(path, artCheckedAt, identifiedAt, lyricsCheckedAt, fingerprintedAt) SELECT ?, artCheckedAt, identifiedAt, lyricsCheckedAt, fingerprintedAt FROM marks WHERE path = ?"
+                    )
+                    for (sql in simpleMergeSql) {
+                        connection.prepareStatement(sql).use { ps ->
+                            ps.setString(1, newPath); ps.setString(2, oldPath); ps.executeUpdate()
+                        }
+                    }
+
+                    // Playlist items: composite PK (playlistId, path)
+                    val playlistIds = mutableListOf<Long>()
+                    connection.prepareStatement("SELECT playlistId FROM playlist_items WHERE path = ?").use { ps ->
+                        ps.setString(1, oldPath)
+                        ps.executeQuery().use { rs -> while (rs.next()) playlistIds += rs.getLong(1) }
+                    }
+                    for (pid in playlistIds) {
+                        val hasNew = connection.prepareStatement(
+                            "SELECT 1 FROM playlist_items WHERE playlistId = ? AND path = ?"
+                        ).use { ps ->
+                            ps.setLong(1, pid); ps.setString(2, newPath)
+                            ps.executeQuery().use { it.next() }
+                        }
+                        if (hasNew) {
+                            connection.prepareStatement(
+                                "DELETE FROM playlist_items WHERE playlistId = ? AND path = ?"
+                            ).use { ps ->
+                                ps.setLong(1, pid); ps.setString(2, oldPath); ps.executeUpdate()
+                            }
+                        } else {
+                            connection.prepareStatement(
+                                "UPDATE playlist_items SET path = ? WHERE playlistId = ? AND path = ?"
+                            ).use { ps ->
+                                ps.setString(1, newPath); ps.setLong(2, pid); ps.setString(3, oldPath); ps.executeUpdate()
+                            }
+                        }
+                    }
+
+                    // Album orders: newline-separated paths
+                    val updatedAlbums = mutableListOf<Pair<String, String>>()
+                    connection.createStatement().use { st ->
+                        st.executeQuery("SELECT album, paths FROM album_orders").use { rs ->
+                            while (rs.next()) {
+                                val album = rs.getString(1)
+                                val lines = rs.getString(2).split('\n').filter { it.isNotEmpty() }
+                                if (oldPath in lines) {
+                                    val mapped = lines.map { if (it == oldPath) newPath else it }.distinct()
+                                    updatedAlbums += album to mapped.joinToString("\n")
+                                }
+                            }
+                        }
+                    }
+                    if (updatedAlbums.isNotEmpty()) {
+                        connection.prepareStatement("UPDATE album_orders SET paths = ? WHERE album = ?").use { ps ->
+                            for ((album, paths) in updatedAlbums) {
+                                ps.setString(1, paths); ps.setString(2, album); ps.addBatch()
+                            }
+                            ps.executeBatch()
+                        }
+                    }
+
+                    for (table in listOf(
+                        "favourites", "ratings", "track_fx", "lyrics", "original_tags",
+                        "cover_urls", "levels", "marks", "backup_track_meta"
+                    )) {
+                        connection.prepareStatement("DELETE FROM $table WHERE path = ?").use { ps ->
+                            ps.setString(1, oldPath); ps.executeUpdate()
+                        }
+                    }
+
+                    connection.commit()
+                } catch (t: Throwable) {
+                    runCatching { connection.rollback() }
+                    throw t
+                } finally {
+                    connection.autoCommit = auto
+                }
             }
         }
     }
@@ -966,7 +1438,7 @@ class DesktopStore(databaseFile: File) {
         internal const val MUSIXMATCH_PURGED = "musixmatch-gibberish-purged"
 
         /** Bumped whenever a new table or index is added so warm launches skip redundant DDL. */
-        private const val SCHEMA_VERSION = 1
+        private const val SCHEMA_VERSION = 2
 
         fun pathKey(path: String): Long = path.hashCode().toLong() and 0xFFFFFFFFL
     }
