@@ -60,7 +60,31 @@ class SystemCompatibilityTest {
 
         assertEquals(LinuxPackageFormat.FLATPAK, DesktopEnvironmentDetector.detectLinuxPackage(flatpakId = "com.exo.Lucense"))
         assertEquals(LinuxPackageFormat.APPIMAGE, DesktopEnvironmentDetector.detectLinuxPackage(appImagePath = "/tmp/Lucense.AppImage"))
+        assertEquals(LinuxPackageFormat.PACMAN, DesktopEnvironmentDetector.detectLinuxPackage(pacmanInstalled = true))
         assertEquals(LinuxPackageFormat.NATIVE, DesktopEnvironmentDetector.detectLinuxPackage())
+
+        val cachy = DesktopEnvironmentDetector.detectLinuxDistro(
+            "NAME=\"CachyOS Linux\"\nPRETTY_NAME=\"CachyOS\"\nID=cachyos\nID_LIKE=arch\n"
+        )
+        assertEquals(LinuxDistroFamily.ARCH, cachy.first)
+        assertEquals("CachyOS", cachy.second)
+
+        assertEquals(
+            LinuxDistroFamily.ARCH,
+            DesktopEnvironmentDetector.detectLinuxDistro("ID=endeavouros\nID_LIKE=arch\n").first
+        )
+        assertEquals(
+            LinuxDistroFamily.ARCH,
+            DesktopEnvironmentDetector.detectLinuxDistro("ID=manjaro\nID_LIKE=arch\n").first
+        )
+        assertEquals(
+            LinuxDistroFamily.DEBIAN,
+            DesktopEnvironmentDetector.detectLinuxDistro("ID=ubuntu\nID_LIKE=debian\n").first
+        )
+        assertEquals(
+            LinuxDistroFamily.FEDORA,
+            DesktopEnvironmentDetector.detectLinuxDistro("ID=fedora\n").first
+        )
 
         assertEquals(
             AudioBackendKind.PIPEWIRE,

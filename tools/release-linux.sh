@@ -73,25 +73,48 @@ else
 fi
 
 echo "== Building $version"
+gradle_tasks=(:desktop:createDistributable :desktop:appManifest :desktop:appZip)
+has_deb=0; command -v dpkg-deb >/dev/null 2>&1 && has_deb=1
+has_rpm=0; command -v rpmbuild >/dev/null 2>&1 && has_rpm=1
+has_arch=0; (command -v makepkg >/dev/null 2>&1 || command -v zstd >/dev/null 2>&1) && has_arch=1
+
+[ "$has_deb" = 1 ] && gradle_tasks+=(:desktop:packageDeb)
+[ "$has_rpm" = 1 ] && gradle_tasks+=(:desktop:packageRpm)
+
 # shellcheck disable=SC2086
 "${runner[@]}" $GRADLE ${GRADLE_ARGS:-} ${version_arg:+"$version_arg"} \
-  :desktop:packageDeb :desktop:createDistributable :desktop:appManifest :desktop:appZip --console=plain
+  "${gradle_tasks[@]}" --console=plain
 
 build=desktop/build
 image=$build/compose/binaries/main/app
 deb="lucense_${version}_amd64.deb"
+rpm="lucense-${version}-1.x86_64.rpm"
+archpkg="lucense-${version}-1-x86_64.pkg.tar.zst"
 tarball="Lucense-$version-linux-x64.tar.gz"
 zip="Lucense-$version-linux-x64.zip"
 manifest="Lucense-$version-linux-x64-manifest.json"
 
 echo "== Collecting into out/"
 mkdir -p out
-rm -f "out/$deb" "out/$tarball" "out/$zip" "out/$manifest" out/SHA256SUMS
-cp "$build/compose/binaries/main/deb/$deb" out/
-# The portable archive is the app image itself, which the .deb is packaged from.
+rm -f "out/$deb" "out/$rpm" "out/$archpkg" "out/$tarball" "out/$zip" "out/$manifest" out/SHA256SUMS
+collected=()
+if [ "$has_deb" = 1 ] && [ -f "$build/compose/binaries/main/deb/$deb" ]; then
+  cp "$build/compose/binaries/main/deb/$deb" out/
+  collected+=("$deb")
+fi
+if [ "$has_rpm" = 1 ] && [ -f "$build/compose/binaries/main/rpm/$rpm" ]; then
+  cp "$build/compose/binaries/main/rpm/$rpm" out/
+  collected+=("$rpm")
+fi
+if [ "$has_arch" = 1 ]; then
+  bash tools/package-arch.sh "$image/Lucense" out "$version"
+  collected+=("$archpkg")
+fi
+# The portable archive is the app image itself, which the distro packages are packaged from.
 tar -C "$image" -czf "out/$tarball" Lucense
 cp "$build/release/$zip" "$build/release/$manifest" out/
-(cd out && sha256sum "$deb" "$tarball" "$zip" "$manifest" > SHA256SUMS)
+collected+=("$tarball" "$zip" "$manifest")
+(cd out && sha256sum "${collected[@]}" > SHA256SUMS)
 
 echo "== Checking"
 tools_ere='resources/(yt-dlp|ffmpeg|qjs|spotdl)$'
@@ -104,15 +127,21 @@ unzip -Z "out/$zip" | grep -E ' Lucense/bin/Lucense$' | grep -q '^-rwx' \
   || { echo "The zip's launcher is not executable." >&2; exit 1; }
 tar -tvzf "out/$tarball" | grep -E "$tools_ere" | grep -c '^-rwx' | grep -qx 4 \
   || { echo "The tar's tools are not all executable." >&2; exit 1; }
-dpkg-deb --contents "out/$deb" | grep -E "$tools_ere" | grep -c '^-rwx' | grep -qx 4 \
-  || { echo "The .deb's tools are not all executable." >&2; exit 1; }
+if [ "$has_deb" = 1 ] && [ -f "out/$deb" ]; then
+  dpkg-deb --contents "out/$deb" | grep -E "$tools_ere" | grep -c '^-rwx' | grep -qx 4 \
+    || { echo "The .deb's tools are not all executable." >&2; exit 1; }
+fi
+if [ "$has_arch" = 1 ] && [ -f "out/$archpkg" ]; then
+  tar --zstd -tvf "out/$archpkg" | grep -E "$tools_ere" | grep -c '^-rwx' | grep -qx 4 \
+    || { echo "The .pkg.tar.zst's tools are not all executable." >&2; exit 1; }
+fi
 # Every file of the image in the manifest and the zip, with the right bytes.
 python3 tools/verify-manifest.py "out/$manifest" "out/$zip" --image "$image/Lucense"
 (cd out && sha256sum -c SHA256SUMS)
 
 echo
 printf '%-52s %12s\n' File Size
-for f in "$deb" "$tarball" "$zip" "$manifest" SHA256SUMS; do
+for f in "${collected[@]}" SHA256SUMS; do
   printf '%-52s %9s MB\n' "$f" "$(awk -v b="$(stat -c %s "out/$f")" 'BEGIN { printf "%.2f", b / 1048576 }')"
 done
 echo

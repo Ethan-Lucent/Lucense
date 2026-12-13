@@ -39,6 +39,10 @@ class Mpris(private val actions: Actions) {
 
         /** The desktop's repeat switch: "None", "Track" or "Playlist", as MPRIS names them. */
         fun setLoop(status: String) = Unit
+
+        /** Raises / shows the player window when requested by the desktop (e.g. Plasma Media Player widget). */
+        val canRaise: Boolean get() = false
+        fun raise() = Unit
     }
 
     /** The song as the desktop shows it. */
@@ -155,7 +159,7 @@ class Mpris(private val actions: Actions) {
     private fun properties(face: String): Map<String, Variant<*>> = when (face) {
         ROOT -> linkedMapOf(
             "CanQuit" to Variant(false),
-            "CanRaise" to Variant(false),
+            "CanRaise" to Variant(actions.canRaise),
             "HasTrackList" to Variant(false),
             "Identity" to Variant("Lucense"),
             "DesktopEntry" to Variant(DESKTOP_ENTRY),
@@ -212,7 +216,9 @@ class Mpris(private val actions: Actions) {
     private inner class Exported : MediaPlayer2, MediaPlayer2Player, Properties {
         override fun getObjectPath(): String = PATH
 
-        override fun Raise() = Unit
+        override fun Raise() {
+            if (actions.canRaise) actions.raise()
+        }
         override fun Quit() = Unit
 
         override fun Next() = actions.next()

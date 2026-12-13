@@ -22,6 +22,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -41,6 +43,7 @@ import com.exo.musicplayer.data.weather.WeatherCondition
 import com.exo.musicplayer.desktop.data.DesktopController
 import com.exo.musicplayer.desktop.data.ListenRow
 import com.exo.musicplayer.desktop.library.DesktopTrack
+import java.io.File
 import java.util.Locale
 
 /**
@@ -51,7 +54,10 @@ import java.util.Locale
  * and the store only counts one past that threshold anyway.
  */
 @Composable
-fun StatsScreen(controller: DesktopController) {
+fun StatsScreen(
+    controller: DesktopController,
+    onLocateFile: (suggestedName: String) -> File? = { null }
+) {
     LaunchedEffect(controller.tracks) { controller.refreshStats() }
 
     Column(
@@ -105,10 +111,25 @@ fun StatsScreen(controller: DesktopController) {
             if (top.isEmpty()) {
                 Hint("Nothing yet.")
             } else {
-                val longest = top.first().second.totalMs.coerceAtLeast(1L)
-                top.forEachIndexed { index, (track, row) ->
-                    TopRow(index + 1, track, row, longest) {
-                        controller.play(track, top.map { it.first })
+                val longest = top.first().row.totalMs.coerceAtLeast(1L)
+                val playableQueue = top.mapNotNull { it.track }
+                top.forEachIndexed { index, entry ->
+                    val track = entry.track
+                    if (track != null) {
+                        TopRow(index + 1, track, entry.row, longest) {
+                            controller.play(track, playableQueue)
+                        }
+                    } else {
+                        MissingTopRow(
+                            position = index + 1,
+                            entry = entry,
+                            longest = longest,
+                            onLocate = {
+                                onLocateFile(entry.displayTitle)?.let { file ->
+                                    controller.relinkMissingTrack(entry.row.path, file)
+                                }
+                            }
+                        )
                     }
                 }
             }
@@ -286,6 +307,88 @@ private fun TopRow(
             )
             Text(
                 "${row.plays} play${if (row.plays == 1) "" else "s"}",
+                style = MaterialTheme.typography.labelSmall,
+                color = Palette.TextFaint
+            )
+        }
+    }
+}
+
+@Composable
+private fun MissingTopRow(
+    position: Int,
+    entry: DesktopController.TopListenEntry,
+    longest: Long,
+    onLocate: () -> Unit
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(7.dp))
+            .padding(horizontal = 8.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.width(26.dp)) {
+            Text(
+                position.toString(),
+                style = MaterialTheme.typography.bodySmall,
+                color = if (position <= 3) Palette.Accent else Palette.TextFaint,
+                fontWeight = if (position <= 3) FontWeight.SemiBold else FontWeight.Normal
+            )
+        }
+        Box(
+            Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .background(Palette.Line),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(Icons.Default.MusicNote, null, Modifier.size(16.dp), tint = Palette.TextFaint)
+        }
+        Spacer(Modifier.width(11.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                entry.displayTitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = Palette.Text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                listOfNotNull(entry.displayArtist, "File not found").joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall,
+                color = Palette.TextFaint,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Spacer(Modifier.width(10.dp))
+        GhostButton("Locate file", icon = Icons.Default.FolderOpen, onClick = onLocate)
+        Spacer(Modifier.width(12.dp))
+        Box(
+            Modifier
+                .width(120.dp)
+                .height(4.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(Palette.Line)
+        ) {
+            Box(
+                Modifier
+                    .fillMaxWidth(entry.row.totalMs.toFloat() / longest)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(Palette.Accent.copy(alpha = 0.6f))
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(horizontalAlignment = Alignment.End, modifier = Modifier.width(92.dp)) {
+            Text(
+                humanDuration(entry.row.totalMs),
+                style = MaterialTheme.typography.bodySmall,
+                color = Palette.Accent
+            )
+            Text(
+                "${entry.row.plays} play${if (entry.row.plays == 1) "" else "s"}",
                 style = MaterialTheme.typography.labelSmall,
                 color = Palette.TextFaint
             )

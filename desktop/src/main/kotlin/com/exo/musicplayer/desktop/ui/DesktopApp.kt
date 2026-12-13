@@ -102,7 +102,9 @@ fun DesktopApp(
     controller: DesktopController,
     onChooseFolder: () -> File?,
     onChooseMedia: () -> File?,
-    onPickPlaylistFile: (save: Boolean, suggested: String) -> File?
+    onPickPlaylistFile: (save: Boolean, suggested: String) -> File?,
+    onChooseBackupFile: () -> File? = { null },
+    onChooseTrackFile: (suggestedName: String) -> File? = { null }
 ) {
     // The page comes back as it was left. Download is the exception: it is a
     // place you go for a task, not one to land on when the window opens.
@@ -118,6 +120,7 @@ fun DesktopApp(
     var dialog by remember { mutableStateOf<DialogKind?>(null) }
     // Anything that takes the whole window's attention: the card waits until it is closed.
     val modalOpen = dialog != null || controller.paletteOpen || controller.showShortcuts ||
+        controller.showMissingBackupDialog ||
         controller.editTarget != null || controller.editMany.isNotEmpty() || controller.fixTargets.isNotEmpty()
     var playlistTargets by remember { mutableStateOf<List<DesktopTrack>>(emptyList()) }
     // What each page saved when it was last left - see the page switch below.
@@ -298,7 +301,7 @@ fun DesktopApp(
                             val at = Destination.entries.firstOrNull { it.name == page }
                             pages.SaveableStateProvider(page) {
                             when {
-                                page == "settings" -> SettingsScreen(controller, onChooseFolder)
+                                page == "settings" -> SettingsScreen(controller, onChooseFolder, onChooseBackupFile)
                                 at == Destination.LIBRARY ->
                                     LibraryPane(
                                         controller = controller,
@@ -345,7 +348,7 @@ fun DesktopApp(
                                 at == Destination.IDENTIFY ->
                                     IdentifyScreen(controller, onChooseMedia)
                                 at == Destination.MOODS -> MoodsScreen(controller)
-                                at == Destination.STATS -> StatsScreen(controller)
+                                at == Destination.STATS -> StatsScreen(controller, onLocateFile = onChooseTrackFile)
                                 at == Destination.DOWNLOAD ->
                                     DownloadScreen(controller, onChooseFolder)
                             }
@@ -425,6 +428,15 @@ fun DesktopApp(
 
         if (controller.showShortcuts) {
             ShortcutsDialog { controller.showShortcuts = false }
+        }
+
+        if (controller.showMissingBackupDialog) {
+            MissingBackupTracksDialog(
+                controller = controller,
+                onChooseFolder = onChooseFolder,
+                onChooseTrackFile = onChooseTrackFile,
+                onDismiss = { controller.showMissingBackupDialog = false }
+            )
         }
 
         when (dialog) {

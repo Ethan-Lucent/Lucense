@@ -317,8 +317,41 @@ class DesktopSystemThemeProvider : ISystemThemeProvider {
             if ("dark" in gnome) return true
             if ("light" in gnome || "default" in gnome) return false
         }
+        // Fallback for KDE Plasma when xdg-desktop-portal is unavailable.
+        kdeGlobalsPrefersDark()?.let { return it }
         return null
     }
+
+    private fun kdeGlobalsPrefersDark(): Boolean? = runCatching {
+        val home = System.getProperty("user.home") ?: return@runCatching null
+        val file = java.io.File(home, ".config/kdeglobals")
+        if (!file.isFile) return@runCatching null
+        var inWindowColors = false
+        var colorScheme: String? = null
+        var bgLuminance: Double? = null
+        for (raw in file.readLines()) {
+            val line = raw.trim()
+            if (line.startsWith("[")) {
+                inWindowColors = line.equals("[Colors:Window]", ignoreCase = true)
+                continue
+            }
+            if (line.startsWith("ColorScheme=", ignoreCase = true)) {
+                colorScheme = line.substringAfter('=').trim()
+            } else if (inWindowColors && line.startsWith("BackgroundNormal=", ignoreCase = true)) {
+                val rgb = line.substringAfter('=').split(',').mapNotNull { it.trim().toIntOrNull() }
+                if (rgb.size >= 3) {
+                    bgLuminance = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]
+                }
+            }
+        }
+        if (bgLuminance != null) return@runCatching bgLuminance < 128.0
+        val scheme = colorScheme?.lowercase() ?: return@runCatching null
+        when {
+            "dark" in scheme -> true
+            "light" in scheme -> false
+            else -> null
+        }
+    }.getOrNull()
 }
 
 /**
@@ -347,10 +380,33 @@ class DesktopCompatibilityFacade(
         x11Display = System.getenv("DISPLAY")
     )
 
+    private val linuxDistroInfo: Pair<com.exo.musicplayer.compat.LinuxDistroFamily, String?> by lazy {
+        if (!Platform.isLinux) com.exo.musicplayer.compat.LinuxDistroFamily.GENERIC to null
+        else {
+            val content = runCatching { java.io.File("/etc/os-release").readText() }.getOrNull()
+            DesktopEnvironmentDetector.detectLinuxDistro(content)
+        }
+    }
+
+    val linuxDistroFamily: com.exo.musicplayer.compat.LinuxDistroFamily
+        get() = linuxDistroInfo.first
+
+    val linuxDistroName: String?
+        get() = linuxDistroInfo.second
+
+    private val linuxSniTray: Boolean by lazy {
+        Platform.isLinux && LinuxTray.isWatcherAvailable()
+    }
+
     val linuxPackage: LinuxPackageFormat = DesktopEnvironmentDetector.detectLinuxPackage(
         flatpakId = System.getenv("FLATPAK_ID"),
         appImagePath = System.getenv("APPIMAGE"),
-        snapName = System.getenv("SNAP_NAME")
+        snapName = System.getenv("SNAP_NAME"),
+        pacmanInstalled = Platform.isLinux && runCatching {
+            java.io.File("/var/lib/pacman/local").listFiles { f ->
+                f.isDirectory && f.name.startsWith("lucense")
+            }?.isNotEmpty() == true
+        }.getOrDefault(false)
     )
 
     private val cachedBackend: AudioBackendKind by lazy { detectAudioBackend() }
@@ -374,7 +430,7 @@ class DesktopCompatibilityFacade(
         hardwareSampleRateSwitch = Platform.isLinux,
         desktopNotifications = Platform.isLinux || Platform.isWindows || Platform.isMac,
         systemThemeDetection = Platform.isWindows || Platform.isLinux || Platform.isMac,
-        traySupport = runCatching { java.awt.SystemTray.isSupported() }.getOrDefault(false),
+        traySupport = linuxSniTray || runCatching { java.awt.SystemTray.isSupported() }.getOrDefault(false),
         suspendRecovery = true,
         usbDacDetection = true,
         bluetoothControls = Platform.isLinux || Platform.isWindows || Platform.isMac
@@ -433,6 +489,7 @@ class DesktopCompatibilityFacade(
         val dataWritable = AppDirs.root.isDirectory && AppDirs.root.canWrite()
 
         val envParts = buildList {
+            if (Platform.isLinux) linuxDistroName?.let { add(it) }
             add(desktopEnvironment.label)
             add(displayServer.label)
             if (Platform.isLinux) add(linuxPackage.label)
@@ -507,10 +564,26 @@ class DesktopCompatibilityFacade(
                     detail = buildString {
                         append(if (dataWritable) "Data folder writable" else "Data folder not writable")
                         append(" · ")
-                        append(if (capabilities.traySupport) "System tray ready" else "No system tray")
+                        append(
+                            when {
+                                linuxSniTray -> "System tray ready (StatusNotifier)"
+                                capabilities.traySupport -> "System tray ready"
+                                else -> "No system tray"
+                            }
+                        )
                     }
                 )
             )
+            if (Platform.isWindows) {
+                val gfx = WindowsGraphicsGuard.activeDecision
+                add(
+                    HealthCheckItem(
+                        name = "Graphics renderer",
+                        status = if (gfx?.autoRecovered == true) HealthStatus.WARNING else HealthStatus.OK,
+                        detail = gfx?.note ?: "Direct3D (default)"
+                    )
+                )
+            }
         }
 
         val osDetail = "${System.getProperty("os.name").orEmpty()} ${System.getProperty("os.version").orEmpty()} (${System.getProperty("os.arch").orEmpty()})"

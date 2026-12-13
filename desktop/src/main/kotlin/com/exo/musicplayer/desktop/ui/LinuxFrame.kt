@@ -130,6 +130,62 @@ object LinuxFrame {
         } ?: false
     }
 
+    /**
+     * Asks the Linux compositor/window manager via EWMH `_NET_ACTIVE_WINDOW` to
+     * raise and focus [window] (needed on KWin / Wayland when restoring from tray).
+     */
+    fun activateWindow(window: Window): Boolean {
+        if (!Platform.isLinux) return false
+        return locked { x, display ->
+            val target = topLevel(x, display, window) ?: return@locked false
+            val attrs = X11.XWindowAttributes()
+            if (x.XGetWindowAttributes(display, target, attrs) == 0 || attrs.map_state != X11.IsViewable) {
+                return@locked false
+            }
+            send(x, display, target, "_NET_ACTIVE_WINDOW", FROM_APPLICATION, 0L, 0L, 0L, 0L)
+                .also { sent -> trace { "_NET_ACTIVE_WINDOW to 0x${java.lang.Long.toHexString(target.toLong())}: sent=$sent" } }
+        } ?: false
+    }
+
+    /**
+     * Configures the floating mini player window for Linux / KDE Plasma KWin:
+     * keeps it above normal windows (`_NET_WM_STATE_ABOVE`) and hides it from
+     * the taskbar and pager (`_NET_WM_STATE_SKIP_TASKBAR` / `_NET_WM_STATE_SKIP_PAGER`).
+     */
+    fun configureMiniPlayer(window: Window): Boolean {
+        if (!Platform.isLinux) return false
+        return locked { x, display ->
+            val target = topLevel(x, display, window) ?: return@locked false
+            val attrs = X11.XWindowAttributes()
+            if (x.XGetWindowAttributes(display, target, attrs) == 0 || attrs.map_state != X11.IsViewable) {
+                return@locked false
+            }
+            val aboveAtom = atom(x, display, "_NET_WM_STATE_ABOVE")?.toLong() ?: 0L
+            val skipTaskbarAtom = atom(x, display, "_NET_WM_STATE_SKIP_TASKBAR")?.toLong() ?: 0L
+            val skipPagerAtom = atom(x, display, "_NET_WM_STATE_SKIP_PAGER")?.toLong() ?: 0L
+            var sent = false
+            if (aboveAtom != 0L || skipTaskbarAtom != 0L) {
+                sent = send(x, display, target, "_NET_WM_STATE", WM_STATE_ADD, aboveAtom, skipTaskbarAtom, FROM_APPLICATION, 0L) || sent
+            }
+            if (skipPagerAtom != 0L) {
+                sent = send(x, display, target, "_NET_WM_STATE", WM_STATE_ADD, skipPagerAtom, 0L, FROM_APPLICATION, 0L) || sent
+            }
+            trace { "configureMiniPlayer 0x${java.lang.Long.toHexString(target.toLong())}: sent=$sent" }
+            sent
+        } ?: false
+    }
+
+    /** Whether [window] currently carries `_NET_WM_STATE_ABOVE`. */
+    fun isMiniPlayerAbove(window: Window): Boolean {
+        if (!Platform.isLinux) return false
+        return locked { x, display ->
+            val target = topLevel(x, display, window) ?: return@locked false
+            val wmState = atom(x, display, "_NET_WM_STATE") ?: return@locked false
+            val aboveAtom = atom(x, display, "_NET_WM_STATE_ABOVE") ?: return@locked false
+            aboveAtom.toLong() in atoms(x, display, target, wmState)
+        } ?: false
+    }
+
     /** Hands [window]'s moving, sizing and maximising to the window manager. True when it took. */
     fun install(window: Window, frame: WindowFrame): Boolean {
         if (!Platform.isLinux) return false

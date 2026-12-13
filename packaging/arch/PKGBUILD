@@ -1,0 +1,51 @@
+# Maintainer: Lucense <lucense@users.noreply.github.com>
+pkgname=lucense
+pkgver=1.61.0
+pkgrel=1
+pkgdesc="Open-source, local-first music player with Hybrid Liquid Glass UI, DSP engine, synced lyrics, and MPRIS/StatusNotifier support"
+arch=('x86_64')
+url="https://github.com/Ethan-Lucent/Lucense"
+license=('MIT' 'GPL-3.0-only')
+depends=(
+    'alsa-lib'
+    'fontconfig'
+    'freetype2'
+    'hicolor-icon-theme'
+    'libx11'
+    'libxext'
+    'libxi'
+    'libxrender'
+    'libxtst'
+    'xdg-utils'
+    'zlib'
+)
+optdepends=(
+    'pipewire-pulse: recommended audio server and hotplug support'
+    'polkit: elevation prompt for in-app updates when installed under /opt'
+    'kdialog: native KDE Plasma file picker dialogs'
+    'zenity: native GTK file picker dialogs'
+    'playerctl: CLI MPRIS inspection and control'
+)
+options=('!strip' '!debug')
+install=lucense.install
+source=("Lucense-${pkgver}-linux-x64.tar.gz::${url}/releases/download/v${pkgver}/Lucense-${pkgver}-linux-x64.tar.gz"
+        "lucense-Lucense.desktop")
+sha256sums=('SKIP'
+            'SKIP')
+
+package() {
+    install -dm755 "${pkgdir}/opt/lucense"
+    cp -a "${srcdir}/Lucense/." "${pkgdir}/opt/lucense/"
+
+    install -dm755 "${pkgdir}/usr/bin"
+    ln -s /opt/lucense/bin/Lucense "${pkgdir}/usr/bin/lucense"
+
+    install -Dm644 "${srcdir}/lucense-Lucense.desktop" \
+        "${pkgdir}/usr/share/applications/lucense-Lucense.desktop"
+
+    # Install bundled PNG icons into hicolor theme so KDE Plasma / launchers resolve Icon=lucense cleanly.
+    local icon_src="${srcdir}/Lucense/lib/Lucense.png"
+    if [[ -f "${icon_src}" ]]; then
+        install -Dm644 "${icon_src}" "${pkgdir}/usr/share/icons/hicolor/256x256/apps/lucense.png"
+    fi
+}

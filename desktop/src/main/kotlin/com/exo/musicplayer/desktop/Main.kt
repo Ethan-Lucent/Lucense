@@ -62,6 +62,7 @@ import com.exo.musicplayer.desktop.ui.LyricsWindow
 import com.exo.musicplayer.desktop.ui.FullscreenLyrics
 import com.exo.musicplayer.desktop.ui.TrimWindow
 import com.exo.musicplayer.desktop.ui.MiniPlayer
+import com.exo.musicplayer.desktop.ui.resolveMiniPlayerPosition
 import com.exo.musicplayer.desktop.ui.SideButtonsHost
 import com.exo.musicplayer.desktop.ui.Palette
 import com.exo.musicplayer.desktop.ui.LucenseDesktopTheme
@@ -70,6 +71,7 @@ import com.exo.musicplayer.desktop.ui.LinuxScaledDensity
 import com.exo.musicplayer.desktop.ui.ScaledToWindow
 import com.exo.musicplayer.desktop.ui.WindowShortcuts
 import com.exo.musicplayer.desktop.ui.shortcutActions
+import com.exo.musicplayer.desktop.system.LinuxTray
 import com.exo.musicplayer.desktop.system.SingleInstance
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -77,14 +79,19 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import com.exo.musicplayer.desktop.ui.Motion
 import com.exo.musicplayer.desktop.ui.WindowFade
+import java.awt.GraphicsDevice
 import java.awt.GraphicsEnvironment
+import java.awt.Rectangle
 import java.awt.SystemTray
+import java.awt.Toolkit
 import java.awt.image.BufferedImage
 import javax.imageio.ImageIO
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.awt.Dimension
 import java.io.File
@@ -96,6 +103,7 @@ import com.exo.musicplayer.desktop.data.AppDirs
 import com.exo.musicplayer.desktop.ui.collectNowPlaying
 import com.exo.musicplayer.desktop.system.Mpris
 import com.exo.musicplayer.desktop.system.Platform
+import com.exo.musicplayer.desktop.system.WindowsGraphicsGuard
 
 /**
  * Windows entry point.
@@ -115,10 +123,13 @@ fun main(args: Array<String>) {
     // Already running - perhaps out of sight in the tray: that one takes the
     // files and comes to the front, and this one goes.
     if (SingleInstance.handOver(args)) return
+    val gfxDecision = WindowsGraphicsGuard.prepare()
     nameTheWindowClass()
     // Before anything has anything to say: from here on it is kept in a file too.
     LogFile.install(File(AppDirs.root, "logs"), AppVersion.name)
+    gfxDecision?.let { System.err.println("Lucense: Windows graphics renderer -> ${it.api} (${it.note})") }
     lucense(args)
+    WindowsGraphicsGuard.markCleanExit()
     SingleInstance.stop()
     // Ensure lingering non-daemon library threads (e.g. dbus-java / AWT tray on Linux)
     // never keep a zombie JVM alive after the window closes and state is saved.
@@ -210,8 +221,43 @@ private fun lucense(args: Array<String>) = application {
 
     // A tray icon, so the keys and the transport are there while the window is
     // behind something else - or closed, when Lucense is kept in the tray.
-    // Not every desktop has a tray; Windows always does.
-    if (controller.trayAvailable) {
+    // On KDE Plasma / Wayland we use native StatusNotifierItem + DBusMenu instead
+    // of AWT's XEmbed tray (which xembedsniproxy renders blurry or blank).
+    if (controller.linuxSniTrayAvailable) {
+        val playing by controller.engine.collectNowPlaying()
+        val linuxTray = remember(controller) {
+            LinuxTray(
+                actions = object : LinuxTray.Actions {
+                    override fun onOpen() { scope.launch { controller.showWindow() } }
+                    override fun onToggleMiniPlayer() { scope.launch { controller.miniPlayer = !controller.miniPlayer } }
+                    override fun onPlayPause() { scope.launch { controller.togglePlay() } }
+                    override fun onNext() { scope.launch { controller.next() } }
+                    override fun onPrevious() { scope.launch { controller.previous() } }
+                    override fun onVolumeScroll(delta: Int) {
+                        scope.launch {
+                            val step = if (delta > 0) 0.05f else -0.05f
+                            controller.volume = (controller.volume + step).coerceIn(0f, 1f)
+                        }
+                    }
+                    override fun onQuit() { scope.launch { quitMain() } }
+                }
+            )
+        }
+        DisposableEffect(linuxTray) {
+            linuxTray.start()
+            onDispose { linuxTray.stop() }
+        }
+        LaunchedEffect(playing.track, playing.playing, controller.miniPlayer) {
+            linuxTray.update(
+                LinuxTray.State(
+                    trackTitle = playing.track?.title,
+                    trackArtist = playing.track?.displayArtist,
+                    playing = playing.playing,
+                    miniPlayer = controller.miniPlayer
+                )
+            )
+        }
+    } else if (controller.trayAvailable) {
         val playing by controller.engine.collectNowPlaying()
         Tray(
             icon = remember { trayIcon() },
@@ -280,18 +326,24 @@ private fun lucense(args: Array<String>) = application {
             onDispose { mainFade = null; fade.cancel() }
         }
         // Back from the tray: it was faded out to nothing, so fade it in.
-        LaunchedEffect(controller.windowShown) { if (controller.windowShown) fade.fadeIn() }
+        LaunchedEffect(controller.windowShown) { if (controller.windowShown) fade.fadeIn(restart = true) }
         // The smallest window the scaled layout still fits in.
         LaunchedEffect(Unit) { window.minimumSize = Dimension((760 * windowExtra).roundToInt(), (500 * windowExtra).roundToInt()) }
-        // Asked to the front - from the tray, the mini player, or a second start.
+        // Asked to the front - from the tray, the mini player, MPRIS Raise, or a second start.
         LaunchedEffect(controller.windowRaised) {
             if (controller.windowRaised == 0) return@LaunchedEffect
             // A minimised window is still at full opacity, so it starts over; one that was
             // mid-fade-out (closed, then opened again) turns round from where it is.
-            fade.fadeIn(restart = mainWindow.isMinimized)
+            fade.fadeIn(restart = true)
             mainWindow.isMinimized = false
             window.toFront()
             window.requestFocus()
+            if (Platform.isLinux) {
+                repeat(5) { attempt ->
+                    if (LinuxFrame.activateWindow(window)) return@LaunchedEffect
+                    delay(35L * (attempt + 1))
+                }
+            }
         }
         // Anything Windows handed over: a double-clicked file, or "Open with".
         LaunchedEffect(Unit) { controller.openExternal(args.toList()) }
@@ -302,14 +354,25 @@ private fun lucense(args: Array<String>) = application {
                 window.rootPane.putClientProperty("apple.awt.fullWindowContent", true)
                 window.rootPane.putClientProperty("apple.awt.transparentTitleBar", true)
                 window.rootPane.putClientProperty("apple.awt.windowTitleVisible", false)
+            } else if (Platform.isWindows) {
+                // Defer Windows WndProc subclassing until the window is displayable with non-zero bounds
+                // so SWP_FRAMECHANGED does not trigger a resize race during Skiko's initial surface setup.
+                for (attempt in 0 until 20) {
+                    if (window.isDisplayable && window.width > 0 && window.height > 0) break
+                    delay(15L)
+                }
+                javax.swing.SwingUtilities.invokeLater {
+                    if (NativeFrame.install(window, frame)) {
+                        window.undecoratedResizerThickness = 0.dp
+                    }
+                    WindowCorners.round(window)
+                }
             } else {
-                // Windows - on Linux, the window manager - moves, sizes and snaps it
-                // from here on; Compose's own resize border along the edges would only
-                // be in the way. On Linux, WindowEdges below takes its place.
-                if (NativeFrame.install(window, frame) || LinuxFrame.install(window, frame)) {
+                // On Linux, the window manager moves, sizes and snaps it from here on;
+                // Compose's own resize border along the edges would only be in the way.
+                if (LinuxFrame.install(window, frame)) {
                     window.undecoratedResizerThickness = 0.dp
                 }
-                WindowCorners.round(window)
             }
         }
         // The mouse's side buttons, over the whole window: see MouseButtons.kt.
@@ -337,31 +400,70 @@ private fun lucense(args: Array<String>) = application {
     }
 
     if (controller.miniPlayer) {
-        // Where it was left last time, or the bottom right corner of the screen.
+        val miniWidthDp = (392 * windowExtra).roundToInt()
+        val miniHeightDp = (128 * windowExtra).roundToInt()
+        val miniTransparent = remember { !Platform.isLinux || isPerPixelTranslucentSupported() }
+        val initialMiniPosition = remember(mainAwt, miniWidthDp, miniHeightDp) {
+            val env = GraphicsEnvironment.getLocalGraphicsEnvironment()
+            val screens = env.screenDevices.map { it.defaultConfiguration.bounds }
+            val cfg = mainAwt?.takeIf { it.isShowing }?.graphicsConfiguration
+                ?: env.defaultScreenDevice.defaultConfiguration
+            val b = cfg.bounds
+            val insets = runCatching { Toolkit.getDefaultToolkit().getScreenInsets(cfg) }
+                .getOrDefault(java.awt.Insets(0, 0, 0, 0))
+            val working = Rectangle(
+                b.x + insets.left,
+                b.y + insets.top,
+                (b.width - insets.left - insets.right).coerceAtLeast(miniWidthDp),
+                (b.height - insets.top - insets.bottom).coerceAtLeast(miniHeightDp)
+            )
+            resolveMiniPlayerPosition(
+                saved = controller.settings.miniPlayerAt,
+                widthDp = miniWidthDp,
+                heightDp = miniHeightDp,
+                screens = screens,
+                workingArea = working
+            )
+        }
         val miniState = rememberWindowState(
-            width = (392 * windowExtra).roundToInt().dp,
-            height = (128 * windowExtra).roundToInt().dp,
-            position = controller.settings.miniPlayerAt.split(',').mapNotNull { it.trim().toFloatOrNull() }
-                .takeIf { it.size == 2 }
-                ?.let { (x, y) -> WindowPosition(x.dp, y.dp) }
-                ?: WindowPosition(Alignment.BottomEnd)
+            width = miniWidthDp.dp,
+            height = miniHeightDp.dp,
+            position = initialMiniPosition
         )
         Window(
             onCloseRequest = { controller.miniPlayer = false },
-            title = "Lucense",
+            title = "Mini Player · Lucense",
             icon = painterResource(FALLBACK_ICON),
             state = miniState,
             undecorated = true,
-            transparent = true,
+            transparent = miniTransparent,
             resizable = false,
             alwaysOnTop = true,
             onPreviewKeyEvent = playbackKeys::preview,
             onKeyEvent = playbackKeys::bubble
         ) {
             EveryIconSize()
+            if (Platform.isLinux) {
+                LaunchedEffect(Unit) {
+                    for (attempt in 0 until 12) {
+                        if (LinuxFrame.configureMiniPlayer(window) && LinuxFrame.isMiniPlayerAbove(window)) break
+                        delay(if (attempt < 4) 35L else 80L)
+                    }
+                    window.isAlwaysOnTop = true
+                }
+            }
             LaunchedEffect(Unit) {
-                snapshotFlow { miniState.position }.collect { at ->
-                    if (at is WindowPosition.Absolute) controller.settings.miniPlayerAt = "${at.x.value},${at.y.value}"
+                var initialEmission = true
+                snapshotFlow { miniState.position }.collectLatest { at ->
+                    if (initialEmission) {
+                        initialEmission = false
+                        return@collectLatest
+                    }
+                    if (at is WindowPosition.Absolute) {
+                        if (at.x.value == 0f && at.y.value == 0f) return@collectLatest
+                        delay(300)
+                        controller.settings.miniPlayerAt = "${at.x.value},${at.y.value}"
+                    }
                 }
             }
             SideButtonsHost(window, playbackKeys) {
@@ -370,7 +472,8 @@ private fun lucense(args: Array<String>) = application {
                 MiniPlayer(
                     controller,
                     onExpand = { controller.showWindow() },
-                    onClose = { controller.miniPlayer = false }
+                    onClose = { controller.miniPlayer = false },
+                    transparentWindow = miniTransparent
                 )
             }
             }
@@ -540,7 +643,9 @@ private fun AppHost(controller: DesktopController) {
             controller,
             onChooseFolder = ::chooseFolder,
             onChooseMedia = ::chooseMediaFile,
-            onPickPlaylistFile = ::choosePlaylistFile
+            onPickPlaylistFile = ::choosePlaylistFile,
+            onChooseBackupFile = ::chooseBackupFile,
+            onChooseTrackFile = ::chooseAudioTrackFile
         )
         // The interface is complete underneath, so fading this out is the interface fading in.
         if (bootAlpha > 0f) BootScreen(Modifier.graphicsLayer { alpha = bootAlpha })
@@ -629,7 +734,94 @@ private fun installMacDesktopHandlers(
     }
 }
 
+private fun isPerPixelTranslucentSupported(): Boolean = runCatching {
+    GraphicsEnvironment.getLocalGraphicsEnvironment()
+        .defaultScreenDevice
+        .isWindowTranslucencySupported(GraphicsDevice.WindowTranslucency.PERPIXEL_TRANSLUCENT)
+}.getOrDefault(false)
+
+private sealed interface LinuxDialogResult {
+    data class Selected(val file: File) : LinuxDialogResult
+    data object Cancelled : LinuxDialogResult
+    data object Unavailable : LinuxDialogResult
+}
+
+private fun runLinuxNativeFileDialog(
+    title: String,
+    directory: Boolean = false,
+    save: Boolean = false,
+    suggestedName: String? = null,
+    kdialogFilter: String? = null,
+    zenityFilter: String? = null
+): LinuxDialogResult {
+    if (!Platform.isLinux) return LinuxDialogResult.Unavailable
+    val startDir = System.getProperty("user.home").orEmpty().ifBlank { "/" }
+    val initialPath = if (suggestedName.isNullOrBlank()) startDir else File(startDir, suggestedName).absolutePath
+
+    Platform.onPath("kdialog")?.let { kdialog ->
+        val cmd = buildList {
+            add(kdialog.absolutePath)
+            add("--title"); add(title)
+            when {
+                directory -> {
+                    add("--getexistingdirectory"); add(startDir)
+                }
+                save -> {
+                    add("--getsavefilename"); add(initialPath)
+                    kdialogFilter?.let { add(it) }
+                }
+                else -> {
+                    add("--getopenfilename"); add(startDir)
+                    kdialogFilter?.let { add(it) }
+                }
+            }
+        }
+        val res = runNativeDialogProcess(cmd)
+        if (res != LinuxDialogResult.Unavailable) return res
+    }
+
+    Platform.onPath("zenity")?.let { zenity ->
+        val cmd = buildList {
+            add(zenity.absolutePath)
+            add("--file-selection")
+            add("--title=$title")
+            if (directory) add("--directory")
+            if (save) {
+                add("--save"); add("--confirm-overwrite")
+                if (!suggestedName.isNullOrBlank()) add("--filename=$initialPath")
+            }
+            zenityFilter?.let { add("--file-filter=$it") }
+        }
+        val res = runNativeDialogProcess(cmd)
+        if (res != LinuxDialogResult.Unavailable) return res
+    }
+
+    return LinuxDialogResult.Unavailable
+}
+
+private fun runNativeDialogProcess(command: List<String>): LinuxDialogResult = runCatching {
+    val process = ProcessBuilder(command).redirectErrorStream(false).start()
+    val output = process.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }.trim()
+    val code = process.waitFor()
+    when {
+        code == 0 && output.isNotBlank() -> LinuxDialogResult.Selected(File(output))
+        code == 1 || (code == 0 && output.isBlank()) -> LinuxDialogResult.Cancelled
+        else -> LinuxDialogResult.Unavailable
+    }
+}.getOrDefault(LinuxDialogResult.Unavailable)
+
 private fun chooseMediaFile(): File? {
+    if (Platform.isLinux) {
+        when (val res = runLinuxNativeFileDialog(
+            title = "Choose audio or video to identify",
+            kdialogFilter = "*.mp3 *.flac *.wav *.ogg *.opus *.m4a *.aac *.wma *.aiff *.alac *.mp4 *.mkv *.webm *.mov *.avi *.m4v *.3gp *.flv *.wmv *.mpg *.mpeg|Audio and video (*.*)",
+            zenityFilter = "Audio and video | *.mp3 *.flac *.wav *.ogg *.opus *.m4a *.aac *.wma *.aiff *.alac *.mp4 *.mkv *.webm *.mov *.avi"
+        )) {
+            is LinuxDialogResult.Selected -> return res.file
+            LinuxDialogResult.Cancelled -> return null
+            LinuxDialogResult.Unavailable -> Unit
+        }
+    }
     if (Platform.isMac) {
         val dialog = java.awt.FileDialog(null as java.awt.Frame?, "Choose audio or video to identify", java.awt.FileDialog.LOAD)
         dialog.isVisible = true
@@ -655,6 +847,75 @@ private fun chooseMediaFile(): File? {
     }
 }
 
+private fun chooseBackupFile(): File? {
+    if (Platform.isLinux) {
+        when (val res = runLinuxNativeFileDialog(
+            title = "Import Lucense backup",
+            kdialogFilter = "*.zip *.txt|Lucense backups (*.zip *.txt)",
+            zenityFilter = "Lucense backups | *.zip *.txt"
+        )) {
+            is LinuxDialogResult.Selected -> return res.file
+            LinuxDialogResult.Cancelled -> return null
+            LinuxDialogResult.Unavailable -> Unit
+        }
+    }
+    if (Platform.isMac) {
+        val dialog = java.awt.FileDialog(null as java.awt.Frame?, "Import Lucense backup", java.awt.FileDialog.LOAD)
+        dialog.isVisible = true
+        val dir = dialog.directory ?: return null
+        val file = dialog.file ?: return null
+        return File(dir, file)
+    }
+    systemLookAndFeel
+    val chooser = JFileChooser().apply {
+        dialogTitle = "Import Lucense backup"
+        fileSelectionMode = JFileChooser.FILES_ONLY
+        fileFilter = FileNameExtensionFilter("Lucense backup (*.zip, *.txt)", "zip", "txt")
+    }
+    return if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
+        chooser.selectedFile
+    } else {
+        null
+    }
+}
+
+private fun chooseAudioTrackFile(suggestedName: String): File? {
+    val title = if (suggestedName.isBlank()) "Locate audio file" else "Locate file for \"$suggestedName\""
+    if (Platform.isLinux) {
+        when (val res = runLinuxNativeFileDialog(
+            title = title,
+            kdialogFilter = "*.mp3 *.flac *.wav *.ogg *.opus *.m4a *.aac *.wma *.aiff *.alac *.wv *.ape|Audio files",
+            zenityFilter = "Audio files | *.mp3 *.flac *.wav *.ogg *.opus *.m4a *.aac *.wma *.aiff *.alac *.wv *.ape"
+        )) {
+            is LinuxDialogResult.Selected -> return res.file
+            LinuxDialogResult.Cancelled -> return null
+            LinuxDialogResult.Unavailable -> Unit
+        }
+    }
+    if (Platform.isMac) {
+        val dialog = java.awt.FileDialog(null as java.awt.Frame?, title, java.awt.FileDialog.LOAD)
+        dialog.isVisible = true
+        val dir = dialog.directory ?: return null
+        val file = dialog.file ?: return null
+        return File(dir, file)
+    }
+    systemLookAndFeel
+    val chooser = JFileChooser().apply {
+        dialogTitle = title
+        fileSelectionMode = JFileChooser.FILES_ONLY
+        isAcceptAllFileFilterUsed = true
+        fileFilter = FileNameExtensionFilter(
+            "Audio files",
+            "mp3", "flac", "wav", "ogg", "opus", "m4a", "aac", "wma", "aiff", "alac", "wv", "ape"
+        )
+    }
+    return if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
+        chooser.selectedFile
+    } else {
+        null
+    }
+}
+
 /**
  * Open/save picker for shared playlists.
  *
@@ -662,6 +923,25 @@ private fun chooseMediaFile(): File? {
  * pasted into a chat without anyone wondering what it is.
  */
 private fun choosePlaylistFile(save: Boolean, suggested: String): File? {
+    val cleanSuggested = suggested.takeIf { it.isNotBlank() }?.let {
+        it.replace(Regex("""[\/:*?"<>|]"""), "_") + ".txt"
+    }
+    if (Platform.isLinux) {
+        when (val res = runLinuxNativeFileDialog(
+            title = if (save) "Export playlist" else "Import a playlist",
+            save = save,
+            suggestedName = if (save) cleanSuggested else null,
+            kdialogFilter = "*.txt *.m3u *.csv|Playlist files (*.txt *.m3u *.csv)",
+            zenityFilter = "Playlist files | *.txt *.m3u *.csv"
+        )) {
+            is LinuxDialogResult.Selected -> {
+                val chosen = res.file
+                return if (save && chosen.extension.isBlank()) File(chosen.absolutePath + ".txt") else chosen
+            }
+            LinuxDialogResult.Cancelled -> return null
+            LinuxDialogResult.Unavailable -> Unit
+        }
+    }
     if (Platform.isMac) {
         val mode = if (save) java.awt.FileDialog.SAVE else java.awt.FileDialog.LOAD
         val dialog = java.awt.FileDialog(
@@ -669,8 +949,8 @@ private fun choosePlaylistFile(save: Boolean, suggested: String): File? {
             if (save) "Export playlist" else "Import a playlist",
             mode
         )
-        if (save && suggested.isNotBlank()) {
-            dialog.file = suggested.replace(Regex("""[\/:*?"<>|]"""), "_") + ".txt"
+        if (cleanSuggested != null && save) {
+            dialog.file = cleanSuggested
         }
         dialog.isVisible = true
         val dir = dialog.directory ?: return null
@@ -683,8 +963,8 @@ private fun choosePlaylistFile(save: Boolean, suggested: String): File? {
         dialogTitle = if (save) "Export playlist" else "Import a playlist"
         fileSelectionMode = JFileChooser.FILES_ONLY
         fileFilter = FileNameExtensionFilter("Playlist text file", "txt", "m3u", "csv")
-        if (save && suggested.isNotBlank()) {
-            selectedFile = File(suggested.replace(Regex("""[\/:*?"<>|]"""), "_") + ".txt")
+        if (cleanSuggested != null && save) {
+            selectedFile = File(cleanSuggested)
         }
     }
     val approved = if (save) {
@@ -699,6 +979,16 @@ private fun choosePlaylistFile(save: Boolean, suggested: String): File? {
 }
 
 private fun chooseFolder(): File? {
+    if (Platform.isLinux) {
+        when (val res = runLinuxNativeFileDialog(
+            title = "Choose a folder",
+            directory = true
+        )) {
+            is LinuxDialogResult.Selected -> return res.file.takeIf { it.isDirectory }
+            LinuxDialogResult.Cancelled -> return null
+            LinuxDialogResult.Unavailable -> Unit
+        }
+    }
     if (Platform.isMac) {
         val prev = System.getProperty("apple.awt.fileDialogForDirectories")
         try {

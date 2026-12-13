@@ -4,7 +4,9 @@ import com.exo.musicplayer.compat.AudioDeviceConnectAction
 import com.exo.musicplayer.compat.AudioDeviceDisconnectAction
 import com.exo.musicplayer.compat.HealthStatus
 import com.exo.musicplayer.data.ProviderNotes
+import com.exo.musicplayer.desktop.system.GraphicsRendererMode
 import com.exo.musicplayer.desktop.system.Platform
+import com.exo.musicplayer.desktop.system.WindowsGraphicsGuard
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,6 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ColorLens
+import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Keyboard
@@ -204,7 +207,11 @@ internal fun findSettings(query: String): List<SettingEntry> {
  * the app runs - the Settings page has its own slot in DesktopApp's page memory.
  */
 @Composable
-fun SettingsScreen(controller: DesktopController, onChooseFolder: () -> File?) {
+fun SettingsScreen(
+    controller: DesktopController,
+    onChooseFolder: () -> File?,
+    onChooseBackupFile: () -> File? = { null }
+) {
     // On the controller, so the Ctrl+K palette can open Settings at a tab.
     var tab by controller::settingsTab
     val tabs = rememberSaveableStateHolder()
@@ -294,7 +301,7 @@ fun SettingsScreen(controller: DesktopController, onChooseFolder: () -> File?) {
                         ScrobblingSettings(controller)
                     }
                     SettingsTab.KEYS -> KeysSettings()
-                    SettingsTab.ABOUT -> AboutSettings(controller)
+                    SettingsTab.ABOUT -> AboutSettings(controller, onChooseBackupFile)
                 }
                 Spacer(Modifier.height(14.dp))
             }
@@ -621,6 +628,24 @@ private fun AppearanceSettings(controller: DesktopController) {
         )
         Spacer(Modifier.height(4.dp))
         Hint(controller.unfocusedBackdrop.note)
+        if (Platform.isWindows) {
+            Spacer(Modifier.height(14.dp))
+            Text("Graphics renderer (Windows)", style = MaterialTheme.typography.titleSmall, color = Palette.Text)
+            Spacer(Modifier.height(6.dp))
+            SegmentedRow(
+                options = GraphicsRendererMode.entries,
+                selected = controller.graphicsRenderer,
+                label = { it.label },
+                onSelect = { controller.graphicsRenderer = it }
+            )
+            Spacer(Modifier.height(4.dp))
+            val activeNote = WindowsGraphicsGuard.activeDecision?.note?.let { "Active this session: $it. " }.orEmpty()
+            Hint(
+                activeNote +
+                    "Auto uses OpenGL on Intel UHD laptops to avoid Direct3D driver crashes and " +
+                    "steps down automatically after an unexpected exit. Takes effect after restarting Lucense."
+            )
+        }
 
         Spacer(Modifier.height(18.dp))
         Text("Wallpaper", style = MaterialTheme.typography.titleMedium, color = Palette.Text)
@@ -868,11 +893,15 @@ private fun PlaybackOptionsSettings(controller: DesktopController) {
             label = "Keep playing in the tray when the window is closed",
             checked = controller.keepInTray && controller.trayAvailable,
             enabled = controller.trayAvailable,
-            note = if (controller.trayAvailable) {
-                "Closing the window leaves Lucense playing, with its icon by the clock. " +
-                    "Double-click the icon to bring the window back; quit from its menu."
-            } else {
-                "This desktop has no tray for Lucense to wait in, so closing the window quits."
+            note = when {
+                !controller.trayAvailable ->
+                    "This desktop has no tray for Lucense to wait in, so closing the window quits."
+                controller.linuxSniTrayAvailable ->
+                    "Closing the window leaves Lucense playing in the panel tray. " +
+                        "Click the icon to bring the window back, middle-click to play/pause, or right-click to quit."
+                else ->
+                    "Closing the window leaves Lucense playing, with its icon by the clock. " +
+                        "Double-click the icon to bring the window back; quit from its menu."
             }
         ) { controller.keepInTray = it }
         Spacer(Modifier.height(10.dp))
@@ -1172,7 +1201,7 @@ private fun ScrobblingSettings(controller: DesktopController) {
 }
 
 @Composable
-private fun AboutSettings(controller: DesktopController) {
+private fun AboutSettings(controller: DesktopController, onChooseBackupFile: () -> File?) {
     Panel(Modifier.fillMaxWidth()) {
         SectionTitle("About")
         Spacer(Modifier.height(10.dp))
@@ -1219,14 +1248,26 @@ private fun AboutSettings(controller: DesktopController) {
         Spacer(Modifier.height(4.dp))
         Hint(
             controller.backupNote
-                ?: "Favourites, playlists and what you have played — everything the files " +
-                "themselves don't hold. Settings are written down too, but restoring doesn't apply them."
+                ?: "Backs up everything: listening stats & most played, favourites, ratings, playlists, " +
+                "smart lists, album orders, lyrics, track effects, settings, queue, and wallpaper."
         )
         Spacer(Modifier.height(10.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             AccentButton("Back up now", icon = Icons.Default.Save) { controller.backUpNow() }
-            Spacer(Modifier.width(8.dp))
+            GhostButton("Import backup…", icon = Icons.Default.FileOpen) {
+                onChooseBackupFile()?.let(controller::restoreBackup)
+            }
             GhostButton("Show backups", icon = Icons.Default.FolderOpen) { controller.revealBackups() }
+        }
+        if (controller.missingBackupTracks.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            GhostButton(
+                "Locate missing songs (${controller.missingBackupTracks.size})",
+                icon = Icons.Default.Search
+            ) { controller.showMissingBackupDialog = true }
         }
         controller.backups.take(4).forEach { file ->
             Spacer(Modifier.height(8.dp))
