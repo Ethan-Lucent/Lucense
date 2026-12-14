@@ -1,5 +1,6 @@
 package com.exo.musicplayer.ui.player
 
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -8,6 +9,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -74,6 +76,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
@@ -82,6 +87,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -90,6 +98,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
+import coil.compose.AsyncImage
+import java.io.File
 import com.exo.musicplayer.data.db.Lyrics
 import com.exo.musicplayer.data.db.Track
 import com.exo.musicplayer.data.lyrics.LyricLine
@@ -200,7 +210,41 @@ fun PlayerScreen(
         color = scheme.background,
         contentColor = scheme.onBackground
     ) {
+        val collapseThresholdPx = with(LocalDensity.current) { 60.dp.toPx() }
+        var collapseDragAccum by remember { mutableFloatStateOf(0f) }
+        var collapseTriggered by remember { mutableStateOf(false) }
+
         Box(Modifier.fillMaxSize()) {
+            // Subtle blurred artwork atmospheric backdrop behind the gradient when artwork is present.
+            val artFile = track?.artPath?.let { File(it) }?.takeIf { it.isFile }
+            if (artFile != null) {
+                AsyncImage(
+                    model = artFile,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .let {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                it.blur(48.dp, BlurredEdgeTreatment.Rectangle)
+                            } else {
+                                it
+                            }
+                        }
+                        .alpha(if (isDark) 0.28f else 0.14f)
+                )
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                0f to scheme.background.copy(alpha = if (isDark) 0.56f else 0.72f),
+                                0.55f to scheme.background.copy(alpha = if (isDark) 0.80f else 0.88f),
+                                1f to scheme.background.copy(alpha = if (isDark) 0.94f else 0.96f)
+                            )
+                        )
+                )
+            }
             if (LocalStarfieldActive.current) ScreenBackdrop()
             // Subtle cover-accented atmospheric glow behind the artwork for flagship depth.
             Box(
@@ -226,6 +270,23 @@ fun PlayerScreen(
                 Box(
                     Modifier
                         .fillMaxWidth()
+                        .pointerInput(panel) {
+                            detectVerticalDragGestures(
+                                onDragStart = {
+                                    collapseDragAccum = 0f
+                                    collapseTriggered = false
+                                },
+                                onVerticalDrag = { _, dragAmount ->
+                                    if (panel == null) {
+                                        collapseDragAccum += dragAmount
+                                        if (collapseDragAccum > collapseThresholdPx && !collapseTriggered) {
+                                            collapseTriggered = true
+                                            onCollapse()
+                                        }
+                                    }
+                                }
+                            )
+                        }
                         .padding(top = 6.dp, bottom = 2.dp),
                     contentAlignment = Alignment.Center
                 ) {
@@ -237,15 +298,35 @@ fun PlayerScreen(
                             .background(scheme.onSurfaceVariant.copy(alpha = 0.30f))
                     )
                 }
-                TopBar(
-                    track = track,
-                    title = panel?.label ?: "Now playing",
-                    sleep = sleep,
-                    onCollapse = onCollapse,
-                    onSleep = onSleep,
-                    onSleepEndOfSong = onSleepEndOfSong,
-                    onCancelSleep = onCancelSleep
-                )
+                Box(
+                    Modifier.pointerInput(panel) {
+                        detectVerticalDragGestures(
+                            onDragStart = {
+                                collapseDragAccum = 0f
+                                collapseTriggered = false
+                            },
+                            onVerticalDrag = { _, dragAmount ->
+                                if (panel == null) {
+                                    collapseDragAccum += dragAmount
+                                    if (collapseDragAccum > collapseThresholdPx && !collapseTriggered) {
+                                        collapseTriggered = true
+                                        onCollapse()
+                                    }
+                                }
+                            }
+                        )
+                    }
+                ) {
+                    TopBar(
+                        track = track,
+                        title = panel?.label ?: "Now playing",
+                        sleep = sleep,
+                        onCollapse = onCollapse,
+                        onSleep = onSleep,
+                        onSleepEndOfSong = onSleepEndOfSong,
+                        onCancelSleep = onCancelSleep
+                    )
+                }
 
                 // Exactly one vertical scroller lives here at a time; nesting the
                 // lyrics list inside the queue list would crash.
@@ -274,7 +355,26 @@ fun PlayerScreen(
                             onFullscreen = { fullscreenLyrics = true }
                         )
                         Panel.QUEUE -> QueuePanel(queue, state.queueIndex, queueControls)
-                        null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        null -> Box(
+                            Modifier
+                                .fillMaxSize()
+                                .pointerInput(Unit) {
+                                    detectVerticalDragGestures(
+                                        onDragStart = {
+                                            collapseDragAccum = 0f
+                                            collapseTriggered = false
+                                        },
+                                        onVerticalDrag = { _, dragAmount ->
+                                            collapseDragAccum += dragAmount
+                                            if (collapseDragAccum > collapseThresholdPx && !collapseTriggered) {
+                                                collapseTriggered = true
+                                                onCollapse()
+                                            }
+                                        }
+                                    )
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
                             ArtworkLarge(
                                 track = track,
                                 shape = RoundedCornerShape(24.dp),
@@ -417,21 +517,21 @@ fun PlayerScreen(
                         val on = panel == entry
                         val active = on || (entry == Panel.EFFECTS && !fx.isDefault)
                         val pillBg by animateColorAsState(
-                            targetValue = if (on) scheme.primary.copy(alpha = 0.22f) else Color.Transparent,
+                            targetValue = if (on) scheme.primaryContainer else Color.Transparent,
                             animationSpec = tween(180),
                             label = "panelPill"
                         )
                         Row(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(36.dp)
+                                .height(40.dp)
                                 .clip(RoundedCornerShape(999.dp))
                                 .background(pillBg)
                                 .then(
                                     if (on) {
                                         Modifier.border(
                                             0.6.dp,
-                                            scheme.primary.copy(alpha = 0.40f),
+                                            scheme.primary.copy(alpha = 0.38f),
                                             RoundedCornerShape(999.dp)
                                         )
                                     } else {
@@ -446,13 +546,21 @@ fun PlayerScreen(
                                 entry.icon,
                                 contentDescription = null,
                                 modifier = Modifier.size(16.dp),
-                                tint = if (active) scheme.primary else scheme.onSurfaceVariant
+                                tint = when {
+                                    on -> scheme.onPrimaryContainer
+                                    active -> scheme.primary
+                                    else -> scheme.onSurfaceVariant
+                                }
                             )
                             Spacer(Modifier.width(6.dp))
                             Text(
                                 entry.label,
                                 style = MaterialTheme.typography.labelMedium,
-                                color = if (on) scheme.primary else scheme.onSurfaceVariant,
+                                color = when {
+                                    on -> scheme.onPrimaryContainer
+                                    active -> scheme.primary
+                                    else -> scheme.onSurfaceVariant
+                                },
                                 fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
                                 maxLines = 1
                             )

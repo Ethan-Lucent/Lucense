@@ -298,7 +298,7 @@ fun <T> SegmentedRow(
 private fun SegmentPill(text: String, isSelected: Boolean, glass: Boolean, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
-    val shape = RoundedCornerShape(if (glass) PILL_HEIGHT / 2 else 5.dp)
+    val shape = RoundedCornerShape(if (glass) PILL_HEIGHT / 2 else 6.dp)
     Box(
         Modifier
             .widthIn(min = PILL_MIN_WIDTH)
@@ -319,7 +319,15 @@ private fun SegmentPill(text: String, isSelected: Boolean, glass: Boolean, onCli
                             .background(Palette.Selected.copy(alpha = 0.55f))
                     }
                 } else {
-                    Modifier.clip(shape)
+                    Modifier
+                        .clip(shape)
+                        .then(
+                            if (isSelected && !glass) {
+                                Modifier.border(1.dp, Palette.SelectedBorder, shape)
+                            } else {
+                                Modifier
+                            }
+                        )
                 }
             )
             .background(
@@ -332,14 +340,18 @@ private fun SegmentPill(text: String, isSelected: Boolean, glass: Boolean, onCli
             .hoverable(interaction)
             .pointerHoverIcon(PointerIcon.Hand)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .padding(horizontal = 11.dp),
+            .padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text,
             style = MaterialTheme.typography.labelMedium,
-            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-            color = if (isSelected || hovered) Palette.Text else Palette.TextDim,
+            fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
+            color = when {
+                isSelected -> Palette.SelectedText
+                hovered -> Palette.Text
+                else -> Palette.TextDim
+            },
             maxLines = 1,
             softWrap = false,
             overflow = TextOverflow.Ellipsis

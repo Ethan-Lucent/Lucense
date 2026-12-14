@@ -5,6 +5,7 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.audio.AudioProcessingPipeline
 import androidx.media3.common.audio.AudioProcessor.AudioFormat
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.audio.TeeAudioProcessor
 import com.google.common.collect.ImmutableList
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -277,5 +278,197 @@ class MusicSpeedPitchProcessorTest {
         }
         assertTrue("Pipeline must produce audio after rapid effects changes (got $totalSamplesAfter samples)", totalSamplesAfter > 16_000)
         assertTrue("Output must be audible, not silent (energy=$totalEnergyAfter)", totalEnergyAfter > 10.0)
+    }
+
+    @Test
+    fun selectingNightcoreMidPlaybackWithFullDeckChainKeepsDrainingAndPlayingCleanly() {
+        val sampleRate = 48_000
+        MusicSpeedPitchProcessor.warmUp()
+        val speedPitch = MusicSpeedPitchProcessor()
+        val tone = ToneProcessor()
+        val noopSink = object : TeeAudioProcessor.AudioBufferSink {
+            override fun flush(sampleRateHz: Int, channelCount: Int, encoding: Int) = Unit
+            override fun handleBuffer(buffer: ByteBuffer) = Unit
+        }
+        val chain = MusicAudioProcessorChain(
+            speedPitch = speedPitch,
+            tone = tone,
+            tees = listOf(TeeAudioProcessor(noopSink), TeeAudioProcessor(noopSink))
+        )
+        val pipeline = AudioProcessingPipeline(ImmutableList.copyOf(chain.audioProcessors))
+        val outFmt = pipeline.configure(AudioFormat(sampleRate, 2, C.ENCODING_PCM_16BIT))
+        assertEquals(C.ENCODING_PCM_16BIT, outFmt.encoding)
+        pipeline.flush()
+
+        fun pump(blocks: Int, chunkFrames: Int): Pair<Int, Double> {
+            var samples = 0
+            var energy = 0.0
+            repeat(blocks) {
+                pipeline.queueInput(pcm16Sine(sampleRate, 2, chunkFrames, 440.0))
+                while (true) {
+                    val out = pipeline.output
+                    if (!out.hasRemaining()) break
+                    out.order(ByteOrder.nativeOrder())
+                    while (out.remaining() >= 2) {
+                        val s = out.short / 32_768.0
+                        samples++
+                        energy += s * s
+                    }
+                }
+            }
+            return samples to energy
+        }
+
+        fun applyDefaultAudioSinkSpeedTransition(speed: Float) {
+            // Mirrors DefaultAudioSink.handleBuffer -> drainToEndOfStream -> applyPlaybackParameters -> flush
+            pipeline.queueEndOfStream()
+            var safety = 0
+            while (!pipeline.isEnded && safety < 100) {
+                val tail = pipeline.output
+                if (tail.hasRemaining()) tail.position(tail.limit())
+                safety++
+            }
+            assertTrue("Full 4-processor pipeline must reach EOS cleanly during speed transition", pipeline.isEnded)
+            chain.applyPlaybackParameters(PlaybackParameters(speed, 1f))
+            pipeline.flush()
+        }
+
+        // 1. Normal playback
+        val (normalSamples, _) = pump(10, 1024)
+        assertTrue(normalSamples > 10_000)
+
+        // 2. Select Nightcore mid-song (pitch updated immediately; speed synced cleanly at checkpoint)
+        val nightcore = FxPreset.NIGHTCORE.state
+        speedPitch.setPitch(nightcore.pitchRatio)
+        // Media duration must still use 1.0x until DefaultAudioSink snapshots its checkpoint!
+        assertEquals(150_000_000L, chain.getMediaDuration(150_000_000L))
+        applyDefaultAudioSinkSpeedTransition(nightcore.speed)
+        assertEquals((1_000_000L * nightcore.speed).toLong(), chain.getMediaDuration(1_000_000L))
+
+        val (ncSamples, ncEnergy) = pump(20, 1024)
+        assertTrue("Nightcore must produce continuous audio (got $ncSamples samples)", ncSamples > 25_000)
+        assertTrue("Nightcore output must be audible (energy=$ncEnergy)", ncEnergy > 5.0)
+
+        // 3. Also test tiny buffers (e.g. 24 frames) and Slowed -> Nightcore -> Normal transitions
+        val (tinySamples, _) = pump(12, 24)
+        assertTrue("Tiny buffers in Nightcore must still drain cleanly", tinySamples > 0)
+
+        val slowed = FxPreset.SLOWED.state
+        speedPitch.setPitch(slowed.pitchRatio)
+        applyDefaultAudioSinkSpeedTransition(slowed.speed)
+        pump(10, 1024)
+
+        speedPitch.setPitch(nightcore.pitchRatio)
+        applyDefaultAudioSinkSpeedTransition(nightcore.speed)
+        val (ncAfterSlowed, ncEnergy2) = pump(20, 1024)
+        assertTrue("Nightcore after Slowed must keep playing (got $ncAfterSlowed)", ncAfterSlowed > 25_000)
+        assertTrue("Nightcore after Slowed must be audible (energy=$ncEnergy2)", ncEnergy2 > 5.0)
+    }
+
+    /**
+     * Exact regression test for the Samsung S24 Ultra AAC Nightcore freeze:
+     * DefaultAudioSink prepends an upstream processor (TrimmingAudioProcessor on AAC/MP3
+     * files with encoderDelay/encoderPadding) BEFORE MusicSpeedPitchProcessor. During
+     * drainToEndOfStream(), AudioProcessingPipeline calls downstream queueEndOfStream()
+     * on EVERY processData() pass once processor[0].isEnded() is true. Previously,
+     * Nightcore (the only preset where WSOLA is bypassed) re-emitted resampler flush
+     * frames on every repeated queueEndOfStream(), deadlocking drainToEndOfStream() forever.
+     */
+    @Test
+    fun nightcoreDrainsCleanlyWhenPrecededByUpstreamProcessorLikeTrimmingAudioProcessor() {
+        val sampleRate = 44_100
+        MusicSpeedPitchProcessor.warmUp()
+        val upstreamPassthrough = object : androidx.media3.common.audio.BaseAudioProcessor() {
+            override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat = inputAudioFormat
+            override fun queueInput(inputBuffer: ByteBuffer) {
+                val n = inputBuffer.remaining()
+                if (n == 0) return
+                replaceOutputBuffer(n).put(inputBuffer).flip()
+            }
+        }
+        val speedPitch = MusicSpeedPitchProcessor()
+        val tone = ToneProcessor()
+        val noopSink = object : TeeAudioProcessor.AudioBufferSink {
+            override fun flush(sampleRateHz: Int, channelCount: Int, encoding: Int) = Unit
+            override fun handleBuffer(buffer: ByteBuffer) = Unit
+        }
+        val chain = MusicAudioProcessorChain(
+            speedPitch = speedPitch,
+            tone = tone,
+            tees = listOf(TeeAudioProcessor(noopSink), TeeAudioProcessor(noopSink))
+        )
+        // Mirrors DefaultAudioSink's real pipeline: [TrimmingAudioProcessor, speedPitch, tone, tee1, tee2]
+        val pipeline = AudioProcessingPipeline(
+            ImmutableList.builder<androidx.media3.common.audio.AudioProcessor>()
+                .add(upstreamPassthrough)
+                .add(*chain.audioProcessors)
+                .build()
+        )
+        pipeline.configure(AudioFormat(sampleRate, 2, C.ENCODING_PCM_16BIT))
+        pipeline.flush()
+
+        fun pump(blocks: Int): Pair<Int, Double> {
+            var samples = 0
+            var energy = 0.0
+            repeat(blocks) {
+                pipeline.queueInput(pcm16Sine(sampleRate, 2, 1024, 440.0))
+                while (true) {
+                    val out = pipeline.output
+                    if (!out.hasRemaining()) break
+                    out.order(ByteOrder.nativeOrder())
+                    while (out.remaining() >= 2) {
+                        val s = out.short / 32_768.0
+                        samples++
+                        energy += s * s
+                    }
+                }
+            }
+            return samples to energy
+        }
+
+        // Exact mirror of DefaultAudioSink.drainToEndOfStream() with partial AudioTrack writes!
+        fun drainExactlyLikeDefaultAudioSink(maxBytesPerWrite: Int) {
+            var calls = 0
+            while (calls < 50) {
+                calls++
+                pipeline.queueEndOfStream()
+                while (!pipeline.isEnded) {
+                    val out = pipeline.output
+                    if (!out.hasRemaining()) break
+                    val take = minOf(out.remaining(), maxBytesPerWrite)
+                    out.position(out.position() + take)
+                    if (out.hasRemaining()) break
+                }
+                if (pipeline.isEnded) return
+            }
+            throw AssertionError("DefaultAudioSink.drainToEndOfStream() deadlocked after $calls iterations!")
+        }
+
+        // 1. Normal playback
+        assertTrue(pump(10).first > 10_000)
+
+        // 2. Switch to Nightcore (including already-active Nightcore params before drain, as in v1.60.2)
+        val nightcore = FxPreset.NIGHTCORE.state
+        speedPitch.setParameters(nightcore.speed, nightcore.pitchRatio)
+        pump(7)
+        drainExactlyLikeDefaultAudioSink(maxBytesPerWrite = 512)
+        chain.applyPlaybackParameters(PlaybackParameters(nightcore.speed, 1f))
+        pipeline.flush()
+
+        val (samplesAfterDrain, energyAfterDrain) = pump(20)
+        assertTrue("Nightcore must keep decoding/playing after drain (got $samplesAfterDrain)", samplesAfterDrain > 25_000)
+        assertTrue("Nightcore must output audible audio (energy=$energyAfterDrain)", energyAfterDrain > 5.0)
+
+        // 3. Cycle through Sped up -> Slowed+reverb -> Nightcore again with partial writes
+        for (preset in listOf(FxPreset.SPED_UP, FxPreset.SLOWED_REVERB, FxPreset.NIGHTCORE, FxPreset.NORMAL)) {
+            val st = preset.state
+            speedPitch.setPitch(st.pitchRatio)
+            drainExactlyLikeDefaultAudioSink(maxBytesPerWrite = 256)
+            chain.applyPlaybackParameters(PlaybackParameters(st.speed, 1f))
+            pipeline.flush()
+            val (s, e) = pump(12)
+            assertTrue("${preset.label} must produce audio after drain (got $s)", s > 10_000)
+            assertTrue("${preset.label} must be audible (energy=$e)", e > 2.0)
+        }
     }
 }

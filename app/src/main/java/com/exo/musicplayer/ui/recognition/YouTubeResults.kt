@@ -183,13 +183,13 @@ private fun YouTubeRow(
                                 .padding(horizontal = 4.dp, vertical = 1.dp)
                         ) {
                             Text(
-                                if (isPreviewing && preview.playing) {
+                                if (isPreviewing && preview.playing && !preview.loading) {
                                     YouTubeFormat.duration(preview.secondsPlayed) + " / " +
                                         YouTubeFormat.duration(seconds)
                                 } else {
                                     YouTubeFormat.duration(seconds)
                                 },
-                                style = MaterialTheme.typography.labelSmall,
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                                 fontWeight = FontWeight.Medium,
                                 color = Color.White
                             )

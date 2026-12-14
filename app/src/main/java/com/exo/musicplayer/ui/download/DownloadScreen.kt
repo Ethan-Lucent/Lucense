@@ -1,8 +1,11 @@
 package com.exo.musicplayer.ui.download
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -11,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -223,10 +227,10 @@ fun DownloadScreen(
                             ) {
                                 Text("Quality", style = MaterialTheme.typography.bodySmall)
                                 DownloadQuality.entries.forEach { option ->
-                                    FilterChip(
+                                    DownloadOptionPill(
+                                        label = option.label,
                                         selected = option == quality,
-                                        onClick = { onQualityChange(option) },
-                                        label = { Text(option.label) }
+                                        onClick = { onQualityChange(option) }
                                     )
                                 }
                             }
@@ -246,10 +250,10 @@ fun DownloadScreen(
                                     modifier = Modifier.align(Alignment.CenterVertically)
                                 )
                                 DownloadFormat.entries.forEach { option ->
-                                    FilterChip(
+                                    DownloadOptionPill(
+                                        label = option.label,
                                         selected = option == format,
-                                        onClick = { onFormatChange(option) },
-                                        label = { Text(option.label) }
+                                        onClick = { onFormatChange(option) }
                                     )
                                 }
                             }
@@ -286,61 +290,62 @@ fun DownloadScreen(
         Spacer(Modifier.height(14.dp))
 
         if (state.busy) {
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                modifier = Modifier
+            Column(
+                Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
+                    .liquidGlassSurface(shape = RoundedCornerShape(18.dp), highlighted = true)
+                    .padding(16.dp)
             ) {
-                Column(Modifier.padding(16.dp)) {
-                    if (state.queueSize > 1) {
-                        Text(
-                            "Song ${state.queuePosition} of ${state.queueSize}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Spacer(Modifier.height(8.dp))
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                        Spacer(Modifier.width(12.dp))
-                        Text(text = state.stage, style = MaterialTheme.typography.bodyMedium)
-                    }
-                    if (state.percent > 0f) {
-                        Spacer(Modifier.height(12.dp))
-                        LinearProgressIndicator(
-                            progress = { (state.percent / 100f).coerceIn(0f, 1f) },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = buildString {
-                                append("${state.percent.roundToInt()}%")
-                                if (state.etaSeconds > 0) append("  ·  ${state.etaSeconds}s left")
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    state.title?.let {
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            text = it,
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    state.note?.let {
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = it,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
+                if (state.queueSize > 1) {
+                    Text(
+                        "Song ${state.queuePosition} of ${state.queueSize}",
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Text(text = state.stage, style = MaterialTheme.typography.bodyMedium)
+                }
+                if (state.percent > 0f) {
+                    Spacer(Modifier.height(12.dp))
+                    LinearProgressIndicator(
+                        progress = { (state.percent / 100f).coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = buildString {
+                            append("${state.percent.roundToInt()}%")
+                            val eta = state.etaLabel?.takeIf { it.isNotBlank() }
+                                ?: com.exo.musicplayer.data.download.DownloadEtaTracker.formatEta(state.etaSeconds)
+                                    .takeIf { it.isNotEmpty() }
+                            if (eta != null) append("  ·  $eta")
+                        },
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                state.title?.let {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                state.note?.let {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
                 }
             }
         }
@@ -417,6 +422,33 @@ fun DownloadScreen(
 }
 
 @Composable
+private fun DownloadOptionPill(label: String, selected: Boolean, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(16.dp)
+    Box(
+        modifier = Modifier
+            .heightIn(min = 36.dp)
+            .clip(shape)
+            .background(if (selected) scheme.primaryContainer else scheme.surfaceContainerLow)
+            .border(
+                width = if (selected) 0.7.dp else 0.6.dp,
+                color = if (selected) scheme.primary.copy(alpha = 0.40f) else scheme.outlineVariant.copy(alpha = 0.30f),
+                shape = shape
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 13.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Medium,
+            color = if (selected) scheme.onPrimaryContainer else scheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
 private fun OptionToggleRow(
     title: String,
     note: String,
@@ -445,14 +477,13 @@ private fun DownloadQueueRow(
     canRetry: Boolean,
     onRetry: () -> Unit
 ) {
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-        modifier = Modifier
+    Column(
+        Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 4.dp)
+            .liquidGlassSurface(shape = RoundedCornerShape(14.dp), highlighted = !entry.done)
+            .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
-        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 when {
                     !entry.done -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -479,8 +510,16 @@ private fun DownloadQueueRow(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        entry.status,
-                        style = MaterialTheme.typography.labelSmall,
+                        buildString {
+                            append(entry.status)
+                            if (!entry.done && entry.percent > 0f && entry.percent < 100f) {
+                                append(" · ${entry.percent.roundToInt()}%")
+                            }
+                            if (!entry.done && !entry.etaLabel.isNullOrBlank()) {
+                                append(" · ${entry.etaLabel}")
+                            }
+                        },
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                         color = if (entry.failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
@@ -509,5 +548,4 @@ private fun DownloadQueueRow(
                 )
             }
         }
-    }
 }

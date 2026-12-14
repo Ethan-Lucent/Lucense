@@ -1256,12 +1256,12 @@ internal fun Chip(text: String, selected: Boolean = false, onClick: () -> Unit) 
                     // A bead of glass, brighter for the one chosen.
                     Modifier
                         .glassChip(RoundedCornerShape(50), fill = if (selected) 0.16f else if (hovered) 0.12f else 0.05f)
-                        .then(if (selected) Modifier.border(1.dp, Palette.Accent, RoundedCornerShape(50)) else Modifier)
+                        .then(if (selected) Modifier.border(1.dp, Palette.SelectedBorder, RoundedCornerShape(50)) else Modifier)
                 } else {
                     Modifier
                         .clip(RoundedCornerShape(14.dp))
                         .background(if (selected) Palette.Selected else if (hovered) Palette.Hover else Palette.Content)
-                        .border(1.dp, if (selected) Palette.Accent else Palette.Line, RoundedCornerShape(14.dp))
+                        .border(1.dp, if (selected) Palette.SelectedBorder else Palette.Line, RoundedCornerShape(14.dp))
                 }
             )
             .hoverable(interaction)
@@ -1271,8 +1271,12 @@ internal fun Chip(text: String, selected: Boolean = false, onClick: () -> Unit) 
         Text(
             text,
             style = MaterialTheme.typography.labelLarge,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            color = if (selected || hovered) Palette.Text else Palette.TextDim,
+            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+            color = when {
+                selected -> Palette.SelectedText
+                hovered -> Palette.Text
+                else -> Palette.TextDim
+            },
             maxLines = 1
         )
     }

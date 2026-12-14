@@ -441,8 +441,10 @@ internal fun SongRow(track: DiscoverTrack, shared: DiscoverShared, showArtist: B
                 when {
                     failed -> "The preview couldn't be played"
                     previewing && shared.preview.loading -> "Loading the preview…"
-                    previewing && shared.preview.playing ->
-                        "Preview · ${YouTubeFormat.duration(shared.preview.secondsPlayed)} of 0:30"
+                    previewing && shared.preview.playing -> {
+                        val total = shared.preview.durationSeconds.takeIf { it > 0 } ?: 30
+                        "Preview · ${YouTubeFormat.duration(shared.preview.secondsPlayed)} / ${YouTubeFormat.duration(total)}"
+                    }
                     previewing && shared.preview.ended -> "Preview finished · tap to hear it again"
                     previewing && shared.preview.paused -> "Preview paused · tap to carry on"
                     else -> listOfNotNull(
@@ -459,7 +461,7 @@ internal fun SongRow(track: DiscoverTrack, shared: DiscoverShared, showArtist: B
                         }
                     ).joinToString(" · ")
                 },
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                 color = if (failed || queued == QueuedDownload.FAILED) MaterialTheme.colorScheme.error
                 else MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,

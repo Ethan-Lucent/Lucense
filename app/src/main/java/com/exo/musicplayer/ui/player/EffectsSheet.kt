@@ -8,6 +8,7 @@ import com.exo.musicplayer.data.audio.EqPreset
 import com.exo.musicplayer.data.audio.matchingEqPreset
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -44,6 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.exo.musicplayer.playback.AudioFxState
 import com.exo.musicplayer.ui.common.LineSlider
+import com.exo.musicplayer.ui.theme.liquidGlassSurface
 import com.exo.musicplayer.playback.AudioOutput
 import com.exo.musicplayer.playback.ToneProcessor
 import com.exo.musicplayer.playback.FxPreset
@@ -250,7 +253,7 @@ fun EffectsSheet(
             Spacer(Modifier.weight(1f))
             Text(
                 text = "%.2f×".format(state.speed),
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                 color = MaterialTheme.colorScheme.primary
             )
         }
@@ -383,12 +386,12 @@ fun EffectsSheet(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     com.exo.musicplayer.data.audio.AutoEqPresets.builtIn.forEach { profile ->
-                        androidx.compose.material3.FilterChip(
+                        PresetChip(
+                            label = profile.name,
                             selected = false,
                             onClick = {
                                 profile.gains.forEachIndexed { idx, gain -> controls.onEqBand(idx, gain) }
-                            },
-                            label = { Text(profile.name, maxLines = 1) }
+                            }
                         )
                     }
                 }
@@ -429,13 +432,13 @@ private fun OutputRow(output: AudioOutput, selected: Boolean, onClick: () -> Uni
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
-            .background(
-                if (selected) MaterialTheme.colorScheme.primaryContainer
-                else MaterialTheme.colorScheme.surfaceVariant
+            .liquidGlassSurface(
+                shape = RoundedCornerShape(12.dp),
+                highlighted = selected,
+                selected = selected
             )
-            .padding(horizontal = 14.dp, vertical = 11.dp),
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
@@ -456,6 +459,7 @@ private fun OutputRow(output: AudioOutput, selected: Boolean, onClick: () -> Uni
         Text(
             text = output.name,
             style = MaterialTheme.typography.bodyMedium,
+            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             color = if (selected) {
@@ -470,7 +474,7 @@ private fun OutputRow(output: AudioOutput, selected: Boolean, onClick: () -> Uni
                 Icons.Default.Check,
                 contentDescription = "Selected",
                 modifier = Modifier.size(18.dp),
-                tint = MaterialTheme.colorScheme.onPrimaryContainer
+                tint = MaterialTheme.colorScheme.primary
             )
         }
     }
@@ -488,7 +492,7 @@ private fun LabelRow(label: String, value: String) {
         )
         Text(
             value,
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
             color = MaterialTheme.colorScheme.primary
         )
     }
@@ -496,24 +500,28 @@ private fun LabelRow(label: String, value: String) {
 
 @Composable
 private fun PresetChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(20.dp)
     Box(
         Modifier
-            .clip(RoundedCornerShape(20.dp))
-            .background(
-                if (selected) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.surfaceVariant
+            .heightIn(min = 40.dp)
+            .clip(shape)
+            .background(if (selected) scheme.primaryContainer else scheme.surfaceContainerLow)
+            .border(
+                width = if (selected) 0.7.dp else 0.6.dp,
+                color = if (selected) scheme.primary.copy(alpha = 0.40f) else scheme.outlineVariant.copy(alpha = 0.30f),
+                shape = shape
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 9.dp)
+            .padding(horizontal = 16.dp, vertical = 9.dp),
+        contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelLarge,
-            color = if (selected) {
-                MaterialTheme.colorScheme.onPrimary
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            }
+            fontWeight = FontWeight.Medium,
+            color = if (selected) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+            maxLines = 1
         )
     }
 }

@@ -1078,13 +1078,13 @@ internal fun glassLights(accent: Color, base: Color, light: Boolean, colourful: 
     val baseLightness = toOklch(base).first
     // The accent's own colour, held down; a grey accent keeps a grey glow.
     val cap = when {
-        colourful -> if (light) 0.13 else 0.17
-        else -> if (light) 0.10 else 0.14
+        colourful -> if (light) 0.128 else 0.165
+        else -> if (light) 0.098 else 0.138
     }
     val chroma = (accentChroma * 0.95).coerceIn(min(accentChroma, 0.04), cap)
     // On a light theme the glow sits just under the page's own lightness, so the dark words keep their contrast.
-    val bright = if (light) (baseLightness - 0.08).coerceIn(0.8, 0.9) else 0.53
-    val soft = if (light) (bright + 0.03).coerceAtMost(0.93) else 0.46
+    val bright = if (light) (baseLightness - 0.08).coerceIn(0.8, 0.9) else 0.50
+    val soft = if (light) (bright + 0.03).coerceAtMost(0.93) else 0.44
     if (colourful) {
         return listOf(
             fromOklch(bright, chroma, hue),

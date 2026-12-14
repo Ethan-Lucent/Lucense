@@ -1,11 +1,12 @@
 package com.exo.musicplayer.data.youtube
 
 import com.exo.musicplayer.data.net.Http
+import com.exo.musicplayer.data.net.HttpTally
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -47,26 +48,90 @@ class PipedYouTubeBackend(
             val encoded = URLEncoder.encode(query.trim(), "UTF-8")
             val now = clock()
             val ordered = orderedCandidates(now)
-            for (instance in ordered) {
-                val body = fetch("$instance/search?q=$encoded&filter=videos")
-                if (body == null) {
-                    deadUntil[instance] = now + cooldownMs
-                    preferred.compareAndSet(instance, null)
-                    continue
-                }
-                val parsed = parse(body, limit)
-                if (parsed == null) {
-                    // Non-JSON or error page (e.g. Cloudflare HTML): treat as unhealthy.
-                    deadUntil[instance] = now + cooldownMs
-                    preferred.compareAndSet(instance, null)
-                    continue
-                }
-                deadUntil.remove(instance)
-                preferred.set(instance)
-                if (parsed.isNotEmpty()) return@withContext parsed
+            if (ordered.isEmpty()) return@withContext emptyList()
+
+            val pref = preferred.get()
+            if (pref != null && ordered.firstOrNull() == pref) {
+                val hits = fetchSearchFrom(pref, encoded, limit, now)
+                if (!hits.isNullOrEmpty()) return@withContext hits
             }
-            emptyList()
+
+            val remaining = ordered.filter { it != pref }
+            if (remaining.isEmpty()) return@withContext emptyList()
+            if (remaining.size == 1) {
+                return@withContext fetchSearchFrom(remaining.first(), encoded, limit, now).orEmpty()
+            }
+
+            raceFirstNonEmpty(remaining, isMatch = { it.isNotEmpty() }) { instance ->
+                fetchSearchFrom(instance, encoded, limit, now)
+            }.orEmpty()
         }
+
+    /**
+     * Races blocking HTTP lookups across [candidates] and returns the moment the first
+     * non-null (and non-empty, for lists) result arrives, immediately abandoning all
+     * losing sockets via [HttpTally.abandon] instead of waiting for slow timeouts.
+     */
+    private suspend fun <T> raceFirstNonEmpty(
+        candidates: List<String>,
+        isMatch: (T) -> Boolean = { true },
+        block: (String) -> T?
+    ): T? {
+        val tally = HttpTally()
+        val winner = Channel<T?>(Channel.UNLIMITED)
+        val jobs = candidates.map { candidate ->
+            RACE_SCOPE.launch(Dispatchers.IO + Http.counting(tally)) {
+                val result = try {
+                    block(candidate)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    null
+                }
+                winner.trySend(result)
+            }
+        }
+        return try {
+            var resolved: T? = null
+            repeat(candidates.size) {
+                val candidate = winner.receive()
+                if (candidate != null && isMatch(candidate) && resolved == null) {
+                    resolved = candidate
+                    tally.abandon()
+                    jobs.forEach { it.cancel() }
+                    return resolved
+                }
+            }
+            resolved
+        } finally {
+            tally.abandon()
+            jobs.forEach { it.cancel() }
+        }
+    }
+
+    private fun fetchSearchFrom(
+        instance: String,
+        encodedQuery: String,
+        limit: Int,
+        now: Long
+    ): List<YouTubeVideo>? {
+        val body = fetch("$instance/search?q=$encodedQuery&filter=videos")
+        if (body == null) {
+            deadUntil[instance] = now + cooldownMs
+            preferred.compareAndSet(instance, null)
+            return null
+        }
+        val parsed = parse(body, limit)
+        if (parsed == null) {
+            // Non-JSON or error page (e.g. Cloudflare HTML): treat as unhealthy.
+            deadUntil[instance] = now + cooldownMs
+            preferred.compareAndSet(instance, null)
+            return null
+        }
+        deadUntil.remove(instance)
+        preferred.set(instance)
+        return parsed
+    }
 
     private fun orderedCandidates(now: Long): List<String> {
         val pref = preferred.get()
@@ -145,31 +210,7 @@ class PipedYouTubeBackend(
             if (remaining.isEmpty()) return@withContext null
             if (remaining.size == 1) return@withContext fetchStreamFrom(remaining.first(), videoId, proxy, now)
 
-            coroutineScope {
-                val winner = Channel<String?>(Channel.UNLIMITED)
-                val jobs = remaining.map { instance ->
-                    launch(Dispatchers.IO) {
-                        val found = try {
-                            fetchStreamFrom(instance, videoId, proxy, now)
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (_: Throwable) {
-                            null
-                        }
-                        winner.trySend(found)
-                    }
-                }
-                var resolved: String? = null
-                repeat(remaining.size) {
-                    val candidate = winner.receive()
-                    if (candidate != null && resolved == null) {
-                        resolved = candidate
-                        jobs.forEach { it.cancel() }
-                        return@coroutineScope resolved
-                    }
-                }
-                resolved
-            }
+            raceFirstNonEmpty(remaining) { instance -> fetchStreamFrom(instance, videoId, proxy, now) }
         }
 
     private fun fetchStreamFrom(instance: String, videoId: String, proxy: Proxy?, now: Long): String? {
@@ -224,9 +265,10 @@ class PipedYouTubeBackend(
     }.getOrNull()
 
     private companion object {
+        val RACE_SCOPE = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         const val DEFAULT_COOLDOWN_MS = 10L * 60 * 1000
-        val LIMITS = Http.Limits(connectMs = 1_500, readMs = 2_400)
-        val STREAM_LIMITS = Http.Limits(connectMs = 1_500, readMs = 2_200)
+        val LIMITS = Http.Limits(connectMs = 1_200, readMs = 1_800)
+        val STREAM_LIMITS = Http.Limits(connectMs = 1_200, readMs = 1_800)
 
         /**
          * Confirmed answering `search?filter=videos` with valid JSON;

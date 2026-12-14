@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.exo.musicplayer.data.db.Track
+import com.exo.musicplayer.data.download.DownloadEtaTracker
 import com.exo.musicplayer.data.download.DownloadOutcome
 import com.exo.musicplayer.data.download.DownloadQuality
 import com.exo.musicplayer.data.download.LinkResolver
@@ -44,6 +45,8 @@ data class DownloadUiState(
     val stage: String = "",
     val percent: Float = 0f,
     val etaSeconds: Long = 0L,
+    /** Smoothed, human-readable ETA (e.g. "1m 14s left", "< 5s left"), hidden during conversion/import. */
+    val etaLabel: String? = null,
     val title: String? = null,
     val message: String? = null,
     val isError: Boolean = false,
@@ -63,6 +66,7 @@ data class DownloadQueueEntry(
     val status: String,
     val note: String? = null,
     val percent: Float = 0f,
+    val etaLabel: String? = null,
     val done: Boolean = false,
     val failed: Boolean = false,
     val request: DownloadRequest? = null
@@ -696,9 +700,18 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
             title = picked.title,
             note = picked.note,
             percent = 0f,
-            etaSeconds = 0L
+            etaSeconds = 0L,
+            etaLabel = null
         )
-        updateEntry(entryId) { it.copy(title = picked.title ?: it.title, status = "Downloading…", note = picked.note, percent = 0f) }
+        updateEntry(entryId) {
+            it.copy(
+                title = picked.title ?: it.title,
+                status = "Downloading…",
+                note = picked.note,
+                percent = 0f,
+                etaLabel = null
+            )
+        }
 
         // Resolve YouTube oEmbed title concurrently so it never delays download startup.
         val peekJob = directPeekUrl?.let { targetUrl ->
@@ -711,15 +724,24 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
             }
         }
 
+        val etaTracker = DownloadEtaTracker()
         val progress: (Float, Long, String) -> Unit = { percent, eta, line ->
-            val stage = if (line.contains("ExtractAudio", true) || line.contains("ffmpeg", true)) {
-                "Converting…"
-            } else {
-                "Downloading…"
+            val snap = etaTracker.onProgress(percent, eta, line)
+            if (snap != null) {
+                _state.value = _state.value.copy(
+                    percent = snap.percent,
+                    etaSeconds = snap.etaSeconds,
+                    etaLabel = snap.etaLabel,
+                    stage = snap.stage
+                )
+                updateEntry(entryId) {
+                    it.copy(
+                        status = snap.stage,
+                        percent = snap.percent,
+                        etaLabel = snap.etaLabel
+                    )
+                }
             }
-            val pct = percent.coerceIn(0f, 100f)
-            _state.value = _state.value.copy(percent = pct, etaSeconds = eta, stage = stage)
-            updateEntry(entryId) { it.copy(status = stage, percent = pct) }
         }
         val downloadResult = try {
             downloader.downloadAudio(picked.link, _quality.value, progress)
@@ -728,8 +750,13 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
         }
         return when (val outcome = downloadResult) {
             is DownloadOutcome.Done -> {
-                _state.value = _state.value.copy(stage = "Adding to library…", percent = 100f)
-                updateEntry(entryId) { it.copy(status = "Adding to library…", percent = 100f) }
+                _state.value = _state.value.copy(
+                    stage = "Adding to library…",
+                    percent = 100f,
+                    etaSeconds = 0L,
+                    etaLabel = null
+                )
+                updateEntry(entryId) { it.copy(status = "Adding to library…", percent = 100f, etaLabel = null) }
                 val result = importer.import(Uri.fromFile(outcome.file), sourceApp = "Download")
                 withContext(Dispatchers.IO) { runCatching { outcome.file.parentFile?.deleteRecursively() } }
                 when (result) {

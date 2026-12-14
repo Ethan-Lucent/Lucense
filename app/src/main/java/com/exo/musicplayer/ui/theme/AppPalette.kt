@@ -394,31 +394,31 @@ enum class AppPalette(
     ),
     ULTRAVIOLET(
         label = "Ultraviolet",
-        swatch = Color(0xFFB885F8),
-        accent = Color(0xFFB885F8),
+        swatch = Color(0xFFB66EFF),
+        accent = Color(0xFFB66EFF),
         starsByDefault = true,
         light = schemeFrom(ThemeSpec("ULTRAVIOLET_LIGHT", "Ultraviolet Light", "Ultraviolet", true, "Lucent Audio", 0xFF7A42C8, 0xFFEBE6F4, 0xFFF5F1FA, 0xFFFCF9FF, 0xFFEFEAF7, 0xFFE2DBEE, 0xFFD1C7E2, 0xFF20172E, 0xFF524566, 0xFF675A7B)),
-        dark = schemeFrom(ThemeSpec("ULTRAVIOLET_DARK", "Ultraviolet", "Ultraviolet", false, "Lucent Audio", 0xFFB885F8, 0xFF0C0914, 0xFF130F1D, 0xFF151120, 0xFF201A2F, 0xFF2B2638, 0xFF3A3449, 0xFFF3EAFF, 0xFFC2B4DA, 0xFF9889B3)),
+        dark = schemeFrom(ThemeSpec("ULTRAVIOLET_DARK", "Ultraviolet", "Ultraviolet", false, "Lucent Audio", 0xFFB66EFF, 0xFF0C0914, 0xFF130F1D, 0xFF151120, 0xFF201A2F, 0xFF2B2638, 0xFF3A3449, 0xFFF3EAFF, 0xFFC2B4DA, 0xFF9889B3)),
         credit = "Lucent Audio",
         publishedFamily = true
     ),
     EMERALD(
         label = "Emerald",
-        swatch = Color(0xFF3BC998),
-        accent = Color(0xFF3BC998),
+        swatch = Color(0xFF1BE09B),
+        accent = Color(0xFF1BE09B),
         starsByDefault = true,
         light = schemeFrom(ThemeSpec("EMERALD_LIGHT", "Emerald Light", "Emerald", true, "Lucent Audio", 0xFF0A7855, 0xFFE3EFEA, 0xFFEFF7F3, 0xFFF8FCFA, 0xFFEBF4F0, 0xFFDCEAE4, 0xFFC8DCD4, 0xFF12261F, 0xFF415E54, 0xFF547268)),
-        dark = schemeFrom(ThemeSpec("EMERALD_DARK", "Emerald", "Emerald", false, "Lucent Audio", 0xFF3BC998, 0xFF07110E, 0xFF0E1A16, 0xFF101E19, 0xFF192B25, 0xFF233831, 0xFF324B42, 0xFFE8FFF6, 0xFFA8C8BC, 0xFF7F9F93)),
+        dark = schemeFrom(ThemeSpec("EMERALD_DARK", "Emerald", "Emerald", false, "Lucent Audio", 0xFF1BE09B, 0xFF07110E, 0xFF0E1A16, 0xFF101E19, 0xFF192B25, 0xFF233831, 0xFF324B42, 0xFFE8FFF6, 0xFFA8C8BC, 0xFF7F9F93)),
         credit = "Lucent Audio",
         publishedFamily = true
     ),
     VELVET(
         label = "Velvet",
-        swatch = Color(0xFFEE84BA),
-        accent = Color(0xFFEE84BA),
+        swatch = Color(0xFFFF4DA6),
+        accent = Color(0xFFFF4DA6),
         starsByDefault = true,
         light = schemeFrom(ThemeSpec("VELVET_LIGHT", "Velvet Light", "Velvet", true, "Lucent Audio", 0xFFBD3E7F, 0xFFF3E6EC, 0xFFFAF0F4, 0xFFFFF9FB, 0xFFF5E9EE, 0xFFE9DAE1, 0xFFDAC6CF, 0xFF2C1720, 0xFF624552, 0xFF775966)),
-        dark = schemeFrom(ThemeSpec("VELVET_DARK", "Velvet", "Velvet", false, "Lucent Audio", 0xFFEE84BA, 0xFF120B0E, 0xFF1B1216, 0xFF1E1418, 0xFF2A1E23, 0xFF37282F, 0xFF49373F, 0xFFFFEFF5, 0xFFD0B0BC, 0xFFA48591)),
+        dark = schemeFrom(ThemeSpec("VELVET_DARK", "Velvet", "Velvet", false, "Lucent Audio", 0xFFFF4DA6, 0xFF120B0E, 0xFF1B1216, 0xFF1E1418, 0xFF2A1E23, 0xFF37282F, 0xFF49373F, 0xFFFFEFF5, 0xFFD0B0BC, 0xFFA48591)),
         credit = "Lucent Audio",
         publishedFamily = true
     ),
@@ -457,16 +457,34 @@ internal fun schemeFrom(spec: ThemeSpec): ColorScheme {
     val page = Color(spec.content)
     val up = Color(spec.raised)
     val words = Color(spec.text)
+    // Subtle, non-muddy container tint (extra restrained when a warm yellow/gold accent
+    // sits on a cool slate dark surface, preventing muddy brown slabs).
+    val warmOnCool = !spec.light && a.red > 0.75f && a.green > 0.55f && a.blue < 0.45f && up.blue > up.red
+    val accentMix = when {
+        spec.light -> 0.13f
+        warmOnCool -> 0.10f
+        else -> 0.15f
+    }
     val container = Color(
-        red = up.red * 0.72f + a.red * 0.28f,
-        green = up.green * 0.72f + a.green * 0.28f,
-        blue = up.blue * 0.72f + a.blue * 0.28f
+        red = up.red * (1f - accentMix) + a.red * accentMix,
+        green = up.green * (1f - accentMix) + a.green * accentMix,
+        blue = up.blue * (1f - accentMix) + a.blue * accentMix
     )
+    // Softly accent-harmonized ink on dark selected containers instead of glaring bold white.
+    val onContainer = if (!spec.light) {
+        Color(
+            red = a.red * 0.45f + words.red * 0.55f,
+            green = a.green * 0.45f + words.green * 0.55f,
+            blue = a.blue * 0.45f + words.blue * 0.55f
+        )
+    } else {
+        words
+    }
     val onAccent = Color(ThemeSpecs.contrastingInk(spec.accent.toInt()))
     return if (!spec.light) {
         darkColorScheme(
             primary = a, onPrimary = onAccent,
-            primaryContainer = container, onPrimaryContainer = words,
+            primaryContainer = container, onPrimaryContainer = onContainer,
             secondary = Color(spec.textDim), onSecondary = Color(spec.base),
             secondaryContainer = up, onSecondaryContainer = words,
             tertiary = a, onTertiary = onAccent,
@@ -482,7 +500,7 @@ internal fun schemeFrom(spec: ThemeSpec): ColorScheme {
     } else {
         lightColorScheme(
             primary = a, onPrimary = onAccent,
-            primaryContainer = container, onPrimaryContainer = words,
+            primaryContainer = container, onPrimaryContainer = onContainer,
             secondary = Color(spec.textDim), onSecondary = Color.White,
             secondaryContainer = up, onSecondaryContainer = words,
             tertiary = a, onTertiary = onAccent,

@@ -579,15 +579,15 @@ private fun RailRow(
                 .then(
                     when {
                         shine -> Modifier.border(1.dp, accent.copy(alpha = 0.65f), shape)
-                        selected -> Modifier.border(1.dp, accent.copy(alpha = 0.28f), shape)
+                        selected -> Modifier.border(1.dp, accent.copy(alpha = 0.24f), shape)
                         else -> Modifier
                     }
                 )
                 .drawWithContent {
                     drawContent()
                     if (selected) {
-                        val barW = 3.dp.toPx()
-                        val barH = minOf(size.height * 0.56f, 16.dp.toPx())
+                        val barW = 2.5.dp.toPx()
+                        val barH = minOf(size.height * 0.48f, 15.dp.toPx())
                         drawRoundRect(
                             color = accent,
                             topLeft = Offset(2.dp.toPx(), (size.height - barH) * 0.5f),
@@ -635,8 +635,12 @@ private fun RailRow(
                 Text(
                     label,
                     style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (selected || hovered) Palette.Text else Palette.TextDim
+                    fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                    color = when {
+                        selected -> Palette.SelectedText
+                        hovered -> Palette.Text
+                        else -> Palette.TextDim
+                    }
                 )
             }
         }
