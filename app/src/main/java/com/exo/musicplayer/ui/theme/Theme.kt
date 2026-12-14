@@ -329,13 +329,17 @@ private fun starTint(primary: Color): Color = Color(
     alpha = 1f
 )
 
-/** The scheme with another accent, its container mixed from the raised surface as the palettes mix theirs. */
+/** The scheme with another accent, its container mixed cleanly from the raised surface. */
 private fun ColorScheme.withAccent(accent: Color): ColorScheme {
+    val isDark = background.luminance() < 0.5f
     val on = if (accent.luminance() > 0.4f) Color(0xFF15131A) else Color.White
+    val container = lerp(surfaceContainerHigh, accent, if (isDark) 0.14f else 0.13f)
+    val onContainer = if (isDark) lerp(onSurface, accent, 0.42f) else onSurface
     return copy(
         primary = accent,
         onPrimary = on,
-        primaryContainer = lerp(surfaceContainerHigh, accent, 0.28f),
+        primaryContainer = container,
+        onPrimaryContainer = onContainer,
         tertiary = accent,
         onTertiary = on,
         inversePrimary = accent,

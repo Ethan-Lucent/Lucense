@@ -27,11 +27,14 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -909,7 +912,8 @@ private fun AppScaffold(
                         state = state,
                         onExpand = { playerOpen = true },
                         onTogglePlayPause = viewModel::togglePlayPause,
-                        onNext = { viewModel.next() }
+                        onNext = { viewModel.next() },
+                        onPrevious = { viewModel.previous() }
                     )
                     LucenseBottomDock(
                         activeTab = tab,
@@ -2168,13 +2172,13 @@ private fun LucenseBottomDock(
     val isDark = scheme.surface.luminance() < 0.5f
     val container = scheme.surfaceContainerLowest.copy(
         alpha = when {
-            translucent && isDark -> 0.86f
-            translucent -> 0.92f
+            translucent && isDark -> 0.90f
+            translucent -> 0.94f
             isDark -> 0.96f
             else -> 0.98f
         }
     )
-    val topHairline = if (isDark) Color.White.copy(alpha = 0.08f) else scheme.outlineVariant.copy(alpha = 0.35f)
+    val topHairline = if (isDark) Color.White.copy(alpha = 0.07f) else scheme.outlineVariant.copy(alpha = 0.35f)
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -2190,67 +2194,57 @@ private fun LucenseBottomDock(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(60.dp)
-                .padding(horizontal = 6.dp),
+                .height(56.dp)
+                .padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Tab.entries.forEach { entry ->
                 val selected = activeTab == entry
-                val pillBg by animateColorAsState(
-                    targetValue = if (selected) scheme.primary.copy(alpha = if (isDark) 0.20f else 0.14f) else Color.Transparent,
-                    animationSpec = tween(180),
-                    label = "dockPill"
-                )
                 val contentColor by animateColorAsState(
-                    targetValue = if (selected) scheme.primary else scheme.onSurfaceVariant.copy(alpha = 0.72f),
+                    targetValue = if (selected) {
+                        scheme.primary
+                    } else {
+                        scheme.onSurfaceVariant.copy(alpha = if (isDark) 0.55f else 0.65f)
+                    },
                     animationSpec = tween(180),
                     label = "dockFg"
+                )
+                val iconScale by animateFloatAsState(
+                    targetValue = if (selected) 1.08f else 0.94f,
+                    animationSpec = spring(dampingRatio = 0.55f, stiffness = 420f),
+                    label = "dockIconScale"
                 )
                 val interaction = remember { MutableInteractionSource() }
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .clip(RoundedCornerShape(14.dp))
+                        .height(52.dp)
+                        .clip(RoundedCornerShape(12.dp))
                         .clickable(
                             interactionSource = interaction,
                             indication = null,
                             onClick = { onSelect(entry) }
                         )
-                        .padding(vertical = 5.dp),
+                        .padding(vertical = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
-                    Box(
+                    Icon(
+                        imageVector = entry.icon,
+                        contentDescription = entry.label,
+                        tint = contentColor,
                         modifier = Modifier
-                            .width(42.dp)
-                            .height(28.dp)
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(pillBg)
-                            .then(
-                                if (selected) {
-                                    Modifier.border(
-                                        0.6.dp,
-                                        scheme.primary.copy(alpha = 0.38f),
-                                        RoundedCornerShape(999.dp)
-                                    )
-                                } else {
-                                    Modifier
-                                }
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = entry.icon,
-                            contentDescription = entry.label,
-                            tint = contentColor,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    Spacer(Modifier.height(2.dp))
+                            .size(21.dp)
+                            .graphicsLayer {
+                                scaleX = iconScale
+                                scaleY = iconScale
+                            }
+                    )
+                    Spacer(Modifier.height(3.dp))
                     Text(
                         text = entry.label,
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.sp,
+                            fontSize = 10.5.sp,
                             lineHeight = 12.sp,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                             letterSpacing = 0.sp

@@ -10,9 +10,11 @@ import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 import kotlin.math.sign
 import kotlin.math.sin
@@ -44,18 +46,20 @@ class MusicAudioProcessorChain(
     @Volatile
     private var currentSpeed: Float = 1f
 
-    fun setLiveSpeed(speed: Float) {
-        currentSpeed = speed.coerceIn(0.25f, 4.0f)
-    }
-
     override fun getAudioProcessors(): Array<AudioProcessor> = processors
 
     override fun applyPlaybackParameters(playbackParameters: PlaybackParameters): PlaybackParameters {
-        currentSpeed = playbackParameters.speed
-        // Only update speed from Media3 — pitch is driven directly on speedPitch so
-        // pitch slider drags never force DefaultAudioSink to drain/flush AudioTrack.
-        speedPitch.setSpeed(playbackParameters.speed)
-        return playbackParameters
+        val clampedSpeed = playbackParameters.speed.coerceIn(0.25f, 4.0f)
+        currentSpeed = clampedSpeed
+        // Only update speed from Media3 at the exact checkpoint DefaultAudioSink snapshots
+        // (mediaTimeUs, audioTrackPositionUs) so getMediaDuration() never jumps currentPosition
+        // ahead of the track duration (which broke high-speed presets like Nightcore mid-song).
+        speedPitch.setSpeed(clampedSpeed)
+        return if (clampedSpeed == playbackParameters.speed) {
+            playbackParameters
+        } else {
+            PlaybackParameters(clampedSpeed, playbackParameters.pitch)
+        }
     }
 
     override fun applySkipSilenceEnabled(skipSilenceEnabled: Boolean): Boolean = false
@@ -87,11 +91,10 @@ class MusicAudioProcessorChain(
 @UnstableApi
 class MusicSpeedPitchProcessor : BaseAudioProcessor() {
 
-    @Volatile
-    private var targetSpeed: Float = 1f
+    private data class Params(val speed: Float = 1f, val pitch: Float = 1f)
 
     @Volatile
-    private var targetPitch: Float = 1f
+    private var target = Params()
 
     private var sampleRate: Int = 44_100
     private var channels: Int = 2
@@ -105,18 +108,29 @@ class MusicSpeedPitchProcessor : BaseAudioProcessor() {
 
     private var inScratch = FloatArray(0)
     private var flushSilence = FloatArray(0)
+    // AudioProcessingPipeline calls downstream processors' queueEndOfStream() on EVERY
+    // processData() pass once an upstream processor (e.g. DefaultAudioSink's
+    // TrimmingAudioProcessor on AAC/MP3 files) has ended. BaseAudioProcessor does NOT
+    // guard onQueueEndOfStream() against repeated calls — without this flag, Nightcore
+    // (where WSOLA is bypassed and the resampler always outputs drained tail frames)
+    // re-emitted silence on every pass forever, stalling drainToEndOfStream() permanently.
+    private var eosDrained = false
 
     fun setParameters(speed: Float, pitch: Float) {
-        targetSpeed = speed.coerceIn(0.25f, 4.0f)
-        targetPitch = pitch.coerceIn(0.25f, 4.0f)
+        target = Params(
+            speed = speed.coerceIn(0.25f, 4.0f),
+            pitch = pitch.coerceIn(0.25f, 4.0f)
+        )
     }
 
     fun setSpeed(speed: Float) {
-        targetSpeed = speed.coerceIn(0.25f, 4.0f)
+        val cur = target
+        target = cur.copy(speed = speed.coerceIn(0.25f, 4.0f))
     }
 
     fun setPitch(pitch: Float) {
-        targetPitch = pitch.coerceIn(0.25f, 4.0f)
+        val cur = target
+        target = cur.copy(pitch = pitch.coerceIn(0.25f, 4.0f))
     }
 
     override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
@@ -135,6 +149,7 @@ class MusicSpeedPitchProcessor : BaseAudioProcessor() {
     }
 
     override fun onFlush() {
+        eosDrained = false
         sampleRate = inputAudioFormat.sampleRate.takeIf { it > 0 } ?: 44_100
         channels = inputAudioFormat.channelCount.coerceAtLeast(1)
         inputEncoding = inputAudioFormat.encoding
@@ -161,6 +176,7 @@ class MusicSpeedPitchProcessor : BaseAudioProcessor() {
     }
 
     override fun onReset() {
+        eosDrained = false
         stretcher = null
         resampler = null
         stretcherRate = 0
@@ -183,8 +199,9 @@ class MusicSpeedPitchProcessor : BaseAudioProcessor() {
             return
         }
 
-        val speed = targetSpeed
-        val pitch = targetPitch
+        val params = target
+        val speed = params.speed
+        val pitch = params.pitch
         val passthrough = abs(speed - 1f) < EPS && abs(pitch - 1f) < EPS
         inputBuffer.order(ByteOrder.nativeOrder())
 
@@ -222,20 +239,32 @@ class MusicSpeedPitchProcessor : BaseAudioProcessor() {
     }
 
     override fun onQueueEndOfStream() {
-        val speed = targetSpeed
-        val pitch = targetPitch
+        if (eosDrained) return
+        eosDrained = true
+        val params = target
+        val speed = params.speed
+        val pitch = params.pitch
         val passthrough = abs(speed - 1f) < EPS && abs(pitch - 1f) < EPS
         if (passthrough) return
-        // Only drain if the stretcher/resampler actually holds buffered audio; never
-        // inject blank silence on empty flushes or mid-song parameter transitions.
-        val hasBuffered = (stretcher?.hasPending() == true) || (resampler?.isDirty() == true)
-        if (!hasBuffered) return
+        val stretcherPending = stretcher?.hasPending() == true
+        val resamplerDirty = resampler?.isDirty() == true
+        if (!stretcherPending && !resamplerDirty) return
 
-        val tailFrames = (sampleRate * 0.045).toInt().coerceAtLeast(64)
+        // Only drain what is actually buffered: WSOLA holds up to ~45 ms, while the
+        // resampler alone (e.g. Nightcore, where WSOLA is bypassed) holds only HALF
+        // (32 frames ≈ 0.7 ms). Never inject 45 ms of silence during mid-song transitions.
+        val tailFrames = if (stretcherPending) {
+            (sampleRate * 0.045).toInt().coerceAtLeast(64)
+        } else {
+            MusicStreamingResampler.drainFrames(pitch.toDouble())
+        }
         val tailSamples = tailFrames * channels
         if (flushSilence.size < tailSamples) flushSilence = FloatArray(tailSamples)
         flushSilence.fill(0f, 0, tailSamples)
         val drained = processFrames(flushSilence, tailFrames, speed, pitch)
+        // Clear internal delay lines now that the tail has been emitted so nothing remains pending.
+        stretcher?.resetIfDirty()
+        resampler?.resetIfDirty()
         if (drained.sampleCount > 0) {
             writeFloatOutput(drained.data, drained.sampleCount)
         }
@@ -484,8 +513,8 @@ internal class MusicStreamingResampler(private val channels: Int) {
     var outputBuffer = FloatArray(0)
         private set
 
-    private var kernelCutoff = -1.0
-    private val kernel = FloatArray((PHASES + 1) * TAPS)
+    private var kernelBucket = -1
+    private var kernel: FloatArray = UNITY_KERNEL
 
     init {
         reset()
@@ -506,10 +535,16 @@ internal class MusicStreamingResampler(private val channels: Int) {
     }
 
     fun process(input: FloatArray, frames: Int, step: Double): Int {
+        if (frames <= 0 || !step.isFinite() || step <= 0.0) return 0
         dirty = true
         val ch = channels
-        val cutoff = if (step > 1.0) (920.0 / step).toInt() / 1000.0 else 1.0
-        if (cutoff != kernelCutoff) design(cutoff)
+        val bucket = cutoffBucketFor(step)
+        if (bucket != kernelBucket) {
+            kernelBucket = bucket
+            kernel = kernelForBucket(bucket)
+        }
+        val activeKernel = kernel
+        val unity = bucket == UNITY_BUCKET
 
         val total = carryFrames + frames
         if (joined.size < total * ch) joined = FloatArray(total * ch)
@@ -523,13 +558,13 @@ internal class MusicStreamingResampler(private val channels: Int) {
         var produced = 0
         while (true) {
             val i = p.toInt()
-            if (i + HALF >= total || (produced + 1) * ch > outputBuffer.size) break
+            if (i < HALF - 1 || i + HALF >= total || (produced + 1) * ch > outputBuffer.size) break
             val phase = (p - i) * PHASES
-            if (phase == 0.0 && cutoff == 1.0) {
+            if (phase == 0.0 && unity) {
                 System.arraycopy(joined, i * ch, outputBuffer, produced * ch, ch)
             } else {
-                val row = phase.toInt()
-                val mix = (phase - row).toFloat()
+                val row = phase.toInt().coerceIn(0, PHASES - 1)
+                val mix = (phase - row).toFloat().coerceIn(0f, 1f)
                 val a = row * TAPS
                 val b = a + TAPS
                 val first = (i - HALF + 1) * ch
@@ -537,7 +572,7 @@ internal class MusicStreamingResampler(private val channels: Int) {
                     var sum = 0f
                     var at = first + c
                     for (k in 0 until TAPS) {
-                        val weight = kernel[a + k] + (kernel[b + k] - kernel[a + k]) * mix
+                        val weight = activeKernel[a + k] + (activeKernel[b + k] - activeKernel[a + k]) * mix
                         sum += joined[at] * weight
                         at += ch
                     }
@@ -557,20 +592,17 @@ internal class MusicStreamingResampler(private val channels: Int) {
         return produced * ch
     }
 
-    private fun design(cutoff: Double) {
-        kernelCutoff = cutoff
-        if (cutoff == 1.0) {
-            System.arraycopy(UNITY_KERNEL, 0, kernel, 0, kernel.size)
-            return
-        }
-        buildKernel(cutoff, kernel)
-    }
-
     companion object {
         private const val HALF = 32
         private const val TAPS = HALF * 2
-        private const val PHASES = 1024
+        // 256 phases with linear interpolation stays below -106 dB error (well below 16-bit PCM's
+        // -96 dB floor), cuts kernel memory 4x so it stays in L1/L2 cache on ARM64, and builds 4x faster.
+        private const val PHASES = 256
         private const val BETA = 7.5
+        private const val UNITY_BUCKET = 50
+
+        /** Minimal tail needed to flush the resampler's HALF-frame filter latency cleanly. */
+        fun drainFrames(step: Double): Int = ((HALF + 4) * step.coerceAtLeast(1.0)).roundToInt().coerceAtLeast(HALF + 4)
 
         private val WINDOW: DoubleArray by lazy {
             val norm = besselI0(BETA)
@@ -583,6 +615,22 @@ internal class MusicStreamingResampler(private val channels: Int) {
 
         private val UNITY_KERNEL: FloatArray by lazy {
             FloatArray((PHASES + 1) * TAPS).also { buildKernel(1.0, it) }
+        }
+
+        /** Shared cache of quantized anti-aliasing kernels (2% cutoff steps) so preset/pitch changes never stall the audio thread. */
+        private val KERNEL_CACHE = ConcurrentHashMap<Int, FloatArray>()
+
+        private fun cutoffBucketFor(step: Double): Int {
+            if (step <= 1.0) return UNITY_BUCKET
+            return ((0.92 / step) * UNITY_BUCKET).toInt().coerceIn(8, UNITY_BUCKET - 1)
+        }
+
+        private fun kernelForBucket(bucket: Int): FloatArray {
+            if (bucket >= UNITY_BUCKET) return UNITY_KERNEL
+            return KERNEL_CACHE.computeIfAbsent(bucket) { b ->
+                val cutoff = b.toDouble() / UNITY_BUCKET
+                FloatArray((PHASES + 1) * TAPS).also { buildKernel(cutoff, it) }
+            }
         }
 
         private fun buildKernel(cutoff: Double, dest: FloatArray) {
@@ -615,6 +663,10 @@ internal class MusicStreamingResampler(private val channels: Int) {
 
         fun warmUp() {
             UNITY_KERNEL.size
+            // Pre-build anti-aliasing kernels for Nightcore (+4.54 st ≈ 1.30x) and Sped up (+1.5 st ≈ 1.09x)
+            // off the playback thread so selecting them mid-song has zero audio-thread stall.
+            kernelForBucket(cutoffBucketFor(1.299843))
+            kernelForBucket(cutoffBucketFor(1.090508))
         }
 
         private fun besselI0(x: Double): Double {

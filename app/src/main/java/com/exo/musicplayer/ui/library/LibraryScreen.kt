@@ -271,26 +271,26 @@ fun LibraryScreen(
                     LibraryView.entries.forEach { entry ->
                         val active = view == entry
                         val bg by animateColorAsState(
-                            targetValue = if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else Color.Transparent,
+                            targetValue = if (active) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
                             animationSpec = tween(180),
                             label = "viewTabBg"
                         )
                         val fg by animateColorAsState(
-                            targetValue = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            targetValue = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                             animationSpec = tween(180),
                             label = "viewTabFg"
                         )
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(34.dp)
+                                .height(36.dp)
                                 .clip(RoundedCornerShape(999.dp))
                                 .background(bg)
                                 .then(
                                     if (active) {
                                         Modifier.border(
                                             0.6.dp,
-                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.40f),
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.38f),
                                             RoundedCornerShape(999.dp)
                                         )
                                     } else {

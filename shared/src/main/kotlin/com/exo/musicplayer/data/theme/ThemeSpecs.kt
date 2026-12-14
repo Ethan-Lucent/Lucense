@@ -53,49 +53,49 @@ data class CustomThemeSpec(
 object ThemeSpecs {
 
     val BLACK = ThemeSpec(
-        "BLACK", "Black", "Black", false, "Lucense Black: Radix gray and violet",
-        0xFFBAA7FF, 0xFF000000, 0xFF0A0A0A, 0xFF111111, 0xFF191919, 0xFF222222, 0xFF3A3A3A,
-        0xFFEEEEEE, 0xFFB4B4B4, 0xFF7D7D7D
+        "BLACK", "Black", "Black", false, "Lucense Black: pure obsidian and vivid violet",
+        0xFFB078FF, 0xFF000000, 0xFF0A0A0A, 0xFF101010, 0xFF191919, 0xFF232323, 0xFF353535,
+        0xFFF5F5F5, 0xFFB4B4B4, 0xFF828282
     )
     val WHITE = ThemeSpec(
         "WHITE", "White", "Black", true, "Lucense White: Radix gray and violet",
-        0xFF6550B9, 0xFFF0F0F0, 0xFFF9F9F9, 0xFFFFFFFF, 0xFFF0F0F0, 0xFFE8E8E8, 0xFFD9D9D9,
+        0xFF5F38BF, 0xFFF0F0F0, 0xFFF9F9F9, 0xFFFFFFFF, 0xFFF0F0F0, 0xFFE8E8E8, 0xFFD9D9D9,
         0xFF202020, 0xFF626262, 0xFF757575
     )
     val SLATE = ThemeSpec(
-        "SLATE", "Slate", "Slate", false, "Radix slate and blue",
-        0xFF70B8FF, 0xFF111113, 0xFF18191B, 0xFF18191B, 0xFF212225, 0xFF272A2D, 0xFF363A3F,
-        0xFFEDEEF0, 0xFFB0B4BA, 0xFF7E828B
+        "SLATE", "Slate", "Slate", false, "Radix slate and electric blue",
+        0xFF2E9BFF, 0xFF0A0D12, 0xFF0F131B, 0xFF121720, 0xFF1A212D, 0xFF242C3B, 0xFF343F51,
+        0xFFEEF4FC, 0xFFAEB9CA, 0xFF7E8A9E
     )
     val SLATE_LIGHT = ThemeSpec(
         "SLATE_LIGHT", "Slate Light", "Slate", true, "Radix slate and blue",
-        0xFF0772CB, 0xFFF0F0F3, 0xFFF9F9FB, 0xFFFCFCFD, 0xFFF0F0F3, 0xFFE8E8EC, 0xFFD9D9E0,
+        0xFF006DCF, 0xFFF0F0F3, 0xFFF9F9FB, 0xFFFCFCFD, 0xFFF0F0F3, 0xFFE8E8EC, 0xFFD9D9E0,
         0xFF1C2024, 0xFF5D6169, 0xFF71747D
     )
     val OCEAN = ThemeSpec(
         "OCEAN", "Ocean", "Ocean", false, "Radix cyan over a slate ladder",
-        0xFF4CCCE6, 0xFF0B161A, 0xFF101B20, 0xFF101B20, 0xFF17242B, 0xFF1E2C32, 0xFF2E3C43,
-        0xFFE0F1FA, 0xFFA6B7BF, 0xFF74858C
+        0xFF00E2FF, 0xFF0B161A, 0xFF101B20, 0xFF101B20, 0xFF17242B, 0xFF1E2C32, 0xFF2E3C43,
+        0xFFE6F5FC, 0xFFA6B7BF, 0xFF74858C
     )
     val OCEAN_LIGHT = ThemeSpec(
         "OCEAN_LIGHT", "Ocean Light", "Ocean", true, "Radix cyan over a slate ladder",
-        0xFF087A95, 0xFFE6F3F5, 0xFFF2FAFB, 0xFFFAFDFE, 0xFFE6F3F5, 0xFFDEEBED, 0xFFD0DDDE,
+        0xFF027892, 0xFFE6F3F5, 0xFFF2FAFB, 0xFFFAFDFE, 0xFFE6F3F5, 0xFFDEEBED, 0xFFD0DDDE,
         0xFF0D3C48, 0xFF586365, 0xFF6A7677
     )
     val SUNSET = ThemeSpec(
         "SUNSET", "Sunset", "Sunset", false, "Radix orange over a sand ladder",
-        0xFFFFA057, 0xFF17120E, 0xFF1E160F, 0xFF1E160F, 0xFF28201A, 0xFF302822, 0xFF403832,
-        0xFFF6ECE3, 0xFFBBB1A9, 0xFF897F77
+        0xFFFF881A, 0xFF17120E, 0xFF1E160F, 0xFF1E160F, 0xFF28201A, 0xFF302822, 0xFF403832,
+        0xFFF8EEE6, 0xFFBBB1A9, 0xFF897F77
     )
     val SUNSET_LIGHT = ThemeSpec(
         "SUNSET_LIGHT", "Sunset Light", "Sunset", true, "Radix orange over a sand ladder",
-        0xFFC14A03, 0xFFF7EFE5, 0xFFFFF7ED, 0xFFFEFCFB, 0xFFF7EFE5, 0xFFEFE7DD, 0xFFE0D8CE,
+        0xFFBA4900, 0xFFF7EFE5, 0xFFFFF7ED, 0xFFFEFCFB, 0xFFF7EFE5, 0xFFEFE7DD, 0xFFE0D8CE,
         0xFF251F18, 0xFF676058, 0xFF7B736A
     )
     val MOCHA = ThemeSpec(
         "MOCHA", "Mocha", "Catppuccin", false, "Catppuccin Mocha",
-        0xFFCBA6F7, 0xFF11111B, 0xFF181825, 0xFF1E1E2E, 0xFF303042, 0xFF424456, 0xFF54576B,
-        0xFFCDD6F4, 0xFFBAC2DE, 0xFFA6ADC8
+        0xFFC87DFF, 0xFF0E0C15, 0xFF14121D, 0xFF171422, 0xFF211E2E, 0xFF2B273A, 0xFF3C384E,
+        0xFFECE8FF, 0xFFBDB6DC, 0xFF8E86B4
     )
     val LATTE = ThemeSpec(
         "LATTE", "Latte", "Catppuccin", true, "Catppuccin Latte",
@@ -104,8 +104,8 @@ object ThemeSpecs {
     )
     val DRACULA = ThemeSpec(
         "DRACULA", "Dracula", "Dracula", false, "Dracula",
-        0xFFBD93F9, 0xFF191A21, 0xFF21222C, 0xFF282A36, 0xFF343746, 0xFF424450, 0xFF44475A,
-        0xFFF8F8F2, 0xFFCBD0DB, 0xFF7F91C5
+        0xFFBE74FF, 0xFF0E0D15, 0xFF14131D, 0xFF171622, 0xFF21202F, 0xFF2B293C, 0xFF3C3A50,
+        0xFFF8F6FF, 0xFFC3BDD8, 0xFF9089B0
     )
     val ALUCARD = ThemeSpec(
         "ALUCARD", "Alucard", "Dracula", true, "Alucard, Dracula's light",
@@ -114,8 +114,8 @@ object ThemeSpecs {
     )
     val TOKYO = ThemeSpec(
         "TOKYO", "Tokyo Night", "Tokyo Night", false, "Tokyo Night",
-        0xFF7AA2F7, 0xFF0C0E14, 0xFF16161E, 0xFF1A1B26, 0xFF282D40, 0xFF3A4056, 0xFF434960,
-        0xFFC0CAF5, 0xFFA9B1D6, 0xFF7B82AA
+        0xFF559AFF, 0xFF0A0D14, 0xFF0F131D, 0xFF121723, 0xFF1A2131, 0xFF242C40, 0xFF353E53,
+        0xFFE4ECFF, 0xFFA8B5D8, 0xFF7C8AB4
     )
     val TOKYO_DAY = ThemeSpec(
         "TOKYO_DAY", "Tokyo Day", "Tokyo Night", true, "Tokyo Night Light",
@@ -124,8 +124,8 @@ object ThemeSpecs {
     )
     val ROSE_PINE = ThemeSpec(
         "ROSE_PINE", "Rosé Pine", "Rosé Pine", false, "Rosé Pine",
-        0xFFC4A7E7, 0xFF191724, 0xFF1F1D2E, 0xFF1F1D2E, 0xFF262339, 0xFF39364A, 0xFF524F67,
-        0xFFE0DEF4, 0xFF9E9AB9, 0xFF8884A1
+        0xFFCF7EFF, 0xFF110D16, 0xFF17121D, 0xFF1A1521, 0xFF241E2D, 0xFF2F273A, 0xFF41384E,
+        0xFFF3ECFF, 0xFFC3B5D4, 0xFF9585AC
     )
     val DAWN = ThemeSpec(
         "DAWN", "Rosé Pine Dawn", "Rosé Pine", true, "Rosé Pine Dawn",
@@ -134,8 +134,8 @@ object ThemeSpecs {
     )
     val NORD = ThemeSpec(
         "NORD", "Nord", "Nord", false, "Nord: Polar Night and Frost",
-        0xFF88C0D0, 0xFF282E39, 0xFF2E3440, 0xFF2E3440, 0xFF3B4252, 0xFF434C5E, 0xFF4C566A,
-        0xFFECEFF4, 0xFFD8DEE9, 0xFF8F9DB8
+        0xFF3CCDF2, 0xFF0C1219, 0xFF111922, 0xFF141D27, 0xFF1D2835, 0xFF263443, 0xFF374759,
+        0xFFECF5FC, 0xFFB2C4D6, 0xFF8095AA
     )
     val SNOW = ThemeSpec(
         "SNOW", "Snow Storm", "Nord", true, "Nord: Snow Storm and Frost",
@@ -144,8 +144,8 @@ object ThemeSpecs {
     )
     val GRUVBOX = ThemeSpec(
         "GRUVBOX", "Gruvbox", "Gruvbox", false, "Gruvbox dark",
-        0xFFFABD2F, 0xFF1D2021, 0xFF282828, 0xFF282828, 0xFF32302F, 0xFF3C3836, 0xFF504945,
-        0xFFFBF1C7, 0xFFEBDBB2, 0xFFBDAE93
+        0xFFFFC830, 0xFF12100C, 0xFF1A1711, 0xFF1D1A13, 0xFF27231A, 0xFF322D22, 0xFF453E30,
+        0xFFFCF2D2, 0xFFD4C6A4, 0xFF9E9172
     )
     val GRUVBOX_LIGHT = ThemeSpec(
         "GRUVBOX_LIGHT", "Gruvbox Light", "Gruvbox", true, "Gruvbox light",
@@ -154,8 +154,8 @@ object ThemeSpecs {
     )
     val EVERFOREST = ThemeSpec(
         "EVERFOREST", "Everforest", "Everforest", false, "Everforest dark",
-        0xFFA7C080, 0xFF1E2326, 0xFF272E33, 0xFF272E33, 0xFF2E383C, 0xFF374145, 0xFF495156,
-        0xFFD3C6AA, 0xFFA3AFA6, 0xFF8B988F
+        0xFF6EE655, 0xFF0A120D, 0xFF0F1A13, 0xFF121E17, 0xFF1B2A20, 0xFF24362A, 0xFF354A3C,
+        0xFFEBF7EC, 0xFFAAC4B0, 0xFF7D9A84
     )
     val EVERFOREST_LIGHT = ThemeSpec(
         "EVERFOREST_LIGHT", "Everforest Light", "Everforest", true, "Everforest light",
@@ -164,7 +164,7 @@ object ThemeSpecs {
     )
     val SOLARIZED = ThemeSpec(
         "SOLARIZED", "Solarized", "Solarized", false, "Solarized dark",
-        0xFF268BD2, 0xFF05252D, 0xFF0B2A33, 0xFF0B2A33, 0xFF17353E, 0xFF1D3B44, 0xFF4B6167,
+        0xFF229EF0, 0xFF05252D, 0xFF0B2A33, 0xFF0B2A33, 0xFF17353E, 0xFF1D3B44, 0xFF4B6167,
         0xFFEEE8D5, 0xFF99A7A7, 0xFF839496
     )
     val DAYLIGHT = ThemeSpec(
@@ -174,8 +174,8 @@ object ThemeSpecs {
     )
     val ONE_DARK = ThemeSpec(
         "ONE_DARK", "One Dark", "One", false, "Atom One Dark",
-        0xFF61AFEF, 0xFF21252B, 0xFF21252B, 0xFF282C34, 0xFF2C323C, 0xFF3E4452, 0xFF4B5263,
-        0xFFB2B9C6, 0xFFA3ABB9, 0xFF8C94A2
+        0xFF3BA8FF, 0xFF0B0F15, 0xFF11161E, 0xFF141A24, 0xFF1D2532, 0xFF273040, 0xFF374254,
+        0xFFEAF1FA, 0xFFAAB7CB, 0xFF7D8CA3
     )
     val ONE_LIGHT = ThemeSpec(
         "ONE_LIGHT", "One Light", "One", true, "Atom One Light",
@@ -184,8 +184,8 @@ object ThemeSpecs {
     )
     val AYU = ThemeSpec(
         "AYU", "Ayu Mirage", "Ayu", false, "Ayu Mirage",
-        0xFFFFCC66, 0xFF181C26, 0xFF1F2430, 0xFF242936, 0xFF282E3B, 0xFF343B4C, 0xFF3A4150,
-        0xFFCCCAC2, 0xFF9CA8BD, 0xFF8691A3
+        0xFFFFCA38, 0xFF0C0F16, 0xFF121620, 0xFF151A25, 0xFF1E2433, 0xFF272F41, 0xFF384257,
+        0xFFF2EFE4, 0xFFAEB8CC, 0xFF828DA6
     )
     val AYU_LIGHT = ThemeSpec(
         "AYU_LIGHT", "Ayu Light", "Ayu", true, "Ayu Light",

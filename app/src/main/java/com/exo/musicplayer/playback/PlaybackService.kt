@@ -382,28 +382,39 @@ class PlaybackService : MediaLibraryService(), PlayerHost {
     // ---- Effects, the equalizer and levelling ----------------------------------
 
     private var speedSyncJob: Job? = null
+    private var lastSpeedSyncAtMs: Long = 0L
 
     private fun applyFx(deck: Deck, immediateSpeedSync: Boolean = false) {
         val state = app.audioFx.state.value
-        // Update speed, pitch, EQ, CharacterFX, and Freeverb immediately on the audio thread
+        // Update pitch, EQ, CharacterFX, and Freeverb immediately on the audio thread
         // without tearing down or flushing the AudioProcessingPipeline.
-        deck.speedPitch.setParameters(state.speed, state.pitchRatio)
-        deck.chain.setLiveSpeed(state.speed)
+        deck.speedPitch.setPitch(state.pitchRatio)
         applyTone(deck)
 
-        // Media3's DefaultAudioSink only needs speed (for seekbar/clock scaling).
-        // Debounce rapid Speed slider drags so DefaultAudioSink doesn't repeatedly drain-to-EOS
-        // and flush the entire audio pipeline 60 times a second while dragging.
+        // Speed MUST stay synchronized with DefaultAudioSink's PlaybackParameters so
+        // DefaultAudioSink records its (mediaTimeUs, audioTrackPositionUs) checkpoint at the
+        // exact moment MusicAudioProcessorChain.currentSpeed changes — otherwise jumping from
+        // 1.0x to Nightcore (1.30x) multiplies the whole elapsed playtime by 1.30 and can jump
+        // currentPosition past the track duration, halting playback.
+        // Discrete taps (like Nightcore / Slowed presets) sync immediately on the leading edge,
+        // while continuous speed-slider drags coalesce over 90 ms so DefaultAudioSink isn't flooded.
         val targetSpeed = state.speed
-        if (kotlin.math.abs(deck.player.playbackParameters.speed - targetSpeed) >= 1e-4f) {
+        val speedChanged = kotlin.math.abs(deck.player.playbackParameters.speed - targetSpeed) >= 1e-4f
+        if (!speedChanged) {
             speedSyncJob?.cancel()
-            if (immediateSpeedSync) {
-                deck.fx.applySpeed(deck.player, targetSpeed)
-            } else {
-                speedSyncJob = serviceScope.launch {
-                    delay(160)
-                    deck.fx.applySpeed(deck.player, targetSpeed)
-                }
+            deck.speedPitch.setSpeed(targetSpeed)
+            return
+        }
+        speedSyncJob?.cancel()
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (immediateSpeedSync || now - lastSpeedSyncAtMs >= 90L) {
+            lastSpeedSyncAtMs = now
+            deck.fx.applySpeed(deck.player, targetSpeed)
+        } else {
+            speedSyncJob = serviceScope.launch {
+                delay(90)
+                lastSpeedSyncAtMs = android.os.SystemClock.elapsedRealtime()
+                deck.fx.applySpeed(deck.player, app.audioFx.state.value.speed)
             }
         }
     }

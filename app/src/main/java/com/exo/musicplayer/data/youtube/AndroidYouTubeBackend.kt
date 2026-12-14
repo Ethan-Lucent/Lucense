@@ -2,9 +2,16 @@ package com.exo.musicplayer.data.youtube
 
 import com.exo.musicplayer.data.download.DownloadQuality
 import com.exo.musicplayer.data.download.YtDlpDownloader
+import com.exo.musicplayer.data.net.Http
+import com.exo.musicplayer.data.net.HttpTally
 import com.yausername.youtubedl_android.YoutubeDL
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
@@ -21,7 +28,8 @@ import java.util.concurrent.ConcurrentHashMap
  */
 class AndroidYouTubeBackend(
     private val downloader: YtDlpDownloader,
-    private val piped: PipedYouTubeBackend? = null
+    private val piped: PipedYouTubeBackend? = null,
+    private val innertube: YouTubeInnertube = YouTubeInnertube()
 ) : YouTubeBackend {
 
     override val label = "yt-dlp"
@@ -112,8 +120,50 @@ class AndroidYouTubeBackend(
     }
 
     private suspend fun resolveYouTubeStream(videoId: String): String? = withContext(Dispatchers.IO) {
-        // Fast path: plain HTTP via Piped (~300 ms, zero Python subprocess cost).
-        piped?.audioStreamUrl(videoId, downloader.lookupProxy)?.let { return@withContext it }
+        val proxy = downloader.lookupProxy
+        // Fast path: race direct YouTube Innertube HTTPS + Piped in parallel (~200–400 ms,
+        // zero Python subprocess startup). First non-null stream wins and cancels the other.
+        val fastUrl: String? = run {
+            val sources = buildList<suspend () -> String?> {
+                add { innertube.audioStreamUrl(videoId, proxy) }
+                if (piped != null) add { piped.audioStreamUrl(videoId, proxy) }
+            }
+            if (sources.size == 1) {
+                runCatching { sources.first().invoke() }.getOrNull()
+            } else {
+                val tally = HttpTally()
+                val winner = Channel<String?>(Channel.UNLIMITED)
+                val jobs = sources.map { source ->
+                    RACE_SCOPE.launch(Dispatchers.IO + Http.counting(tally)) {
+                        val found = try {
+                            source()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Throwable) {
+                            null
+                        }
+                        winner.trySend(found)
+                    }
+                }
+                try {
+                    var resolved: String? = null
+                    repeat(sources.size) {
+                        val candidate = winner.receive()
+                        if (candidate != null && resolved == null) {
+                            resolved = candidate
+                            tally.abandon()
+                            jobs.forEach { it.cancel() }
+                            return@run resolved
+                        }
+                    }
+                    resolved
+                } finally {
+                    tally.abandon()
+                    jobs.forEach { it.cancel() }
+                }
+            }
+        }
+        if (fastUrl != null) return@withContext fastUrl
 
         if (!downloader.ensureReady()) return@withContext null
 
@@ -156,6 +206,7 @@ class AndroidYouTubeBackend(
     }
 
     private companion object {
+        val RACE_SCOPE = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         const val URL_CACHE_TTL_MS = 45L * 60 * 1000
         val YOUTUBE_ID_REGEX = Regex(
             """(?:youtube\.com/(?:watch\?.*v=|shorts/|embed/|live/)|youtu\.be/)([A-Za-z0-9_-]{11})"""

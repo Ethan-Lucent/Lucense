@@ -2,6 +2,7 @@ package com.exo.musicplayer.ui.common
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
@@ -62,6 +63,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.exo.musicplayer.data.db.Track
 import com.exo.musicplayer.data.library.GroupKeys
+import com.exo.musicplayer.ui.theme.LiveEqualizerBars
 import com.exo.musicplayer.ui.theme.liquidGlassRow
 import com.exo.musicplayer.util.asDuration
 
@@ -152,18 +154,23 @@ fun TrackRow(
         if (number != null) {
             Text(
                 text = number.toString(),
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                 color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.width(24.dp)
             )
         }
         Box {
-            Artwork(track = track, size = artSize, cornerRadius = 11.dp)
+            Artwork(track = track, size = artSize, cornerRadius = 9.dp)
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .border(0.5.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(9.dp))
+            )
             if (isSelected) {
                 Box(
                     Modifier
                         .matchParentSize()
-                        .clip(RoundedCornerShape(11.dp))
+                        .clip(RoundedCornerShape(9.dp))
                         .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.80f)),
                     contentAlignment = Alignment.Center
                 ) {
@@ -205,7 +212,7 @@ fun TrackRow(
                 }
                 Text(
                     text = secondary,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.82f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -228,14 +235,12 @@ fun TrackRow(
             }
         }
 
-        if (isCurrent && isPlaying) {
-            Icon(
-                imageVector = Icons.Default.Equalizer,
-                contentDescription = "Now playing",
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier
-                    .padding(start = 6.dp)
-                    .size(18.dp)
+        if (isCurrent) {
+            LiveEqualizerBars(
+                playing = isPlaying,
+                color = MaterialTheme.colorScheme.primary,
+                height = 13.dp,
+                modifier = Modifier.padding(start = 6.dp)
             )
         }
         if (track.isFavorite) {
@@ -249,7 +254,7 @@ fun TrackRow(
             )
         }
 
-        IconButton(onClick = { sheetOpen = true }, modifier = Modifier.size(40.dp)) {
+        IconButton(onClick = { sheetOpen = true }, modifier = Modifier.size(44.dp)) {
             Icon(
                 Icons.Default.MoreVert,
                 contentDescription = "More for ${track.title}",

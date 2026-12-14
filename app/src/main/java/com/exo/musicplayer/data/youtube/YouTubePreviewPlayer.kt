@@ -56,6 +56,7 @@ class YouTubePreviewPlayer(
 
     private var job: Job? = null
     private var ticker: Job? = null
+    private var activeClipDurationSec: Int = 0
 
     /**
      * Starts previewing what [key] names, or acts on it if it is already the
@@ -91,10 +92,16 @@ class YouTubePreviewPlayer(
         resolve: suspend (String) -> String?
     ) {
         job?.cancel()
-        ticker?.cancel()
+        stopTicker()
         releasePlayback()
+        activeClipDurationSec = clip?.let { ((it.last - it.first) / 1000L).toInt().coerceAtLeast(1) } ?: 0
 
-        _state.value = PreviewState(videoId = key, loading = true, label = label)
+        _state.value = PreviewState(
+            videoId = key,
+            loading = true,
+            durationSeconds = activeClipDurationSec,
+            label = label
+        )
 
         job = scope.launch {
             val url = runCatching { resolve(key) }.getOrNull()
@@ -113,29 +120,82 @@ class YouTubePreviewPlayer(
                 return@launch
             }
 
+            // Update label immediately while ExoPlayer connects & buffers, keeping loading = true
+            // so the timer never sits frozen at 0:00 before audio is actually ready.
+            _state.value = _state.value.copy(label = named)
+
             val active = player ?: ExoPlayer.Builder(context)
                 .setLoadControl(
-                    // Start preview playback after 500 ms buffered instead of ExoPlayer's 2.5 s default.
+                    // Snappy preview startup: begin playback after 250 ms buffered (500 ms after rebuffer).
                     DefaultLoadControl.Builder()
-                        .setBufferDurationsMs(15_000, 30_000, 500, 1_000)
+                        .setBufferDurationsMs(8_000, 20_000, 250, 500)
                         .build()
                 )
                 .build().also { built ->
                 built.addListener(object : Player.Listener {
                     override fun onPlaybackStateChanged(playbackState: Int) {
-                        if (playbackState != Player.STATE_ENDED) return
-                        // Left in place, wound back, rather than cleared: the
-                        // small player stays until it is closed, and play
-                        // starts it again.
-                        built.pause()
-                        built.seekTo(0)
                         val now = _state.value
-                        if (now.videoId != null) {
-                            _state.value = now.copy(playing = false, paused = true, ended = true, secondsPlayed = 0)
+                        val id = now.videoId ?: return
+                        when (playbackState) {
+                            Player.STATE_BUFFERING -> {
+                                if (built.playWhenReady) {
+                                    stopTicker()
+                                    _state.value = now.copy(loading = true, playing = false)
+                                }
+                            }
+                            Player.STATE_READY -> {
+                                val durSec = resolveDurationSeconds(built)
+                                val playingNow = built.playWhenReady
+                                _state.value = now.copy(
+                                    loading = false,
+                                    playing = playingNow,
+                                    paused = !playingNow,
+                                    ended = false,
+                                    durationSeconds = durSec,
+                                    secondsPlayed = (built.currentPosition / 1000L).toInt().coerceAtLeast(0)
+                                )
+                                if (playingNow) startTicker(id, built) else stopTicker()
+                            }
+                            Player.STATE_ENDED -> {
+                                stopTicker()
+                                // Left in place, wound back, rather than cleared: the
+                                // small player stays until it is closed, and play
+                                // starts it again.
+                                built.pause()
+                                built.seekTo(0)
+                                _state.value = now.copy(
+                                    loading = false,
+                                    playing = false,
+                                    paused = true,
+                                    ended = true,
+                                    secondsPlayed = 0
+                                )
+                            }
+                            Player.STATE_IDLE -> stopTicker()
+                        }
+                    }
+
+                    override fun onIsPlayingChanged(isPlaying: Boolean) {
+                        val now = _state.value
+                        val id = now.videoId ?: return
+                        if (isPlaying) {
+                            val durSec = resolveDurationSeconds(built)
+                            _state.value = now.copy(
+                                loading = false,
+                                playing = true,
+                                paused = false,
+                                ended = false,
+                                durationSeconds = durSec,
+                                secondsPlayed = (built.currentPosition / 1000L).toInt().coerceAtLeast(0)
+                            )
+                            startTicker(id, built)
+                        } else {
+                            stopTicker()
                         }
                     }
 
                     override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                        stopTicker()
                         val now = _state.value
                         _state.value = PreviewState(
                             videoId = now.videoId,
@@ -168,45 +228,69 @@ class YouTubePreviewPlayer(
             )
             active.prepare()
             active.play()
+        }
+    }
 
-            _state.value = PreviewState(videoId = key, loading = false, playing = true, label = named)
+    private fun resolveDurationSeconds(built: ExoPlayer): Int {
+        if (activeClipDurationSec > 0) return activeClipDurationSec
+        val ms = built.duration
+        return if (ms > 0L && ms != androidx.media3.common.C.TIME_UNSET) {
+            (ms / 1000L).toInt().coerceAtLeast(1)
+        } else {
+            _state.value.durationSeconds
+        }
+    }
 
-            ticker = scope.launch {
-                while (true) {
-                    delay(500)
-                    val now = _state.value
-                    if (now.videoId != key) break
-                    if (!now.playing) continue
-                    val seconds = (active.currentPosition / 1000).toInt()
-                    if (now.secondsPlayed != seconds) {
-                        _state.value = now.copy(secondsPlayed = seconds)
-                    }
+    private fun startTicker(key: String, active: ExoPlayer) {
+        if (ticker?.isActive == true) return
+        ticker = scope.launch {
+            while (true) {
+                delay(TICK_MS)
+                val now = _state.value
+                if (now.videoId != key || !now.playing) break
+                val durSec = resolveDurationSeconds(active)
+                val rawSec = (active.currentPosition / 1000L).toInt().coerceAtLeast(0)
+                val clamped = if (durSec > 0) rawSec.coerceAtMost(durSec) else rawSec
+                if (now.secondsPlayed != clamped || now.durationSeconds != durSec) {
+                    _state.value = now.copy(secondsPlayed = clamped, durationSeconds = durSec)
                 }
             }
         }
     }
 
+    private fun stopTicker() {
+        ticker?.cancel()
+        ticker = null
+    }
+
     /** Holds what is playing, or carries on with what is held. Does nothing while a stream is still being found. */
     fun pauseOrResume() {
         val now = _state.value
+        val id = now.videoId ?: return
         val active = player ?: return
-        if (now.videoId == null || now.loading || now.error != null) return
+        if (now.loading || now.error != null) return
         if (now.playing) {
+            stopTicker()
             active.pause()
             _state.value = now.copy(playing = false, paused = true)
         } else if (now.paused) {
             active.play()
             _state.value = now.copy(playing = true, paused = false, ended = false)
+            startTicker(id, active)
         }
     }
 
     fun stop() {
         job?.cancel()
         job = null
-        ticker?.cancel()
-        ticker = null
+        stopTicker()
+        activeClipDurationSec = 0
         releasePlayback()
         _state.value = PreviewState()
+    }
+
+    private companion object {
+        const val TICK_MS = 250L
     }
 
     private fun releasePlayback() {

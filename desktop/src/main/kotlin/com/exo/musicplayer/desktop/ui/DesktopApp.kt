@@ -1,7 +1,5 @@
 package com.exo.musicplayer.desktop.ui
 
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.PaddingValues
@@ -250,23 +248,7 @@ fun DesktopApp(
                             if (glass) {
                                 Modifier.glassPane(LocalGlass.current, RoundedCornerShape(Glass.PANE), Palette.Content, 0.34f)
                             } else {
-                                val wash = Palette.Accent.copy(alpha = if (Palette.isLight) 0.055f else 0.085f)
-                                Modifier
-                                    .background(Palette.Content.copy(alpha = if (controller.wallpaper != null) 0.3f else 1f))
-                                    .then(
-                                        if (controller.wallpaper == null) {
-                                            Modifier.drawWithCache {
-                                                val brush = Brush.verticalGradient(
-                                                    0f to wash,
-                                                    1f to Color.Transparent,
-                                                    endY = 160.dp.toPx()
-                                                )
-                                                onDrawBehind { drawRect(brush) }
-                                            }
-                                        } else {
-                                            Modifier
-                                        }
-                                    )
+                                Modifier.background(Palette.Content.copy(alpha = if (controller.wallpaper != null) 0.3f else 1f))
                             }
                         )
                 ) {

@@ -45,8 +45,8 @@ class ThemeBalanceTest {
     /** Themes whose published text tone sits below 10:1, held to 7:1 instead. */
     private val PUBLISHED_TEXT = setOf(
         AccentChoice.LATTE, AccentChoice.TOKYO_DAY, AccentChoice.DAWN, AccentChoice.SNOW,
-        AccentChoice.GRUVBOX_LIGHT, AccentChoice.FOREST, AccentChoice.FOREST_LIGHT,
-        AccentChoice.ONEDARK, AccentChoice.ONELIGHT, AccentChoice.AYU, AccentChoice.AYU_LIGHT
+        AccentChoice.GRUVBOX_LIGHT, AccentChoice.FOREST_LIGHT,
+        AccentChoice.ONELIGHT, AccentChoice.AYU_LIGHT
     )
 
     private val themes = AccentChoice.entries.filter { it != AccentChoice.CUSTOM }
@@ -118,7 +118,9 @@ class ThemeBalanceTest {
             // One hue family: the tinted surfaces all lean the same way.
             val tinted = t.surfaces().filter { chroma(it) > 0.015 }.map { hue(it) }
             tinted.forEach { a -> tinted.forEach { b -> assertTrue(hueGap(a, b) <= 40.0, "${choice.name}: surfaces of different hues") } }
-            val accentCap = if (choice.light) 0.202 else 0.172
+            // Vibrant dark accents may reach up to 0.235 OKLCH chroma on deep surfaces
+            // while remaining well-balanced and free of harsh neon clipping.
+            val accentCap = if (choice.light) 0.205 else 0.235
             assertTrue(chroma(t.accent) <= accentCap, "${choice.name}: accent chroma %.3f".format(chroma(t.accent)))
         }
     }

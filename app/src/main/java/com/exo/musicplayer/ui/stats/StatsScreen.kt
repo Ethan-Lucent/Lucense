@@ -1,6 +1,7 @@
 package com.exo.musicplayer.ui.stats
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,22 +20,24 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.exo.musicplayer.data.db.HourBucket
 import com.exo.musicplayer.data.db.Track
 import com.exo.musicplayer.data.db.TrackListenTime
 import com.exo.musicplayer.data.db.WeatherBucket
 import com.exo.musicplayer.data.weather.WeatherCondition
 import com.exo.musicplayer.ui.common.Artwork
+import com.exo.musicplayer.ui.theme.liquidGlassSurface
 
 @Composable
 fun StatsScreen(
@@ -71,16 +74,11 @@ fun StatsScreen(
     LazyColumn(modifier.fillMaxSize()) {
         item { StatsTitle() }
         item {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                StatTile("Listening time", humanDuration(totalListenedMs), Modifier.weight(1f))
-                StatTile("Plays", totalPlays.toString(), Modifier.weight(1f))
-                StatTile("Songs", distinctTracks.toString(), Modifier.weight(1f))
-            }
+            ListeningHeroCard(
+                totalListenedMs = totalListenedMs,
+                totalPlays = totalPlays,
+                distinctTracks = distinctTracks
+            )
         }
 
         if (topThisWeek.isNotEmpty()) {
@@ -138,26 +136,85 @@ fun StatsScreen(
 }
 
 @Composable
-private fun StatTile(label: String, value: String, modifier: Modifier = Modifier) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        shape = RoundedCornerShape(16.dp),
-        modifier = modifier
+private fun ListeningHeroCard(
+    totalListenedMs: Long,
+    totalPlays: Int,
+    distinctTracks: Int
+) {
+    val scheme = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(22.dp)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .liquidGlassSurface(shape = shape, highlighted = true)
+            .background(
+                Brush.linearGradient(
+                    listOf(
+                        scheme.primary.copy(alpha = 0.22f),
+                        scheme.surfaceContainerHigh.copy(alpha = 0.10f)
+                    )
+                )
+            )
+            .padding(18.dp)
     ) {
-        Column(Modifier.padding(vertical = 16.dp, horizontal = 12.dp)) {
+        Column {
             Text(
-                text = value,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
+                text = "TOTAL LISTENING",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    letterSpacing = 1.4.sp,
+                    fontWeight = FontWeight.SemiBold
+                ),
+                color = scheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = humanDuration(totalListenedMs),
+                style = MaterialTheme.typography.headlineMedium.copy(
+                    fontSize = 38.sp,
+                    lineHeight = 42.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.8).sp,
+                    fontFeatureSettings = "tnum"
+                ),
+                color = scheme.onSurface,
                 maxLines = 1
             )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Spacer(Modifier.height(14.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                HeroStatPill(label = "Plays", value = totalPlays.toString(), modifier = Modifier.weight(1f))
+                HeroStatPill(label = "Songs", value = distinctTracks.toString(), modifier = Modifier.weight(1f))
+            }
         }
+    }
+}
+
+@Composable
+private fun HeroStatPill(label: String, value: String, modifier: Modifier = Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(12.dp)
+    Row(
+        modifier = modifier
+            .clip(shape)
+            .background(scheme.surfaceContainerLowest.copy(alpha = 0.45f))
+            .border(0.6.dp, scheme.outlineVariant.copy(alpha = 0.35f), shape)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = scheme.onSurfaceVariant
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleMedium.copy(
+                fontWeight = FontWeight.Bold,
+                fontFeatureSettings = "tnum"
+            ),
+            color = scheme.primary
+        )
     }
 }
 
@@ -191,12 +248,12 @@ private fun RankedRow(
         if (rank != null) {
             Text(
                 text = rank.toString(),
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.width(24.dp)
             )
         }
-        Artwork(track = track, size = 44.dp, cornerRadius = 6.dp)
+        Artwork(track = track, size = 44.dp, cornerRadius = 8.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
@@ -213,7 +270,7 @@ private fun RankedRow(
             )
             Text(
                 text = detail,
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -236,7 +293,13 @@ private fun HourChart(buckets: List<HourBucket>) {
     val byHour = buckets.associate { it.hourOfDay to it.plays }
     val max = (byHour.values.maxOrNull() ?: 1).coerceAtLeast(1)
 
-    Column(Modifier.padding(horizontal = 16.dp)) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .liquidGlassSurface(shape = RoundedCornerShape(16.dp))
+            .padding(14.dp)
+    ) {
         Row(
             Modifier
                 .fillMaxWidth()
@@ -267,7 +330,7 @@ private fun HourChart(buckets: List<HourBucket>) {
             listOf("00", "06", "12", "18", "23").forEach {
                 Text(
                     it,
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -278,7 +341,13 @@ private fun HourChart(buckets: List<HourBucket>) {
 @Composable
 private fun WeatherChart(buckets: List<WeatherBucket>) {
     val total = buckets.sumOf { it.plays }.coerceAtLeast(1)
-    Column(Modifier.padding(horizontal = 16.dp)) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .liquidGlassSurface(shape = RoundedCornerShape(16.dp))
+            .padding(14.dp)
+    ) {
         buckets.forEach { bucket ->
             val condition = WeatherCondition.fromName(bucket.weatherGroup)
             val fraction = bucket.plays.toFloat() / total
@@ -316,9 +385,10 @@ private fun WeatherChart(buckets: List<WeatherBucket>) {
                 Spacer(Modifier.width(10.dp))
                 Text(
                     text = bucket.plays.toString(),
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.width(28.dp)
+                    modifier = Modifier.width(28.dp),
+                    textAlign = TextAlign.End
                 )
             }
         }

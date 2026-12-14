@@ -101,6 +101,27 @@ object Palette {
     val AccentSoft: Color get() = shown.value.soft
     val Selected: Color get() = shown.value.selected.let { if (Glass.on) it.copy(alpha = 0.62f) else it }
 
+    /**
+     * Refined, non-hostile foreground ink for text inside a highlighted tab, chip,
+     * or active sidebar item. Softly harmonized with the accent on dark themes
+     * instead of stark glaring white on a dark tinted pill; high-contrast on light.
+     */
+    val SelectedText: Color
+        get() {
+            val s = shown.value
+            val bg = s.selected
+            return if (isLight) {
+                if (ThemeColors.contrast(s.accent, bg) >= 4.5f) s.accent else s.text
+            } else {
+                val harmonized = lerp(s.accent, s.text, 0.48f)
+                if (ThemeColors.contrast(harmonized, bg) >= 5.5f) harmonized else s.text
+            }
+        }
+
+    /** Delicate accent-tinted hairline border for highlighted controls. */
+    val SelectedBorder: Color
+        get() = shown.value.accent.copy(alpha = if (isLight) 0.40f else 0.34f)
+
     /** Foreground for anything sitting on [Accent]. */
     val OnAccent: Color get() = shown.value.onAccent
 
@@ -310,15 +331,38 @@ data class ThemeColors(
         }
 
         /**
-         * Rich active-row / sidebar selection tint (~32% accent) backed off toward
-         * [content] only when needed to keep [text] well above 4.5:1 contrast.
+         * Clean, subtle active-row / pill selection tint that stays vibrant and
+         * refined without creating muddy opaque slabs (especially when a warm
+         * gold/amber accent sits over a cool slate surface).
          */
         fun selectedFill(accent: Color, content: Color, text: Color): Color {
-            var towardPage = 0.68f
+            val light = content.luminance() > 0.5f
+            var towardPage = if (light) {
+                0.87f
+            } else {
+                val accentHsb = java.awt.Color.RGBtoHSB(
+                    (accent.red * 255).roundToInt(),
+                    (accent.green * 255).roundToInt(),
+                    (accent.blue * 255).roundToInt(),
+                    null
+                )
+                val contentHsb = java.awt.Color.RGBtoHSB(
+                    (content.red * 255).roundToInt(),
+                    (content.green * 255).roundToInt(),
+                    (content.blue * 255).roundToInt(),
+                    null
+                )
+                val accentHue = accentHsb[0] * 360f
+                val contentHue = contentHsb[0] * 360f
+                val hueDiff = kotlin.math.abs(accentHue - contentHue).let { if (it > 180f) 360f - it else it }
+                // Warm gold/yellow accents over cool blue/slate backgrounds mix through muddy olive/brown;
+                // keep the tint airy and let the crisp accent border & text carry the vibrancy.
+                if (contentHsb[1] > 0.12f && hueDiff > 80f && accentHue in 30f..75f) 0.90f else 0.85f
+            }
             var fill = lerp(accent, content, towardPage)
-            while (towardPage < 0.90f && contrast(text, fill) < 4.7f) {
+            while (towardPage < 0.94f && contrast(text, fill) < 4.7f) {
                 towardPage += 0.02f
-                fill = lerp(accent, content, towardPage.coerceAtMost(0.92f))
+                fill = lerp(accent, content, towardPage.coerceAtMost(0.94f))
             }
             return fill
         }
@@ -374,11 +418,11 @@ enum class AccentChoice(
     private val textFaint: Color
 ) {
     BLACK(
-        "Black", "Black", false, "Lucense Black: Radix gray and violet · radix-ui.com/colors",
-        Color(0xFF9A7AED),
-        Color(0xFF000000), Color(0xFF0A0A0A), Color(0xFF111111), Color(0xFF191919),
-        Color(0xFF222222), Color(0xFF3A3A3A),
-        Color(0xFFEEEEEE), Color(0xFFB4B4B4), Color(0xFF7D7D7D)
+        "Black", "Black", false, "Lucense Black: pure obsidian and vivid violet · radix-ui.com/colors",
+        Color(0xFFB078FF),
+        Color(0xFF000000), Color(0xFF0A0A0A), Color(0xFF101010), Color(0xFF191919),
+        Color(0xFF232323), Color(0xFF353535),
+        Color(0xFFF5F5F5), Color(0xFFB4B4B4), Color(0xFF828282)
     ),
     WHITE(
         "White", "Black", true, "Lucense White: Radix gray and violet · radix-ui.com/colors",
@@ -388,11 +432,11 @@ enum class AccentChoice(
         Color(0xFF202020), Color(0xFF626262), Color(0xFF757575)
     ),
     SLATE(
-        "Slate", "Slate", false, "Radix slate and blue · radix-ui.com/colors",
-        Color(0xFF3898F8),
-        Color(0xFF111113), Color(0xFF18191B), Color(0xFF18191B), Color(0xFF212225),
-        Color(0xFF272A2D), Color(0xFF363A3F),
-        Color(0xFFEDEEF0), Color(0xFFB0B4BA), Color(0xFF7E828B)
+        "Slate", "Slate", false, "Radix slate and electric blue · radix-ui.com/colors",
+        Color(0xFF2E9BFF),
+        Color(0xFF0A0D12), Color(0xFF0F131B), Color(0xFF121720), Color(0xFF1A212D),
+        Color(0xFF242C3B), Color(0xFF343F51),
+        Color(0xFFEEF4FC), Color(0xFFAEB9CA), Color(0xFF7E8A9E)
     ),
     SLATE_LIGHT(
         "Slate Light", "Slate", true, "Radix slate and blue · radix-ui.com/colors",
@@ -403,10 +447,10 @@ enum class AccentChoice(
     ),
     OCEAN(
         "Ocean", "Ocean", false, "Radix cyan over a slate ladder · radix-ui.com/colors",
-        Color(0xFF0CD7FA),
+        Color(0xFF00E2FF),
         Color(0xFF0B161A), Color(0xFF101B20), Color(0xFF101B20), Color(0xFF17242B),
         Color(0xFF1E2C32), Color(0xFF2E3C43),
-        Color(0xFFE0F1FA), Color(0xFFA6B7BF), Color(0xFF74858C)
+        Color(0xFFE6F5FC), Color(0xFFA6B7BF), Color(0xFF74858C)
     ),
     OCEAN_LIGHT(
         "Ocean Light", "Ocean", true, "Radix cyan over a slate ladder · radix-ui.com/colors",
@@ -417,10 +461,10 @@ enum class AccentChoice(
     ),
     SUNSET(
         "Sunset", "Sunset", false, "Radix orange over a sand ladder · radix-ui.com/colors",
-        Color(0xFFEB7D15),
+        Color(0xFFFF881A),
         Color(0xFF17120E), Color(0xFF1E160F), Color(0xFF1E160F), Color(0xFF28201A),
         Color(0xFF302822), Color(0xFF403832),
-        Color(0xFFF6ECE3), Color(0xFFBBB1A9), Color(0xFF897F77)
+        Color(0xFFF8EEE6), Color(0xFFBBB1A9), Color(0xFF897F77)
     ),
     SUNSET_LIGHT(
         "Sunset Light", "Sunset", true, "Radix orange over a sand ladder · radix-ui.com/colors",
@@ -431,10 +475,10 @@ enum class AccentChoice(
     ),
     MOCHA(
         "Mocha", "Catppuccin", false, "Catppuccin Mocha · github.com/catppuccin/palette",
-        Color(0xFFCBA6F7),
-        Color(0xFF11111B), Color(0xFF181825), Color(0xFF1E1E2E), Color(0xFF303042),
-        Color(0xFF424456), Color(0xFF54576B),
-        Color(0xFFCDD6F4), Color(0xFFBAC2DE), Color(0xFFA6ADC8)
+        Color(0xFFC87DFF),
+        Color(0xFF0E0C15), Color(0xFF14121D), Color(0xFF171422), Color(0xFF211E2E),
+        Color(0xFF2B273A), Color(0xFF3C384E),
+        Color(0xFFECE8FF), Color(0xFFBDB6DC), Color(0xFF8E86B4)
     ),
     LATTE(
         "Latte", "Catppuccin", true, "Catppuccin Latte · github.com/catppuccin/palette",
@@ -445,10 +489,10 @@ enum class AccentChoice(
     ),
     DRACULA(
         "Dracula", "Dracula", false, "Dracula · draculatheme.com/spec",
-        Color(0xFFBD93F9),
-        Color(0xFF191A21), Color(0xFF21222C), Color(0xFF282A36), Color(0xFF343746),
-        Color(0xFF424450), Color(0xFF44475A),
-        Color(0xFFF8F8F2), Color(0xFFCBD0DB), Color(0xFF7F91C5)
+        Color(0xFFBE74FF),
+        Color(0xFF0E0D15), Color(0xFF14131D), Color(0xFF171622), Color(0xFF21202F),
+        Color(0xFF2B293C), Color(0xFF3C3A50),
+        Color(0xFFF8F6FF), Color(0xFFC3BDD8), Color(0xFF9089B0)
     ),
     ALUCARD(
         "Alucard", "Dracula", true, "Alucard, Dracula's light · draculatheme.com/spec",
@@ -459,10 +503,10 @@ enum class AccentChoice(
     ),
     TOKYO(
         "Tokyo Night", "Tokyo Night", false, "Tokyo Night · github.com/folke/tokyonight.nvim",
-        Color(0xFF7AA2F7),
-        Color(0xFF0C0E14), Color(0xFF16161E), Color(0xFF1A1B26), Color(0xFF282D40),
-        Color(0xFF3A4056), Color(0xFF434960),
-        Color(0xFFC0CAF5), Color(0xFFA9B1D6), Color(0xFF7B82AA)
+        Color(0xFF559AFF),
+        Color(0xFF0A0D14), Color(0xFF0F131D), Color(0xFF121723), Color(0xFF1A2131),
+        Color(0xFF242C40), Color(0xFF353E53),
+        Color(0xFFE4ECFF), Color(0xFFA8B5D8), Color(0xFF7C8AB4)
     ),
     TOKYO_DAY(
         "Tokyo Day", "Tokyo Night", true, "Tokyo Night Light · github.com/enkia/tokyo-night-vscode-theme",
@@ -473,10 +517,10 @@ enum class AccentChoice(
     ),
     ROSE(
         "Rosé Pine", "Rosé Pine", false, "Rosé Pine · rosepinetheme.com/palette",
-        Color(0xFFC4A7E7),
-        Color(0xFF191724), Color(0xFF1F1D2E), Color(0xFF1F1D2E), Color(0xFF262339),
-        Color(0xFF39364A), Color(0xFF524F67),
-        Color(0xFFE0DEF4), Color(0xFF9E9AB9), Color(0xFF8884A1)
+        Color(0xFFCF7EFF),
+        Color(0xFF110D16), Color(0xFF17121D), Color(0xFF1A1521), Color(0xFF241E2D),
+        Color(0xFF2F273A), Color(0xFF41384E),
+        Color(0xFFF3ECFF), Color(0xFFC3B5D4), Color(0xFF9585AC)
     ),
     DAWN(
         "Rosé Pine Dawn", "Rosé Pine", true, "Rosé Pine Dawn · rosepinetheme.com/palette",
@@ -487,10 +531,10 @@ enum class AccentChoice(
     ),
     NORD(
         "Nord", "Nord", false, "Nord: Polar Night and Frost · nordtheme.com",
-        Color(0xFF88C0D0),
-        Color(0xFF282E39), Color(0xFF2E3440), Color(0xFF2E3440), Color(0xFF3B4252),
-        Color(0xFF434C5E), Color(0xFF4C566A),
-        Color(0xFFECEFF4), Color(0xFFD8DEE9), Color(0xFF8F9DB8)
+        Color(0xFF3CCDF2),
+        Color(0xFF0C1219), Color(0xFF111922), Color(0xFF141D27), Color(0xFF1D2835),
+        Color(0xFF263443), Color(0xFF374759),
+        Color(0xFFECF5FC), Color(0xFFB2C4D6), Color(0xFF8095AA)
     ),
     SNOW(
         "Snow Storm", "Nord", true, "Nord: Snow Storm and Frost · nordtheme.com",
@@ -501,10 +545,10 @@ enum class AccentChoice(
     ),
     GRUVBOX(
         "Gruvbox", "Gruvbox", false, "Gruvbox dark · github.com/morhetz/gruvbox",
-        Color(0xFFFABD2F),
-        Color(0xFF1D2021), Color(0xFF282828), Color(0xFF282828), Color(0xFF32302F),
-        Color(0xFF3C3836), Color(0xFF504945),
-        Color(0xFFFBF1C7), Color(0xFFEBDBB2), Color(0xFFBDAE93)
+        Color(0xFFFFC830),
+        Color(0xFF12100C), Color(0xFF1A1711), Color(0xFF1D1A13), Color(0xFF27231A),
+        Color(0xFF322D22), Color(0xFF453E30),
+        Color(0xFFFCF2D2), Color(0xFFD4C6A4), Color(0xFF9E9172)
     ),
     GRUVBOX_LIGHT(
         "Gruvbox Light", "Gruvbox", true, "Gruvbox light · github.com/morhetz/gruvbox",
@@ -515,10 +559,10 @@ enum class AccentChoice(
     ),
     FOREST(
         "Everforest", "Everforest", false, "Everforest dark, hard · github.com/sainnhe/everforest",
-        Color(0xFFA7C080),
-        Color(0xFF1E2326), Color(0xFF272E33), Color(0xFF272E33), Color(0xFF2E383C),
-        Color(0xFF374145), Color(0xFF495156),
-        Color(0xFFD3C6AA), Color(0xFFA3AFA6), Color(0xFF8B988F)
+        Color(0xFF6EE655),
+        Color(0xFF0A120D), Color(0xFF0F1A13), Color(0xFF121E17), Color(0xFF1B2A20),
+        Color(0xFF24362A), Color(0xFF354A3C),
+        Color(0xFFEBF7EC), Color(0xFFAAC4B0), Color(0xFF7D9A84)
     ),
     FOREST_LIGHT(
         "Everforest Light", "Everforest", true, "Everforest light, hard · github.com/sainnhe/everforest",
@@ -529,7 +573,7 @@ enum class AccentChoice(
     ),
     SOLAR(
         "Solarized", "Solarized", false, "Solarized dark · ethanschoonover.com/solarized",
-        Color(0xFF268BD2),
+        Color(0xFF229EF0),
         Color(0xFF05252D), Color(0xFF0B2A33), Color(0xFF0B2A33), Color(0xFF17353E),
         Color(0xFF1D3B44), Color(0xFF4B6167),
         Color(0xFFEEE8D5), Color(0xFF99A7A7), Color(0xFF839496)
@@ -543,10 +587,10 @@ enum class AccentChoice(
     ),
     ONEDARK(
         "One Dark", "One", false, "Atom One Dark · github.com/atom/atom (one-dark-syntax)",
-        Color(0xFF61AFEF),
-        Color(0xFF21252B), Color(0xFF21252B), Color(0xFF282C34), Color(0xFF2C323C),
-        Color(0xFF3E4452), Color(0xFF4B5263),
-        Color(0xFFB2B9C6), Color(0xFFA3ABB9), Color(0xFF8C94A2)
+        Color(0xFF3BA8FF),
+        Color(0xFF0B0F15), Color(0xFF11161E), Color(0xFF141A24), Color(0xFF1D2532),
+        Color(0xFF273040), Color(0xFF374254),
+        Color(0xFFEAF1FA), Color(0xFFAAB7CB), Color(0xFF7D8CA3)
     ),
     ONELIGHT(
         "One Light", "One", true, "Atom One Light · github.com/atom/atom (one-light-syntax)",
@@ -557,10 +601,10 @@ enum class AccentChoice(
     ),
     AYU(
         "Ayu Mirage", "Ayu", false, "Ayu Mirage · github.com/ayu-theme/ayu-colors",
-        Color(0xFFFFCC66),
-        Color(0xFF181C26), Color(0xFF1F2430), Color(0xFF242936), Color(0xFF282E3B),
-        Color(0xFF343B4C), Color(0xFF3A4150),
-        Color(0xFFCCCAC2), Color(0xFF9CA8BD), Color(0xFF8691A3)
+        Color(0xFFFFCA38),
+        Color(0xFF0C0F16), Color(0xFF121620), Color(0xFF151A25), Color(0xFF1E2433),
+        Color(0xFF272F41), Color(0xFF384257),
+        Color(0xFFF2EFE4), Color(0xFFAEB8CC), Color(0xFF828DA6)
     ),
     AYU_LIGHT(
         "Ayu Light", "Ayu", true, "Ayu Light · github.com/ayu-theme/ayu-colors",
@@ -571,7 +615,7 @@ enum class AccentChoice(
     ),
     ULTRAVIOLET(
         "Ultraviolet", "Ultraviolet", false, "Lucent Ultraviolet · github.com/joshuadav86/Lucid",
-        Color(0xFFA372E3),
+        Color(0xFFB66EFF),
         Color(0xFF0C0914), Color(0xFF130F1D), Color(0xFF151120), Color(0xFF201A2F),
         Color(0xFF2B2638), Color(0xFF3A3449),
         Color(0xFFF3EAFF), Color(0xFFC2B4DA), Color(0xFF9889B3)
@@ -585,7 +629,7 @@ enum class AccentChoice(
     ),
     EMERALD(
         "Emerald", "Emerald", false, "Lucent Emerald · github.com/joshuadav86/Lucid",
-        Color(0xFF07D493),
+        Color(0xFF00E699),
         Color(0xFF07110E), Color(0xFF0E1A16), Color(0xFF101E19), Color(0xFF192B25),
         Color(0xFF233831), Color(0xFF324B42),
         Color(0xFFE8FFF6), Color(0xFFA8C8BC), Color(0xFF7F9F93)
@@ -599,7 +643,7 @@ enum class AccentChoice(
     ),
     VELVET(
         "Velvet", "Velvet", false, "Lucent Rosé · github.com/joshuadav86/Lucid",
-        Color(0xFFE669A6),
+        Color(0xFFFF5CA8),
         Color(0xFF120B0E), Color(0xFF1B1216), Color(0xFF1E1418), Color(0xFF2A1E23),
         Color(0xFF37282F), Color(0xFF49373F),
         Color(0xFFFFEFF5), Color(0xFFD0B0BC), Color(0xFFA48591)
@@ -613,7 +657,7 @@ enum class AccentChoice(
     ),
     EMBER(
         "Ember", "Ember", false, "Lucent Ember · github.com/joshuadav86/Lucid",
-        Color(0xFFF1763B),
+        Color(0xFFFF742E),
         Color(0xFF130B08), Color(0xFF1C120E), Color(0xFF1F1510), Color(0xFF2B1F1A),
         Color(0xFF392A24), Color(0xFF4C3931),
         Color(0xFFFFF1EA), Color(0xFFD3B4A6), Color(0xFFA7897B)
@@ -627,7 +671,7 @@ enum class AccentChoice(
     ),
     IVORY(
         "Ivory", "Ivory", false, "Lucent Ivory · github.com/joshuadav86/Lucid",
-        Color(0xFFEEEAE2),
+        Color(0xFFF2EFE8),
         Color(0xFF060605), Color(0xFF10100E), Color(0xFF131311), Color(0xFF1F1F1C),
         Color(0xFF2B2B27), Color(0xFF3C3C37),
         Color(0xFFF5F1E9), Color(0xFFC2BEB6), Color(0xFF96928A)
@@ -641,10 +685,10 @@ enum class AccentChoice(
     ),
     CUSTOM(
         "Custom", "Custom", false, "Yours",
-        Color(0xFFCBA6F7),
-        Color(0xFF11111B), Color(0xFF181825), Color(0xFF1E1E2E), Color(0xFF303042),
-        Color(0xFF424456), Color(0xFF54576B),
-        Color(0xFFCDD6F4), Color(0xFFBAC2DE), Color(0xFFA6ADC8)
+        Color(0xFFC87DFF),
+        Color(0xFF0E0C15), Color(0xFF14121D), Color(0xFF171422), Color(0xFF211E2E),
+        Color(0xFF2B273A), Color(0xFF3C384E),
+        Color(0xFFECE8FF), Color(0xFFBDB6DC), Color(0xFF8E86B4)
     );
 
     val colors: ThemeColors
@@ -757,6 +801,13 @@ private val DesktopTypography = Typography(
         fontFamily = FontFamily.SansSerif,
         fontSize = 12.sp,
         lineHeight = 16.sp
+    ),
+    labelLarge = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontSize = 12.5.sp,
+        lineHeight = 16.sp,
+        fontWeight = FontWeight.Medium,
+        letterSpacing = 0.sp
     ),
     labelMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
