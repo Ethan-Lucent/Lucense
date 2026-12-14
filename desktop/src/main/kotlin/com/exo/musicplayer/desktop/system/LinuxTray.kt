@@ -69,24 +69,34 @@ class LinuxTray(
     fun start(): Boolean {
         if (connection != null) return true
         stopped.set(false)
+        var openedBus: DBusConnection? = null
+        var claimedName: String? = null
+        var exportedSni = false
+        var exportedMenu = false
         return runCatching {
             val bus = connect()
+            openedBus = bus
             val pid = ProcessHandle.current().pid()
             val seq = INSTANCE_SEQ.incrementAndGet()
             val name = "org.kde.StatusNotifierItem-$pid-$seq"
             bus.requestBusName(name)
+            claimedName = name
 
             val sni = ExportedSni()
             val menu = ExportedMenu()
             bus.exportObject(SNI_PATH, sni)
+            exportedSni = true
             bus.exportObject(MENU_PATH, menu)
+            exportedMenu = true
 
-            // Re-register automatically if Plasma restarts (e.g. plasmashell --replace).
+            // Re-register automatically if Plasma / the tray host restarts (e.g. plasmashell --replace).
             runCatching {
                 bus.addSigHandler(DBus.NameOwnerChanged::class.java) { sig ->
-                    if (!stopped.get() && sig.name == watcherService && sig.newOwner.isNotBlank()) {
+                    val watched = sig.name == watcherService ||
+                        (watcherService == KDE_WATCHER && sig.name == FDO_WATCHER)
+                    if (!stopped.get() && watched && sig.newOwner.isNotBlank()) {
                         thread(name = "lucense-sni-reregister", isDaemon = true) {
-                            runCatching { registerWithWatcher(bus, name) }
+                            runCatching { registerWithWatcher(bus, name, sig.name) }
                         }
                     }
                 }
@@ -100,13 +110,35 @@ class LinuxTray(
         }.onFailure { err ->
             problem = err
             System.err.println("Lucense: StatusNotifier tray failed to start (${err.message})")
+            stopped.set(true)
+            val bus = openedBus
+            if (bus != null) {
+                if (exportedMenu) runCatching { bus.unExportObject(MENU_PATH) }
+                if (exportedSni) runCatching { bus.unExportObject(SNI_PATH) }
+                claimedName?.let { runCatching { bus.releaseBusName(it) } }
+                runCatching { bus.close() }
+            }
             stop()
         }.getOrDefault(false)
     }
 
-    private fun registerWithWatcher(bus: DBusConnection, name: String) {
-        val watcher = bus.getRemoteObject(watcherService, WATCHER_PATH, StatusNotifierWatcher::class.java)
-        watcher.RegisterStatusNotifierItem(name)
+    private fun registerWithWatcher(bus: DBusConnection, name: String, preferredService: String = watcherService) {
+        val candidates = if (preferredService == KDE_WATCHER) {
+            listOf(KDE_WATCHER, FDO_WATCHER)
+        } else {
+            listOf(preferredService)
+        }
+        var lastError: Throwable? = null
+        for (service in candidates) {
+            try {
+                val watcher = bus.getRemoteObject(service, WATCHER_PATH, StatusNotifierWatcher::class.java)
+                watcher.RegisterStatusNotifierItem(name)
+                return
+            } catch (t: Throwable) {
+                lastError = t
+            }
+        }
+        throw lastError ?: IllegalStateException("No StatusNotifierWatcher available")
     }
 
     fun update(next: State) {

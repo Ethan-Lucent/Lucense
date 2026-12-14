@@ -26,7 +26,7 @@ object CoverColour {
      * is the colour the accent will sit on.
      */
     fun accentFrom(pixels: IntArray, background: Int): Int? =
-        dominant(pixels)?.let { (h, s) -> readable(h, s.coerceIn(0.45, 0.85), background) }
+        dominant(pixels)?.let { (h, s) -> readable(h, s.coerceIn(0.60, 0.96), background) }
 
     /**
      * A deep shade of the cover's colour for the banner across the top of an
@@ -35,7 +35,7 @@ object CoverColour {
      * cover that is all greys.
      */
     fun bannerFrom(pixels: IntArray): Int? =
-        dominant(pixels)?.let { (h, s) -> deep(h, s.coerceIn(0.40, 0.80)) }
+        dominant(pixels)?.let { (h, s) -> deep(h, s.coerceIn(0.55, 0.92)) }
 
     /** The hue and saturation of the cover's main colour: the group of hues both large and vivid. */
     private fun dominant(pixels: IntArray): Pair<Double, Double>? {
@@ -93,7 +93,7 @@ object CoverColour {
 
     /** The colour at hue [h] and saturation [s], darkened until white on it is 7:1. */
     private fun deep(h: Double, s: Double): Int {
-        var l = 0.36
+        var l = 0.40
         var colour = fromHsl(h, s, l)
         while (contrast(luminance(colour), 1.0) < 7.0 && l > 0.08) {
             l -= 0.02
@@ -109,7 +109,7 @@ object CoverColour {
     private fun readable(h: Double, s: Double, background: Int): Int {
         val bg = luminance(background)
         val dark = bg < 0.4
-        var l = if (dark) 0.68 else 0.42
+        var l = if (dark) 0.57 else 0.43
         var colour = fromHsl(h, s, l)
         while (contrast(luminance(colour), bg) < 4.5) {
             l += if (dark) 0.02 else -0.02

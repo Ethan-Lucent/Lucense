@@ -715,6 +715,17 @@ class DesktopController(parent: CoroutineScope) {
         }
     }
 
+    private fun File.canonicalKey(): String =
+        runCatching { canonicalPath }.getOrElse { absoluteFile.normalize().path }
+
+    private fun isInsideRoots(file: File, activeRoots: List<File> = roots()): Boolean {
+        val filePathLower = file.absoluteFile.normalize().path.lowercase()
+        return activeRoots.any { root ->
+            val prefix = root.absoluteFile.normalize().path.trimEnd('\\', '/').lowercase() + File.separator
+            filePathLower.startsWith(prefix)
+        }
+    }
+
     /**
      * Adds a user-provided audio file (e.g. located for a missing backup song) to
      * `linked_files` if it lives outside the configured library folders, and loads
@@ -722,16 +733,22 @@ class DesktopController(parent: CoroutineScope) {
      */
     fun addLinkedTrack(file: File) {
         if (!file.isFile || !AudioTypes.isProbablyAudio(null, file.name)) return
-        val normRoots = roots().map { it.absoluteFile.normalize().path.trimEnd('\\', '/').lowercase() + File.separator }
-        val filePathLower = file.absoluteFile.normalize().path.lowercase()
-        val insideRoots = normRoots.any { filePathLower.startsWith(it) }
+        val activeRoots = roots()
+        val currentTracks = tracks
         scope.launch {
-            if (!insideRoots) io { store.addLinkedFile(file.absolutePath) }
+            val insideRoots = isInsideRoots(file, activeRoots)
             val added = FolderLibrary.readFiles(listOf(file))
             if (added.isEmpty()) return@launch
-            val paths = added.map { it.file.absolutePath }.toSet()
-            tracks = (tracks.filterNot { it.file.absolutePath in paths } + added)
-                .sortedWith(FolderLibrary.ORDER)
+            val merged = io {
+                val fileKey = file.canonicalKey()
+                val alreadyInLibrary = currentTracks.any { it.file.canonicalKey() == fileKey }
+                if (!insideRoots && !alreadyInLibrary) store.addLinkedFile(file.absolutePath)
+                val addedKeys = added.mapTo(HashSet()) { it.file.canonicalKey() }
+                (currentTracks.filterNot { it.file.canonicalKey() in addedKeys } + added)
+                    .distinctBy { it.file.canonicalKey() }
+                    .sortedWith(FolderLibrary.ORDER)
+            }
+            tracks = merged
             refreshAggregates()
         }
     }
@@ -809,63 +826,91 @@ class DesktopController(parent: CoroutineScope) {
                 } else {
                     emptyList<DesktopTrack>() to emptyMap()
                 }
-                val mergedCache = LinkedHashMap(scannedCache)
-                val seenPaths = scannedTracks.mapTo(HashSet()) { it.file.absolutePath }
-                val extraLinkedFiles = linkedFiles.filter { it.absolutePath !in seenPaths }
-                val extraTracks = if (extraLinkedFiles.isNotEmpty()) {
-                    val cached = mutableListOf<DesktopTrack>()
+                val (extraTracks, mergedCache, found) = io {
+                    val cache = LinkedHashMap(scannedCache)
+                    val canonByTrack = HashMap<String, String>(scannedTracks.size * 2)
+                    val seenPaths = HashSet<String>(scannedTracks.size * 2)
+                    val seenCanonical = HashSet<String>(scannedTracks.size * 2)
+                    for (t in scannedTracks) {
+                        val abs = t.file.absolutePath
+                        val key = t.file.canonicalKey()
+                        canonByTrack[abs] = key
+                        seenPaths.add(abs)
+                        seenCanonical.add(key)
+                    }
+                    val extraLinkedFiles = linkedFiles.filter { f ->
+                        val abs = f.absolutePath
+                        abs !in seenPaths && f.canonicalKey() !in seenCanonical
+                    }
+                    val cachedExtra = mutableListOf<DesktopTrack>()
                     val needRead = mutableListOf<File>()
                     for (f in extraLinkedFiles) {
                         val p = f.absolutePath
                         val before = known[p]
                         if (before != null && before.size == f.length() && before.modified == f.lastModified()) {
-                            mergedCache[p] = before
-                            before.track?.let { cached += it }
+                            cache[p] = before
+                            before.track?.let { cachedExtra += it }
                         } else {
                             needRead += f
                         }
                     }
-                    val fresh = if (needRead.isNotEmpty()) FolderLibrary.readFiles(needRead) else emptyList()
-                    fresh.forEach { t ->
+                    Triple(cachedExtra, cache, needRead to canonByTrack)
+                }
+                val (needRead, canonByTrack) = found
+                val freshExtra = if (needRead.isNotEmpty()) FolderLibrary.readFiles(needRead) else emptyList()
+                val allFound = io {
+                    freshExtra.forEach { t ->
                         mergedCache[t.file.absolutePath] = FolderLibrary.Cached(t.file.length(), t.file.lastModified(), t)
                     }
-                    cached + fresh
-                } else {
-                    emptyList()
+                    (scannedTracks + extraTracks + freshExtra)
+                        .distinctBy { t -> canonByTrack.getOrPut(t.file.absolutePath) { t.file.canonicalKey() } }
+                        .sortedWith(FolderLibrary.ORDER)
                 }
-                val found = (scannedTracks + extraTracks).sortedWith(FolderLibrary.ORDER)
-                if (tracks != found) tracks = found
+                if (tracks != allFound) tracks = allFound
                 scanning = false
                 io {
                     runCatching { store.saveLibraryCache(mergedCache) }
                         .onFailure { System.err.println("Lucense: the library cache wasn't saved: ${it.message}") }
                 }
+                reconcileStaleDbPaths(allFound)
                 refreshAggregates()
                 restorePlace()
             } while (rescanWanted)
         }
     }
 
-    private suspend fun loadOriginals() {
-        val known = io { store.pathsWithOriginals() }
-        originals.addAll(known)
+    private suspend fun refreshAggregates() {
+        val snap = io {
+            AggregatesSnapshot(
+                listen = store.listenTimeByPath(),
+                plays = store.playCountByPath(),
+                favs = store.favourites(),
+                stars = store.ratings(),
+                orig = store.pathsWithOriginals(),
+                measured = store.levels(),
+                orders = store.albumOrders()
+            )
+        }
+        originals.clear()
+        originals.addAll(snap.orig)
         revertable = originals.size
+        albumOrders = snap.orders
+        listenTimes = snap.listen
+        playCounts = snap.plays
+        favourites = snap.favs
+        ratings = snap.stars
+        levels = snap.measured
     }
 
-    private suspend fun refreshAggregates() {
-        val listen = io { store.listenTimeByPath() }
-        val plays = io { store.playCountByPath() }
-        val favs = io { store.favourites() }
-        val stars = io { store.ratings() }
-        loadOriginals()
-        val measured = io { store.levels() }
-        albumOrders = io { store.albumOrders() }
-        listenTimes = listen
-        playCounts = plays
-        favourites = favs
-        ratings = stars
-        levels = measured
-    }
+    private class AggregatesSnapshot(
+        val listen: Map<String, Long>,
+        val plays: Map<String, Int>,
+        val favs: Set<String>,
+        val stars: Map<String, Int>,
+        val orig: Set<String>,
+        val measured: Map<String, Pair<Float, Float>>,
+        val orders: Map<String, List<String>>
+    )
 
     fun toggleFavourite(track: DesktopTrack) {
         val path = track.file.absolutePath
@@ -4817,28 +4862,47 @@ class DesktopController(parent: CoroutineScope) {
     }
 
     fun refreshStats() {
+        val currentTracks = tracks
         scope.launch {
-            statsTotalMs = io { store.totalListenedMs() }
-            statsPlays = io { store.playCount() }
-            statsTracks = io { store.distinctTracks() }
-            statsByHour = io { store.playsByHour() }
-            statsByWeather = io { store.playsByWeather() }
-            val rows = io { store.topByListenTime(12) }
-            val metaByPath = io { store.backupTrackMeta() }
-            val byPath = tracks.associateBy { it.file.absolutePath }
-            statsTop = rows.map { row ->
-                val track = byPath[row.path]
-                val meta = metaByPath[row.path]
-                val fallbackTitle = Backup.stripExtension(Backup.crossPlatformFileName(row.path)).ifBlank { row.path }
-                TopListenEntry(
-                    row = row,
-                    track = track,
-                    displayTitle = track?.title ?: meta?.title?.takeIf { it.isNotBlank() } ?: fallbackTitle,
-                    displayArtist = track?.displayArtist ?: meta?.artist?.takeIf { it.isNotBlank() }
-                )
+            val snap = io {
+                val totalMs = store.totalListenedMs()
+                val plays = store.playCount()
+                val distinct = store.distinctTracks()
+                val byHour = store.playsByHour()
+                val byWeather = store.playsByWeather()
+                val rows = store.topByListenTime(0)
+                val metaByPath = store.backupTrackMeta()
+                val byPath = currentTracks.associateBy { it.file.absolutePath }
+                val top = rows.map { row ->
+                    val track = byPath[row.path]
+                    val meta = metaByPath[row.path]
+                    val fallbackTitle = Backup.stripExtension(Backup.crossPlatformFileName(row.path)).ifBlank { row.path }
+                    TopListenEntry(
+                        row = row,
+                        track = track,
+                        displayTitle = track?.title ?: meta?.title?.takeIf { it.isNotBlank() } ?: fallbackTitle,
+                        displayArtist = track?.displayArtist ?: meta?.artist?.takeIf { it.isNotBlank() }
+                    )
+                }
+                StatsSnapshot(totalMs, plays, distinct, byHour, byWeather, top)
             }
+            statsTotalMs = snap.totalMs
+            statsPlays = snap.plays
+            statsTracks = snap.distinct
+            statsByHour = snap.byHour
+            statsByWeather = snap.byWeather
+            statsTop = snap.top
         }
     }
+
+    private class StatsSnapshot(
+        val totalMs: Long,
+        val plays: Int,
+        val distinct: Int,
+        val byHour: Map<Int, Int>,
+        val byWeather: Map<String, Int>,
+        val top: List<TopListenEntry>
+    )
 
     // ---- YouTube sign-in, for VPN addresses YouTube refuses -----------------
     //
@@ -5489,13 +5553,23 @@ class DesktopController(parent: CoroutineScope) {
     /** Whether the small always-on-top player is open. */
     var miniPlayer by mutableStateOf(false)
 
+    private var linuxSniTrayFailed by mutableStateOf(false)
+
     /** Whether KDE/Freedesktop StatusNotifierItem tray is active on Linux. */
     val linuxSniTrayAvailable: Boolean by lazy { Platform.isLinux && LinuxTray.isWatcherAvailable() }
 
-    /** Whether this desktop has a tray to keep Lucense in. Windows always does; plain GNOME doesn't. */
-    val trayAvailable: Boolean by lazy {
-        linuxSniTrayAvailable || runCatching { java.awt.SystemTray.isSupported() }.getOrDefault(false)
+    private val awtTrayAvailable: Boolean by lazy {
+        runCatching { java.awt.SystemTray.isSupported() }.getOrDefault(false)
     }
+
+    /** Marks the Linux SNI tray unavailable if runtime D-Bus registration fails so close-to-tray degrades safely. */
+    fun markLinuxSniTrayFailed() {
+        linuxSniTrayFailed = true
+    }
+
+    /** Whether this desktop has a tray to keep Lucense in. Windows always does; plain GNOME doesn't. */
+    val trayAvailable: Boolean
+        get() = (!linuxSniTrayFailed && linuxSniTrayAvailable) || awtTrayAvailable
 
     private val keepInTrayState = mutableStateOf(settings.keepInTray)
 
@@ -5773,23 +5847,31 @@ class DesktopController(parent: CoroutineScope) {
                 backupNote = "${file.name} could not be read."
                 return@launch
             }
-            val matchPlan = io { BackupTrackMatcher.matchSnapshot(snapshot, tracks) }
-            val result = io { Backup.restore(store, settings, snapshot, matchPlan) }
+            val currentTracks = tracks
+            val result = io {
+                val existingLibraryKeys = currentTracks.mapTo(HashSet()) { it.file.canonicalKey() }
+                val plan = BackupTrackMatcher.matchSnapshot(snapshot, currentTracks)
+                Backup.restore(store, settings, snapshot, plan, existingLibraryPaths = existingLibraryKeys)
+            }
             if (result.autoAddedFiles.isNotEmpty()) {
                 val added = FolderLibrary.readFiles(result.autoAddedFiles)
                 if (added.isNotEmpty()) {
-                    val paths = added.map { it.file.absolutePath }.toSet()
-                    tracks = (tracks.filterNot { it.file.absolutePath in paths } + added)
-                        .sortedWith(FolderLibrary.ORDER)
+                    val merged = io {
+                        val addedKeys = added.mapTo(HashSet()) { it.file.canonicalKey() }
+                        (tracks.filterNot { it.file.canonicalKey() in addedKeys } + added)
+                            .distinctBy { it.file.canonicalKey() }
+                            .sortedWith(FolderLibrary.ORDER)
+                    }
+                    tracks = merged
                 }
             }
             val foldersBefore = folders
             reloadSettingsFromPrefs()
+            reconcileStaleDbPaths(tracks, refreshUi = false)
             if (folders != foldersBefore) {
                 watcher.watch(roots())
                 rescan()
             }
-            favourites = io { store.favourites() }
             refreshPlaylists()
             refreshSmartPlaylists()
             refreshAggregates()
@@ -5805,30 +5887,84 @@ class DesktopController(parent: CoroutineScope) {
     }
 
     /**
+     * Reconciles any missing/cross-OS stale paths left behind in SQLite (for example `G:\songs\...`
+     * rows from an earlier unmapped backup import) against [currentTracks], deduplicating plays,
+     * playlists, and favourites onto the active library tracks.
+     */
+    private suspend fun reconcileStaleDbPaths(
+        currentTracks: List<DesktopTrack>,
+        refreshUi: Boolean = true
+    ): Int {
+        if (currentTracks.isEmpty()) return 0
+        val mapping = io {
+            val libPaths = currentTracks.mapTo(HashSet()) { it.file.absolutePath }
+            val allDbPaths = store.allReferencedPaths()
+            val stale = allDbPaths.filter { p -> p !in libPaths && !File(p).isFile }
+            if (stale.isEmpty()) return@io emptyMap()
+            val meta = store.backupTrackMeta()
+            val matched = BackupTrackMatcher.matchPaths(stale, currentTracks, meta)
+            matched.mapValues { it.value.file.absolutePath }
+                .filter { (oldPath, newPath) -> oldPath != newPath && newPath in libPaths }
+        }
+        if (mapping.isEmpty()) return 0
+
+        val remapped = io { store.remapPaths(mapping) }
+        if (remapped > 0) {
+            missingBackupTracks = missingBackupTracks.filterNot { it.originalPath in mapping.keys }
+            if (refreshUi) {
+                refreshPlaylists()
+                refreshRecentlyPlayed()
+                refreshStats()
+            }
+        }
+        return remapped
+    }
+
+    /**
      * Links [chosenFile] to an unresolved [originalPath] from an imported backup,
      * moving all play history, favourites, ratings, playlists, lyrics, and FX over
      * and adding the file to the library.
      */
     fun relinkMissingTrack(originalPath: String, chosenFile: File) {
         if (!chosenFile.isFile || !AudioTypes.isProbablyAudio(null, chosenFile.name)) return
+        val activeRoots = roots()
+        val currentTracks = tracks
         scope.launch {
-            io {
-                store.remapPath(originalPath, chosenFile.absolutePath)
-                store.addLinkedFile(chosenFile.absolutePath)
+            val (existingTrack, insideRoots) = io {
+                val fileKey = chosenFile.canonicalKey()
+                val existing = currentTracks.firstOrNull { it.file.canonicalKey() == fileKey }
+                existing to isInsideRoots(chosenFile, activeRoots)
             }
-            val added = FolderLibrary.readFiles(listOf(chosenFile))
-            if (added.isNotEmpty()) {
-                val paths = added.map { it.file.absolutePath }.toSet()
-                tracks = (tracks.filterNot { it.file.absolutePath in paths } + added)
-                    .sortedWith(FolderLibrary.ORDER)
+            val targetPath = existingTrack?.file?.absolutePath ?: chosenFile.absolutePath
+            io {
+                store.inTransaction {
+                    store.remapPath(originalPath, targetPath)
+                    if (existingTrack == null && !insideRoots) {
+                        store.addLinkedFile(targetPath)
+                    }
+                }
+            }
+            val displayTitle = if (existingTrack != null) {
+                existingTrack.title
+            } else {
+                val added = FolderLibrary.readFiles(listOf(chosenFile))
+                if (added.isNotEmpty()) {
+                    val merged = io {
+                        val addedKeys = added.mapTo(HashSet()) { it.file.canonicalKey() }
+                        (tracks.filterNot { it.file.canonicalKey() in addedKeys } + added)
+                            .distinctBy { it.file.canonicalKey() }
+                            .sortedWith(FolderLibrary.ORDER)
+                    }
+                    tracks = merged
+                }
+                added.firstOrNull()?.title ?: chosenFile.nameWithoutExtension
             }
             missingBackupTracks = missingBackupTracks.filterNot { it.originalPath == originalPath }
-            favourites = io { store.favourites() }
             refreshPlaylists()
             refreshAggregates()
             refreshRecentlyPlayed()
             refreshStats()
-            dropNote = "Linked \"${added.firstOrNull()?.title ?: chosenFile.nameWithoutExtension}\" to your stats and library."
+            dropNote = "Linked \"$displayTitle\" to your stats and library."
         }
     }
 
@@ -5838,27 +5974,49 @@ class DesktopController(parent: CoroutineScope) {
      */
     fun scanFolderForMissingTracks(dir: File, alsoAddFolderToLibrary: Boolean = true) {
         if (!dir.isDirectory || missingBackupTracks.isEmpty()) return
+        val activeRoots = roots()
+        val currentTracks = tracks
+        val currentMissing = missingBackupTracks
         scope.launch {
             val found = FolderLibrary.scan(listOf(dir))
-            val meta = io { store.backupTrackMeta() }
-            val matched = io { BackupTrackMatcher.matchMissing(missingBackupTracks, found, meta) }
+            val matched = io {
+                val meta = store.backupTrackMeta()
+                BackupTrackMatcher.matchMissing(currentMissing, found, meta)
+            }
             if (matched.isNotEmpty()) {
-                io {
+                val updatedTracks = io {
+                    val byCanon = currentTracks.associateBy { it.file.canonicalKey() }
+                    val remapMap = LinkedHashMap<String, String>(matched.size)
+                    val toLink = mutableListOf<String>()
+                    val toAdd = mutableListOf<DesktopTrack>()
                     for ((oldPath, track) in matched) {
-                        store.remapPath(oldPath, track.file.absolutePath)
-                        if (!alsoAddFolderToLibrary) {
-                            store.addLinkedFile(track.file.absolutePath)
+                        val key = track.file.canonicalKey()
+                        val existing = byCanon[key]
+                        val targetPath = existing?.file?.absolutePath ?: track.file.absolutePath
+                        remapMap[oldPath] = targetPath
+                        if (!alsoAddFolderToLibrary && existing == null) {
+                            if (!isInsideRoots(track.file, activeRoots)) toLink += targetPath
+                            toAdd += track
                         }
                     }
+                    store.inTransaction {
+                        store.remapPaths(remapMap)
+                        for (path in toLink.distinct()) {
+                            store.addLinkedFile(path)
+                        }
+                    }
+                    if (!alsoAddFolderToLibrary && toAdd.isNotEmpty()) {
+                        val newTracks = toAdd.distinctBy { it.file.canonicalKey() }
+                        val newKeys = newTracks.mapTo(HashSet()) { it.file.canonicalKey() }
+                        (currentTracks.filterNot { it.file.canonicalKey() in newKeys } + newTracks)
+                            .distinctBy { it.file.canonicalKey() }
+                            .sortedWith(FolderLibrary.ORDER)
+                    } else {
+                        null
+                    }
                 }
-                if (!alsoAddFolderToLibrary) {
-                    val newTracks = matched.values.distinctBy { it.file.absolutePath }
-                    val newPaths = newTracks.map { it.file.absolutePath }.toSet()
-                    tracks = (tracks.filterNot { it.file.absolutePath in newPaths } + newTracks)
-                        .sortedWith(FolderLibrary.ORDER)
-                }
+                if (updatedTracks != null) tracks = updatedTracks
                 missingBackupTracks = missingBackupTracks.filterNot { it.originalPath in matched.keys }
-                favourites = io { store.favourites() }
                 refreshPlaylists()
                 refreshAggregates()
                 refreshRecentlyPlayed()
@@ -5875,10 +6033,28 @@ class DesktopController(parent: CoroutineScope) {
         }
     }
 
+    /**
+     * Removes an unlocated/missing song entry from listening stats, playlists,
+     * favourites, and backup metadata.
+     */
+    fun removeMissingTrack(path: String) {
+        if (path.isBlank()) return
+        scope.launch {
+            io { store.forgetPaths(listOf(path)) }
+            missingBackupTracks = missingBackupTracks.filterNot { it.originalPath == path }
+            refreshPlaylists()
+            refreshAggregates()
+            refreshRecentlyPlayed()
+            refreshStats()
+            dropNote = "Removed missing song from stats."
+        }
+    }
+
     private fun reloadSettingsFromPrefs() {
         folders = settings.folders
         sort = SortMode.entries.firstOrNull { it.name == settings.librarySort } ?: SortMode.ARTIST
         levellingState.value = settings.levelling
+        engine.trackGain = gainFor(engine.status.value.track)
         dspBypassState.value = settings.dspBypass
         engine.effects.dspBypass = settings.dspBypass
         deviceConnectState.value = AudioDeviceConnectAction.fromName(settings.deviceConnectAction)
@@ -5888,6 +6064,7 @@ class DesktopController(parent: CoroutineScope) {
         duckEnabledState.value = settings.duckEnabled
         duckKeyState.value = DuckKey.fromName(settings.duckKeyName)
         duckPercentState.value = settings.duckPercent
+        applyDuckBinding()
         shuffleState.value = settings.shuffle
         repeatState.value = RepeatMode.fromName(settings.repeat)
         mouseButtonsState.value = MouseButtonsMode.fromName(settings.mouseButtons)
@@ -5926,7 +6103,7 @@ class DesktopController(parent: CoroutineScope) {
         discordCoverState.value = settings.discordCover
         keepInTrayState.value = settings.keepInTray
         trayMiniPlayerState.value = settings.trayMiniPlayer
-        if (coverColours) followCover(engine.status.value.track)
+        followCover(engine.status.value.track)
         applyDiscord()
     }
 

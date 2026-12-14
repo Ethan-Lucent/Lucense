@@ -56,6 +56,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.isShiftPressed
@@ -382,17 +386,36 @@ private fun TrackRow(
             )
         }
     ) {
+        val accent = Palette.Accent
         Row(
             Modifier
                 .fillMaxWidth()
+                .padding(start = 14.dp, end = 22.dp, top = 1.dp, bottom = 1.dp)
+                .clip(TRACK_ROW_SHAPE)
                 .background(
                     when {
                         // Selection outranks "now playing" here: while a
                         // selection exists it is the thing being acted on.
-                        isSelected -> Palette.Accent.copy(alpha = 0.20f)
+                        isSelected -> Palette.Accent.copy(alpha = 0.24f)
                         isCurrent -> Palette.Selected
                         hovered -> Palette.Hover
                         else -> Color.Transparent
+                    }
+                )
+                .then(
+                    if (isCurrent && !isSelected) {
+                        Modifier.drawBehind {
+                            val barW = 3.dp.toPx()
+                            val barH = minOf(size.height * 0.56f, 18.dp.toPx())
+                            drawRoundRect(
+                                color = accent,
+                                topLeft = Offset(2.dp.toPx(), (size.height - barH) * 0.5f),
+                                size = Size(barW, barH),
+                                cornerRadius = CornerRadius(barW * 0.5f)
+                            )
+                        }
+                    } else {
+                        Modifier
                     }
                 )
                 .hoverable(interaction)
@@ -408,7 +431,7 @@ private fun TrackRow(
                 .onClick(keyboardModifiers = { isCtrlPressed }, onClick = onToggleSelect)
                 .onClick(keyboardModifiers = { isShiftPressed && !isCtrlPressed }, onClick = onExtendSelect)
                 .onClick(keyboardModifiers = { !isCtrlPressed && !isShiftPressed }, onClick = onPlay)
-                .padding(start = 24.dp, end = 32.dp, top = 5.dp, bottom = 5.dp),
+                .padding(start = 10.dp, end = 10.dp, top = 5.dp, bottom = 5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(Modifier.width(40.dp)) {
@@ -608,3 +631,5 @@ private fun SelectionBar(controller: DesktopController, visible: List<DesktopTra
         GhostButton("Clear", note = Notes.SEL_CLEAR) { controller.clearSelection() }
     }
 }
+
+private val TRACK_ROW_SHAPE = RoundedCornerShape(8.dp)

@@ -59,6 +59,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.AnnotatedString
@@ -137,11 +140,14 @@ internal fun TransportBar(
                             Artwork(
                                 track,
                                 46.dp,
+                                corner = 7.dp,
                                 modifier = Modifier
                                     .then(
                                         if (track != null) {
+                                            val rim = if (Palette.isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.16f)
                                             Modifier
-                                                .clip(RoundedCornerShape(5.dp))
+                                                .shadow(6.dp, BAR_COVER_SHAPE, ambientColor = Palette.Accent.copy(alpha = 0.35f), spotColor = Color.Black.copy(alpha = 0.45f))
+                                                .border(1.dp, rim, BAR_COVER_SHAPE)
                                                 .clickable { controller.lyricsFullscreen = true }
                                                 .pointerHoverIcon(PointerIcon.Hand)
                                         } else {
@@ -352,6 +358,7 @@ internal fun RowScope.TransportButtons(
         Motion.quick(),
         label = "playBg"
     )
+    val haloColor = Palette.Accent.copy(alpha = if (playHovered) 0.28f else 0.16f)
     HitSlopBox(
         interactionSource = playInteraction,
         slopX = 4.dp,
@@ -361,8 +368,18 @@ internal fun RowScope.TransportButtons(
         Box(
             Modifier
                 .size(34.dp)
+                .drawWithCache {
+                    val haloBrush = Brush.radialGradient(
+                        listOf(haloColor, Color.Transparent),
+                        radius = size.maxDimension * 0.85f
+                    )
+                    onDrawBehind {
+                        drawCircle(haloBrush, radius = size.maxDimension * 0.85f)
+                    }
+                }
                 .clip(CircleShape)
-                .background(playBg),
+                .background(playBg)
+                .background(BAR_PLAY_SHEEN),
             contentAlignment = Alignment.Center
         ) {
             Crossfade(isPlaying, animationSpec = Motion.quick(), label = "play") { playing ->
@@ -622,6 +639,11 @@ private fun BarToggle(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
+    val tint by animateColorAsState(
+        if (active || highlight) Palette.Accent else if (hovered) Palette.Text else Palette.TextDim,
+        Motion.quick(),
+        label = "bar-toggle-tint"
+    )
     Noted(label, note, iconOnly = true) {
         HitSlopBox(
             interactionSource = interaction,
@@ -632,13 +654,19 @@ private fun BarToggle(
             Box(
                 Modifier
                     .size(32.dp)
-                    .clip(RoundedCornerShape(7.dp))
+                    .clip(BAR_TOGGLE_SHAPE)
                     .background(
                         when {
-                            active -> Palette.Selected
+                            active -> Palette.Accent.copy(alpha = 0.18f)
+                            highlight && hovered -> Palette.Accent.copy(alpha = 0.16f)
+                            highlight -> Palette.Accent.copy(alpha = 0.10f)
                             hovered -> Palette.Hover
                             else -> Color.Transparent
                         }
+                    )
+                    .then(
+                        if (active) Modifier.border(1.dp, Palette.Accent.copy(alpha = 0.34f), BAR_TOGGLE_SHAPE)
+                        else Modifier
                     ),
                 contentAlignment = Alignment.Center
             ) {
@@ -646,7 +674,7 @@ private fun BarToggle(
                     icon,
                     contentDescription = label,
                     modifier = Modifier.size(17.dp),
-                    tint = if (active || highlight) Palette.Accent else Palette.TextDim
+                    tint = tint
                 )
             }
         }
@@ -763,3 +791,7 @@ internal fun SeekLine(
         )
     }
 }
+
+private val BAR_COVER_SHAPE = RoundedCornerShape(7.dp)
+private val BAR_TOGGLE_SHAPE = RoundedCornerShape(9.dp)
+private val BAR_PLAY_SHEEN = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.22f), Color.Transparent))

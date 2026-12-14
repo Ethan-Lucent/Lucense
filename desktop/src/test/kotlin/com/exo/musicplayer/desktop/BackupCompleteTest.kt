@@ -26,12 +26,19 @@ class BackupCompleteTest {
         return node
     }
 
+    private val dotaRemixFilename: String
+        get() = if (System.getProperty("os.name").lowercase().contains("win")) {
+            "Basshunter - Dota ｜ Agartha Remix.mp3"
+        } else {
+            "Basshunter - Dota | Agartha Remix.mp3"
+        }
+
     @Test
     fun `v2 zip backup preserves stats, ratings, smart lists, fx, lyrics, settings, queue, wallpaper, and translations`() {
         val srcRoot = tempDir("lucense-bkp-src")
         val dstRoot = tempDir("lucense-bkp-dst")
         val musicDir = File(srcRoot, "Music").apply { mkdirs() }
-        val songA = File(musicDir, "Basshunter - Dota | Agartha Remix.mp3").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        val songA = File(musicDir, dotaRemixFilename).apply { writeBytes(byteArrayOf(1, 2, 3)) }
         val songB = File(musicDir, "Ievan Polkka.mp3").apply { writeBytes(byteArrayOf(4, 5, 6)) }
 
         val srcStore = DesktopStore(File(srcRoot, "lucense.db"))
@@ -143,7 +150,7 @@ class BackupCompleteTest {
         val linuxMusic = File(dir, "Music").apply { mkdirs() }
         val outsideDir = File(dir, "Elsewhere").apply { mkdirs() }
 
-        val matchedFile = File(linuxMusic, "Basshunter - Dota | Agartha Remix.mp3").apply { writeBytes(byteArrayOf(1)) }
+        val matchedFile = File(linuxMusic, dotaRemixFilename).apply { writeBytes(byteArrayOf(1)) }
         val relinkTarget = File(outsideDir, "MaybeRenamed.mp3").apply { writeBytes(byteArrayOf(2)) }
 
         val v1Backup = File(dir, "backup-win.txt")
@@ -203,6 +210,224 @@ class BackupCompleteTest {
             assertEquals(relinkTarget.absolutePath, store.topByListenTime(5).first().path)
         } finally {
             store.close()
+            runCatching { prefs.removeNode() }
+        }
+    }
+
+    @Test
+    fun `re-importing Windows v1 backup after unmapped import and healing existing DB never duplicates songs or counts`() {
+        val dir = tempDir("lucense-dup-heal")
+        val musicDir = File(dir, "Music").apply { mkdirs() }
+        val matchedA = File(musicDir, dotaRemixFilename).apply { writeBytes(byteArrayOf(1)) }
+        val matchedB = File(musicDir, "vengeance.mp3").apply { writeBytes(byteArrayOf(2)) }
+        val matchedC = File(musicDir, "star walkin'.flac").apply { writeBytes(byteArrayOf(3)) }
+
+        val winA = "G:\\songs\\Basshunter - Dota ｜ Agartha Remix.mp3"
+        val winB = "G:\\songs\\vengeance.mp3"
+        val winC = "G:\\songs\\star walkin'.flac"
+        val winMissing = "G:\\songs\\CALL THE DOCTOR.mp3"
+
+        val store = DesktopStore(File(dir, "lucense.db"))
+        val prefs = testPrefs("dup-heal")
+        val settings = DesktopSettings(prefs)
+        try {
+            // Simulate an earlier already-duplicated DB:
+            // 1) Old unmapped import wrote synthetic batch under G:\ (59 plays of vengeance, 1 of star walkin, 5 of Dota, 71 of CALL THE DOCTOR).
+            // 2) Later auto-matched import also wrote 59 synthetic plays under vengeance.mp3 + real 1 play on star walkin'.flac.
+            val oldTime = 1_796_781_877_330L
+            val newTime = 1_797_208_705_818L
+            val events = mutableListOf<PlayEventRow>()
+            repeat(5) { i -> events += PlayEventRow(winA, oldTime + i * 10L, 120_000L, 5, null) }
+            repeat(59) { i -> events += PlayEventRow(winB, oldTime + 1000L + i * 10L, 82_300L, 5, null) }
+            repeat(59) { i -> events += PlayEventRow(matchedB.absolutePath, newTime + i * 1000L, 82_300L, 12, null) }
+            events += PlayEventRow(winC, oldTime + 5000L, 256_868L, 5, null)
+            events += PlayEventRow(matchedC.absolutePath, newTime + 90_000L, 256_868L, 2, "CLEAR")
+            repeat(71) { i -> events += PlayEventRow(winMissing, oldTime + 9000L + i * 10L, 169_100L, 5, null) }
+            store.insertPlayEvents(events)
+
+            store.setFavourite(winA, true)
+            store.setFavourite(winB, true)
+            store.setFavourite(matchedB.absolutePath, true)
+            val plId = store.createPlaylist("Mix")
+            store.addToPlaylist(plId, listOf(winA, winB, matchedB.absolutePath, winMissing))
+
+            // 1) Reconcile stale DB paths directly against the current library (startup/rescan healing).
+            val libTracks = listOf(
+                DesktopTrack(matchedA, "Dota", "Basshunter", null, 120_000L, null, null, 1L),
+                DesktopTrack(matchedB, "Vengeance", "Artist", null, 82_300L, null, null, 1L),
+                DesktopTrack(matchedC, "Star Walkin", "Artist", null, 256_868L, null, null, 1L)
+            )
+            val stale = store.allReferencedPaths().filter { p -> p != matchedA.absolutePath && p != matchedB.absolutePath && p != matchedC.absolutePath && !File(p).isFile }
+            val matched = BackupTrackMatcher.matchPaths(stale, libTracks, store.backupTrackMeta())
+                .mapValues { it.value.file.absolutePath }
+            store.remapPaths(matched)
+
+            val counts = store.playCountByPath()
+            assertEquals(5, counts[matchedA.absolutePath])
+            assertEquals(59, counts[matchedB.absolutePath]) // MUST NOT double to 118
+            assertEquals(1, counts[matchedC.absolutePath]) // MUST NOT double to 2
+            assertEquals(71, counts[winMissing]) // genuinely missing song stays
+            assertTrue(winA !in counts && winB !in counts && winC !in counts)
+            assertEquals(setOf(matchedA.absolutePath, matchedB.absolutePath), store.favourites())
+            assertEquals(listOf(matchedA.absolutePath, matchedB.absolutePath, winMissing), store.playlistPaths(plId))
+
+            // 2) Re-import the exact same Windows v1 backup again — completely idempotent, zero duplicates or linked_files bloat.
+            val v1Backup = File(dir, "backup-win.txt")
+            v1Backup.writeText(
+                """
+                lucense-backup	1
+                taken	1797215000000
+                fav	$winA
+                fav	$winB
+                play	$winA	5
+                play	$winB	59
+                listen	$winB	4855700
+                play	$winC	1
+                listen	$winC	256868
+                play	$winMissing	71
+                listen	$winMissing	12006384
+                playlist	Mix
+                track	$winA
+                track	$winB
+                track	$winMissing
+                """.trimIndent()
+            )
+            val snapshot = assertNotNull(Backup.read(v1Backup))
+            val plan = BackupTrackMatcher.matchSnapshot(snapshot, libTracks)
+            val existingCanon = libTracks.mapTo(HashSet()) { it.file.canonicalPath }
+            val result = Backup.restore(store, settings, snapshot, plan, appRoot = dir, existingLibraryPaths = existingCanon)
+            assertTrue(result.autoAddedFiles.isEmpty())
+            assertTrue(store.linkedFiles().isEmpty())
+
+            val countsAfter = store.playCountByPath()
+            assertEquals(5, countsAfter[matchedA.absolutePath])
+            assertEquals(59, countsAfter[matchedB.absolutePath])
+            assertEquals(1, countsAfter[matchedC.absolutePath])
+            assertEquals(71, countsAfter[winMissing])
+            assertEquals(136, store.playCount())
+            assertEquals(listOf(matchedA.absolutePath, matchedB.absolutePath, winMissing), store.playlistPaths(plId))
+        } finally {
+            store.close()
+            runCatching { prefs.removeNode() }
+        }
+    }
+
+    @Test
+    fun `cleaned filename and in-app metadata matching avoids variant collisions`() {
+        val dir = tempDir("lucense-clean-meta-match")
+        val fTrimmed = File(dir, "Lil Nas X - MONTERO (Call Me By Your Name) (trimmed).flac").apply { writeBytes(byteArrayOf(1)) }
+        val fDup = File(dir, "YNW Melly - Murder on My Mind (2).mp3").apply { writeBytes(byteArrayOf(2)) }
+        val fTelegram = File(dir, "4_5949643072152278066.mp3").apply { writeBytes(byteArrayOf(3)) }
+        val fLyric = File(dir, "whatsaheart - sky .mp3").apply { writeBytes(byteArrayOf(4)) }
+        val fRemix = File(dir, "DEV - CALL THE DOCTOR REMIX Ft. 6arelyhuman.mp3").apply { writeBytes(byteArrayOf(5)) }
+        val fSlowed = File(dir, "Aurora - Runaway (Slowed + Reverb).mp3").apply { writeBytes(byteArrayOf(6)) }
+
+        val lib = listOf(
+            DesktopTrack(fTrimmed, "MONTERO (Call Me By Your Name)", "Lil Nas X", null, 137_000L, null, null, 1L),
+            DesktopTrack(fDup, "Murder on My Mind", "YNW Melly", null, 268_000L, null, null, 1L),
+            DesktopTrack(fTelegram, "Chest Pain (I Love)", "Malcolm Todd", null, 200_000L, null, null, 1L),
+            DesktopTrack(fLyric, "sky (falling for you)", "whatsaheart", null, 145_000L, null, null, 1L),
+            DesktopTrack(fRemix, "CALL THE DOCTOR REMIX Ft. 6arelyhuman", "DEV", null, 170_000L, null, null, 1L),
+            DesktopTrack(fSlowed, "Runaway (Slowed + Reverb)", "Aurora", null, 240_000L, null, null, 1L)
+        )
+
+        val stale = listOf(
+            "G:\\songs\\Lil Nas X - MONTERO (Call Me By Your Name).flac",
+            "G:\\songs\\YNW Melly - Murder On My Mind.mp3",
+            "G:\\songs\\Malcolm Todd - Chest Pain (I Love) (Official Visualizer).mp3",
+            "G:\\songs\\whatsaheart - sky (falling for you) (LYRIC VIDEO).mp3",
+            "G:\\songs\\CALL THE DOCTOR.mp3",
+            "G:\\songs\\Aurora - Runaway.mp3"
+        )
+
+        val matched = BackupTrackMatcher.matchPaths(stale, lib)
+        assertEquals(fTrimmed.absolutePath, matched[stale[0]]?.file?.absolutePath)
+        assertEquals(fDup.absolutePath, matched[stale[1]]?.file?.absolutePath)
+        assertEquals(fTelegram.absolutePath, matched[stale[2]]?.file?.absolutePath)
+        assertEquals(fLyric.absolutePath, matched[stale[3]]?.file?.absolutePath)
+        assertTrue(stale[4] !in matched, "Original track must not match a Remix variant")
+        assertTrue(stale[5] !in matched, "Original track must not match a Slowed + Reverb variant")
+    }
+
+    @Test
+    fun `stats topByListenTime returns all songs and removing missing track clears stats and metadata`() {
+        val dir = tempDir("lucense-stats-full-delete")
+        val store = DesktopStore(File(dir, "lucense.db"))
+        try {
+            val missingPath = "G:\\songs\\Removed Track.mp3"
+            val events = mutableListOf<PlayEventRow>()
+            for (i in 1..20) {
+                val p = if (i == 1) missingPath else "G:\\songs\\Track $i.mp3"
+                events += PlayEventRow(p, 1_797_000_000_000L + i * 1000L, (300_000L - i * 5_000L), 12, null)
+            }
+            store.insertPlayEvents(events)
+            store.setFavourite(missingPath, true)
+            val plId = store.createPlaylist("KeepMix")
+            store.addToPlaylist(plId, listOf(missingPath, "G:\\songs\\Track 2.mp3"))
+            store.saveAlbumOrder("Alb\u0000Art", listOf(missingPath, "G:\\songs\\Track 2.mp3"))
+            store.saveAlbumOrder("OnlyMissing\u0000Art", listOf(missingPath))
+            store.saveBackupTrackMeta(
+                listOf(com.exo.musicplayer.desktop.data.BackupTrackMeta(missingPath, "Removed Track", "Nobody", null, 120_000L))
+            )
+
+            val allTop = store.topByListenTime(0)
+            assertEquals(20, allTop.size)
+            assertEquals(missingPath, allTop.first().path)
+
+            store.forgetPaths(listOf(missingPath))
+            val afterDelete = store.topByListenTime(0)
+            assertEquals(19, afterDelete.size)
+            assertTrue(afterDelete.none { it.path == missingPath })
+            assertEquals(19, store.playCount())
+            assertTrue(missingPath !in store.favourites())
+            assertEquals(listOf("G:\\songs\\Track 2.mp3"), store.playlistPaths(plId))
+            assertTrue(missingPath !in store.backupTrackMeta())
+            assertEquals(listOf("G:\\songs\\Track 2.mp3"), store.albumOrders()["Alb\u0000Art"])
+            assertTrue("OnlyMissing\u0000Art" !in store.albumOrders())
+        } finally {
+            store.close()
+        }
+    }
+
+    @Test
+    fun `metadata title fallback refuses cross-artist mismatches and settings restore protects local paths`() {
+        val dir = tempDir("lucense-audit-regressions")
+        val homeOtherArtist = File(dir, "ArtistB - Home.mp3").apply { writeBytes(byteArrayOf(1)) }
+        val lib = listOf(
+            DesktopTrack(homeOtherArtist, "Home", "ArtistB", null, 180_000L, null, null, 1L)
+        )
+        val stalePath = "G:\\songs\\Home.mp3"
+        val meta = mapOf(
+            stalePath to com.exo.musicplayer.desktop.data.BackupTrackMeta(
+                path = stalePath,
+                title = "Home",
+                artist = "ArtistA",
+                album = null,
+                durationMs = 180_000L
+            )
+        )
+        val matched = BackupTrackMatcher.matchPaths(listOf(stalePath), lib, meta)
+        assertTrue(stalePath !in matched, "Title-only fallback must not match a track by a different artist")
+
+        val prefs = testPrefs("restore-safety")
+        val settings = DesktopSettings(prefs)
+        try {
+            val localTrack = File(dir, "local.mp3").apply { writeBytes(byteArrayOf(2)) }
+            settings.lastTrack = localTrack.absolutePath
+            settings.lastPosition = 42_000L
+            val beforeDownloadDir = settings.downloadDir
+
+            settings.restoreAll(
+                mapOf(
+                    "last_track" to "G:\\songs\\NonExistent.mp3",
+                    "last_position" to "999999",
+                    "download_dir" to "/nonexistent-top-level-dir-from-other-os"
+                )
+            )
+            assertEquals(localTrack.absolutePath, settings.lastTrack)
+            assertEquals(42_000L, settings.lastPosition, "Unmapped last_track must not clobber local last_position")
+            assertEquals(beforeDownloadDir, settings.downloadDir)
+        } finally {
             runCatching { prefs.removeNode() }
         }
     }

@@ -601,6 +601,14 @@ class DesktopSettings(
      */
     fun restoreAll(entries: Map<String, String>, pathMapper: (String) -> String = { it }) {
         if (entries.isEmpty()) return
+        var lastTrackRestored = !entries.containsKey(KEY_LAST_TRACK)
+        entries[KEY_LAST_TRACK]?.let { rawTrack ->
+            val mapped = pathMapper(rawTrack)
+            if (mapped.isNotBlank() && File(mapped).isFile) {
+                prefs.put(KEY_LAST_TRACK, mapped)
+                lastTrackRestored = true
+            }
+        }
         for ((key, value) in entries) {
             when (key) {
                 KEY_FOLDERS -> {
@@ -613,7 +621,9 @@ class DesktopSettings(
                 }
                 KEY_DOWNLOAD_DIR -> {
                     val dir = File(value)
-                    if (dir.isDirectory || dir.parentFile?.isDirectory == true) {
+                    val parent = dir.parentFile
+                    val safeParent = parent != null && parent.parentFile != null && parent.isDirectory
+                    if (dir.isAbsolute && (dir.isDirectory || safeParent)) {
                         prefs.put(key, value)
                     }
                 }
@@ -622,11 +632,9 @@ class DesktopSettings(
                         prefs.put(key, value)
                     }
                 }
-                KEY_LAST_TRACK -> {
-                    val mapped = pathMapper(value)
-                    if (mapped.isNotBlank() && File(mapped).isFile) {
-                        prefs.put(key, mapped)
-                    }
+                KEY_LAST_TRACK -> Unit
+                KEY_LAST_POSITION -> {
+                    if (lastTrackRestored) prefs.put(key, value)
                 }
                 KEY_MUSIXMATCH_TOKEN -> {
                     musixmatchToken = value

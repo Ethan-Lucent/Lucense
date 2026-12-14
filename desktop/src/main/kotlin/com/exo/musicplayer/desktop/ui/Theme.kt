@@ -189,8 +189,8 @@ data class ThemeColors(
      */
     fun withAccent(accent: Color): ThemeColors = copy(
         accent = accent,
-        soft = lerp(accent, content, 0.45f),
-        selected = lerp(accent, content, 0.82f),
+        soft = lerp(accent, content, 0.22f),
+        selected = selectedFill(accent, content, text),
         onAccent = contrastingWith(accent),
         button = buttonFill(accent, content)
     )
@@ -268,8 +268,8 @@ data class ThemeColors(
             textFaint: Color
         ): ThemeColors = ThemeColors(
             accent = accent,
-            soft = lerp(accent, content, 0.45f),
-            selected = lerp(accent, content, 0.82f),
+            soft = lerp(accent, content, 0.22f),
+            selected = selectedFill(accent, content, text),
             onAccent = contrastingWith(accent),
             button = buttonFill(accent, content),
             base = base,
@@ -295,17 +295,30 @@ data class ThemeColors(
         }
 
         /**
-         * A main button's resting fill: the accent mixed 38% of the way to the
-         * page, unless that lands on a mid tone no label reads on (black and
-         * white both under 4.5:1) - then it stays nearer the accent, which
-         * always carries its own label.
+         * A main button's resting fill: keeps the accent vivid (just 8% toward the
+         * page) while ensuring readable ink (>= 4.5:1 contrast), brightening to
+         * pure [accent] on hover.
          */
         fun buttonFill(accent: Color, content: Color): Color {
-            var towardPage = 0.38f
+            var towardPage = 0.08f
             var fill = lerp(accent, content, towardPage)
             while (towardPage > 0f && contrast(contrastingWith(fill), fill) < 4.5f) {
                 towardPage -= 0.02f
                 fill = lerp(accent, content, towardPage.coerceAtLeast(0f))
+            }
+            return fill
+        }
+
+        /**
+         * Rich active-row / sidebar selection tint (~32% accent) backed off toward
+         * [content] only when needed to keep [text] well above 4.5:1 contrast.
+         */
+        fun selectedFill(accent: Color, content: Color, text: Color): Color {
+            var towardPage = 0.68f
+            var fill = lerp(accent, content, towardPage)
+            while (towardPage < 0.90f && contrast(text, fill) < 4.7f) {
+                towardPage += 0.02f
+                fill = lerp(accent, content, towardPage.coerceAtMost(0.92f))
             }
             return fill
         }
@@ -362,56 +375,56 @@ enum class AccentChoice(
 ) {
     BLACK(
         "Black", "Black", false, "Lucense Black: Radix gray and violet · radix-ui.com/colors",
-        Color(0xFFBAA7FF),
+        Color(0xFF9A7AED),
         Color(0xFF000000), Color(0xFF0A0A0A), Color(0xFF111111), Color(0xFF191919),
         Color(0xFF222222), Color(0xFF3A3A3A),
         Color(0xFFEEEEEE), Color(0xFFB4B4B4), Color(0xFF7D7D7D)
     ),
     WHITE(
         "White", "Black", true, "Lucense White: Radix gray and violet · radix-ui.com/colors",
-        Color(0xFF6550B9),
+        Color(0xFF5F38BF),
         Color(0xFFF0F0F0), Color(0xFFF9F9F9), Color(0xFFFFFFFF), Color(0xFFF0F0F0),
         Color(0xFFE8E8E8), Color(0xFFD9D9D9),
         Color(0xFF202020), Color(0xFF626262), Color(0xFF757575)
     ),
     SLATE(
         "Slate", "Slate", false, "Radix slate and blue · radix-ui.com/colors",
-        Color(0xFF70B8FF),
+        Color(0xFF3898F8),
         Color(0xFF111113), Color(0xFF18191B), Color(0xFF18191B), Color(0xFF212225),
         Color(0xFF272A2D), Color(0xFF363A3F),
         Color(0xFFEDEEF0), Color(0xFFB0B4BA), Color(0xFF7E828B)
     ),
     SLATE_LIGHT(
         "Slate Light", "Slate", true, "Radix slate and blue · radix-ui.com/colors",
-        Color(0xFF0772CB),
+        Color(0xFF006DCF),
         Color(0xFFF0F0F3), Color(0xFFF9F9FB), Color(0xFFFCFCFD), Color(0xFFF0F0F3),
         Color(0xFFE8E8EC), Color(0xFFD9D9E0),
         Color(0xFF1C2024), Color(0xFF5D6169), Color(0xFF71747D)
     ),
     OCEAN(
         "Ocean", "Ocean", false, "Radix cyan over a slate ladder · radix-ui.com/colors",
-        Color(0xFF4CCCE6),
+        Color(0xFF0CD7FA),
         Color(0xFF0B161A), Color(0xFF101B20), Color(0xFF101B20), Color(0xFF17242B),
         Color(0xFF1E2C32), Color(0xFF2E3C43),
         Color(0xFFE0F1FA), Color(0xFFA6B7BF), Color(0xFF74858C)
     ),
     OCEAN_LIGHT(
         "Ocean Light", "Ocean", true, "Radix cyan over a slate ladder · radix-ui.com/colors",
-        Color(0xFF087A95),
+        Color(0xFF027892),
         Color(0xFFE6F3F5), Color(0xFFF2FAFB), Color(0xFFFAFDFE), Color(0xFFE6F3F5),
         Color(0xFFDEEBED), Color(0xFFD0DDDE),
         Color(0xFF0D3C48), Color(0xFF586365), Color(0xFF6A7677)
     ),
     SUNSET(
         "Sunset", "Sunset", false, "Radix orange over a sand ladder · radix-ui.com/colors",
-        Color(0xFFFFA057),
+        Color(0xFFEB7D15),
         Color(0xFF17120E), Color(0xFF1E160F), Color(0xFF1E160F), Color(0xFF28201A),
         Color(0xFF302822), Color(0xFF403832),
         Color(0xFFF6ECE3), Color(0xFFBBB1A9), Color(0xFF897F77)
     ),
     SUNSET_LIGHT(
         "Sunset Light", "Sunset", true, "Radix orange over a sand ladder · radix-ui.com/colors",
-        Color(0xFFC14A03),
+        Color(0xFFBA4900),
         Color(0xFFF7EFE5), Color(0xFFFFF7ED), Color(0xFFFEFCFB), Color(0xFFF7EFE5),
         Color(0xFFEFE7DD), Color(0xFFE0D8CE),
         Color(0xFF251F18), Color(0xFF676058), Color(0xFF7B736A)
@@ -558,56 +571,56 @@ enum class AccentChoice(
     ),
     ULTRAVIOLET(
         "Ultraviolet", "Ultraviolet", false, "Lucent Ultraviolet · github.com/joshuadav86/Lucid",
-        Color(0xFFB885F8),
+        Color(0xFFA372E3),
         Color(0xFF0C0914), Color(0xFF130F1D), Color(0xFF151120), Color(0xFF201A2F),
         Color(0xFF2B2638), Color(0xFF3A3449),
         Color(0xFFF3EAFF), Color(0xFFC2B4DA), Color(0xFF9889B3)
     ),
     ULTRAVIOLET_LIGHT(
         "Ultraviolet Light", "Ultraviolet", true, "Lucent Ultraviolet (light) · github.com/joshuadav86/Lucid",
-        Color(0xFF7A42C8),
+        Color(0xFF632CB3),
         Color(0xFFEBE6F4), Color(0xFFF5F1FA), Color(0xFFFCF9FF), Color(0xFFEFEAF7),
         Color(0xFFE2DBEE), Color(0xFFD1C7E2),
         Color(0xFF20172E), Color(0xFF524566), Color(0xFF675A7B)
     ),
     EMERALD(
         "Emerald", "Emerald", false, "Lucent Emerald · github.com/joshuadav86/Lucid",
-        Color(0xFF3BC998),
+        Color(0xFF07D493),
         Color(0xFF07110E), Color(0xFF0E1A16), Color(0xFF101E19), Color(0xFF192B25),
         Color(0xFF233831), Color(0xFF324B42),
         Color(0xFFE8FFF6), Color(0xFFA8C8BC), Color(0xFF7F9F93)
     ),
     EMERALD_LIGHT(
         "Emerald Light", "Emerald", true, "Lucent Emerald (light) · github.com/joshuadav86/Lucid",
-        Color(0xFF0A7855),
+        Color(0xFF007D54),
         Color(0xFFE3EFEA), Color(0xFFEFF7F3), Color(0xFFF8FCFA), Color(0xFFEBF4F0),
         Color(0xFFDCEAE4), Color(0xFFC8DCD4),
         Color(0xFF12261F), Color(0xFF415E54), Color(0xFF547268)
     ),
     VELVET(
         "Velvet", "Velvet", false, "Lucent Rosé · github.com/joshuadav86/Lucid",
-        Color(0xFFEE84BA),
+        Color(0xFFE669A6),
         Color(0xFF120B0E), Color(0xFF1B1216), Color(0xFF1E1418), Color(0xFF2A1E23),
         Color(0xFF37282F), Color(0xFF49373F),
         Color(0xFFFFEFF5), Color(0xFFD0B0BC), Color(0xFFA48591)
     ),
     VELVET_LIGHT(
         "Velvet Light", "Velvet", true, "Lucent Rosé (light) · github.com/joshuadav86/Lucid",
-        Color(0xFFBD3E7F),
+        Color(0xFFA90065),
         Color(0xFFF3E6EC), Color(0xFFFAF0F4), Color(0xFFFFF9FB), Color(0xFFF5E9EE),
         Color(0xFFE9DAE1), Color(0xFFDAC6CF),
         Color(0xFF2C1720), Color(0xFF624552), Color(0xFF775966)
     ),
     EMBER(
         "Ember", "Ember", false, "Lucent Ember · github.com/joshuadav86/Lucid",
-        Color(0xFFF58B47),
+        Color(0xFFF1763B),
         Color(0xFF130B08), Color(0xFF1C120E), Color(0xFF1F1510), Color(0xFF2B1F1A),
         Color(0xFF392A24), Color(0xFF4C3931),
         Color(0xFFFFF1EA), Color(0xFFD3B4A6), Color(0xFFA7897B)
     ),
     EMBER_LIGHT(
         "Ember Light", "Ember", true, "Lucent Ember (light) · github.com/joshuadav86/Lucid",
-        Color(0xFFB8450A),
+        Color(0xFFBB3F00),
         Color(0xFFF4E9E3), Color(0xFFFBF2ED), Color(0xFFFFF9F6), Color(0xFFF6EAE4),
         Color(0xFFEBDCD4), Color(0xFFDCC8BE),
         Color(0xFF2C1B14), Color(0xFF624A3F), Color(0xFF775E53)
@@ -712,50 +725,59 @@ private fun darkScheme() = darkColorScheme(
     outline = Palette.Line
 )
 
-/** Smaller than mobile Material: desktop reads at arm's length, not 30cm. */
+/** Optical macOS-inspired desktop type scale: tight large display titles, clear label hierarchy. */
 private val DesktopTypography = Typography(
     headlineMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontSize = 26.sp,
+        lineHeight = 32.sp,
         fontWeight = FontWeight.Bold,
-        letterSpacing = (-0.4).sp
+        letterSpacing = (-0.5).sp
     ),
     titleLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontSize = 18.sp,
-        fontWeight = FontWeight.SemiBold
+        fontSize = 19.sp,
+        lineHeight = 24.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = (-0.3).sp
     ),
     titleMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontSize = 14.sp,
-        fontWeight = FontWeight.SemiBold
+        fontSize = 14.5.sp,
+        lineHeight = 20.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = (-0.15).sp
     ),
     bodyMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontSize = 13.sp
+        fontSize = 13.5.sp,
+        lineHeight = 18.sp
     ),
     bodySmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontSize = 13.sp
+        fontSize = 12.sp,
+        lineHeight = 16.sp
     ),
     labelMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontSize = 12.sp,
-        letterSpacing = 0.3.sp
+        fontWeight = FontWeight.Medium,
+        letterSpacing = 0.sp
     ),
     labelSmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontSize = 11.5.sp,
-        letterSpacing = 0.4.sp
+        fontSize = 11.sp,
+        fontWeight = FontWeight.Medium,
+        letterSpacing = 0.25.sp
     )
 )
 
 private val DesktopShapes = Shapes(
-    extraSmall = RoundedCornerShape(4.dp),
-    small = RoundedCornerShape(6.dp),
-    medium = RoundedCornerShape(8.dp),
-    large = RoundedCornerShape(10.dp),
-    extraLarge = RoundedCornerShape(14.dp)
+    extraSmall = RoundedCornerShape(6.dp),
+    small = RoundedCornerShape(8.dp),
+    medium = RoundedCornerShape(10.dp),
+    large = RoundedCornerShape(12.dp),
+    extraLarge = RoundedCornerShape(16.dp)
 )
 
 @Composable

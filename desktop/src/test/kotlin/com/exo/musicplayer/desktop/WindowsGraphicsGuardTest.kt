@@ -125,6 +125,34 @@ class WindowsGraphicsGuardTest {
         )
         assertEquals("DIRECT3D", applied)
         assertEquals(GraphicsRendererMode.DIRECT3D, manual?.mode)
+
+        // If the explicit DIRECT3D mode crashes, recovery steps to OPENGL and STAYS on OPENGL
+        // across subsequent clean launches rather than bouncing back into a crash loop.
+        File(root, "render-session.lock").writeText("DIRECT3D\t999997\t3000\n")
+        val manualCrashRecovery = WindowsGraphicsGuard.prepare(
+            appRoot = root,
+            isWindows = true,
+            explicitProp = null,
+            gpuNamesProvider = { listOf("NVIDIA GeForce RTX 4070") },
+            isPidAlive = { false },
+            applyProperty = { applied = it },
+            installShutdownHook = false
+        )
+        assertEquals("OPENGL", applied)
+        assertTrue(manualCrashRecovery?.autoRecovered == true)
+
+        WindowsGraphicsGuard.markCleanExit(root)
+        val persistedManualFallback = WindowsGraphicsGuard.prepare(
+            appRoot = root,
+            isWindows = true,
+            explicitProp = null,
+            gpuNamesProvider = { listOf("NVIDIA GeForce RTX 4070") },
+            isPidAlive = { false },
+            applyProperty = { applied = it },
+            installShutdownHook = false
+        )
+        assertEquals("OPENGL", applied)
+        assertFalse(persistedManualFallback?.autoRecovered == true)
     }
 
     @Test

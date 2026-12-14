@@ -3,7 +3,9 @@ package com.exo.musicplayer.desktop.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +29,7 @@ import androidx.compose.material.icons.automirrored.filled.Label
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Healing
@@ -967,7 +970,7 @@ fun MissingBackupTracksDialog(
                         controller.scanFolderForMissingTracks(dir)
                     }
                 }
-                if (missing.size > 6) {
+                if (missing.size > 6 || filter.isNotEmpty()) {
                     TextInput(
                         value = filter,
                         onValueChange = { filter = it },
@@ -990,7 +993,8 @@ fun MissingBackupTracksDialog(
                             onChooseTrackFile(item.displayTitle)?.let { chosen ->
                                 controller.relinkMissingTrack(item.originalPath, chosen)
                             }
-                        }
+                        },
+                        onRemove = { controller.removeMissingTrack(item.originalPath) }
                     )
                 }
             }
@@ -1013,8 +1017,11 @@ fun MissingBackupTracksDialog(
 @Composable
 private fun MissingBackupTrackRow(
     item: MissingBackupTrack,
-    onLocate: () -> Unit
+    onLocate: () -> Unit,
+    onRemove: () -> Unit
 ) {
+    val deleteInteraction = remember { MutableInteractionSource() }
+    val deleteHovered by deleteInteraction.collectIsHoveredAsState()
     val details = buildList {
         if (item.listenedMs > 0L) {
             val mins = item.listenedMs / 60_000L
@@ -1068,5 +1075,22 @@ private fun MissingBackupTrackRow(
         }
         Spacer(Modifier.width(10.dp))
         GhostButton("Choose file…", icon = Icons.Default.FolderOpen, onClick = onLocate)
+        Spacer(Modifier.width(6.dp))
+        Box(
+            Modifier
+                .size(30.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .background(if (deleteHovered) Palette.Hover else Color.Transparent)
+                .hoverable(deleteInteraction)
+                .clickable(onClick = onRemove),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                Icons.Default.DeleteOutline,
+                contentDescription = "Delete from stats",
+                modifier = Modifier.size(16.dp),
+                tint = if (deleteHovered) Color(0xFFE05A5A) else Palette.TextFaint
+            )
+        }
     }
 }

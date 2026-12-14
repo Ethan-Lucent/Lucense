@@ -321,33 +321,38 @@ object Backup {
             })
         }
 
-        ZipOutputStream(tmp.outputStream().buffered()).use { zip ->
-            zip.putNextEntry(ZipEntry(JSON_ENTRY))
-            zip.write(root.toString().toByteArray(Charsets.UTF_8))
-            zip.closeEntry()
-
-            val wallpaper = File(appRoot, WALLPAPER_ENTRY)
-            if (wallpaper.isFile) {
-                zip.putNextEntry(ZipEntry(WALLPAPER_ENTRY))
-                wallpaper.inputStream().use { it.copyTo(zip) }
+        try {
+            ZipOutputStream(tmp.outputStream().buffered()).use { zip ->
+                zip.putNextEntry(ZipEntry(JSON_ENTRY))
+                zip.write(root.toString().toByteArray(Charsets.UTF_8))
                 zip.closeEntry()
-            }
 
-            val translationsDir = File(appRoot, "translations")
-            if (translationsDir.isDirectory) {
-                translationsDir.walkTopDown().filter { it.isFile }.forEach { tr ->
-                    val rel = translationsDir.toPath().relativize(tr.toPath()).toString().replace('\\', '/')
-                    zip.putNextEntry(ZipEntry("$TRANSLATIONS_PREFIX$rel"))
-                    tr.inputStream().use { it.copyTo(zip) }
+                val wallpaper = File(appRoot, WALLPAPER_ENTRY)
+                if (wallpaper.isFile) {
+                    zip.putNextEntry(ZipEntry(WALLPAPER_ENTRY))
+                    wallpaper.inputStream().use { it.copyTo(zip) }
                     zip.closeEntry()
                 }
-            }
-        }
 
-        try {
-            Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-        } catch (_: Throwable) {
-            Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                val translationsDir = File(appRoot, "translations")
+                if (translationsDir.isDirectory) {
+                    translationsDir.walkTopDown().filter { it.isFile }.forEach { tr ->
+                        val rel = translationsDir.toPath().relativize(tr.toPath()).toString().replace('\\', '/')
+                        zip.putNextEntry(ZipEntry("$TRANSLATIONS_PREFIX$rel"))
+                        tr.inputStream().use { it.copyTo(zip) }
+                        zip.closeEntry()
+                    }
+                }
+            }
+
+            try {
+                Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+            } catch (_: Throwable) {
+                Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+        } catch (t: Throwable) {
+            runCatching { tmp.delete() }
+            throw t
         }
         return file
     }
@@ -653,107 +658,30 @@ object Backup {
         settings: DesktopSettings?,
         snapshot: Snapshot,
         matchPlan: BackupMatchPlan,
-        appRoot: File = AppDirs.root
+        appRoot: File = AppDirs.root,
+        existingLibraryPaths: Set<String> = emptySet()
     ): BackupRestoreResult {
         fun remap(path: String): String = matchPlan.resolved[path] ?: path
 
-        // Favourites
-        snapshot.favourites.forEach { raw ->
-            val path = remap(raw)
-            val ts = snapshot.favouriteTimestamps[raw]
-            if (ts != null) store.setFavouriteWithTime(path, ts) else store.setFavourite(path, true)
+        // Pre-resolve filesystem checks outside the SQLite transaction so disk stat/realpath
+        // calls never run while holding the database lock.
+        fun isInExistingLibrary(f: File): Boolean {
+            if (existingLibraryPaths.isEmpty()) return false
+            val canon = runCatching { f.canonicalPath }.getOrDefault(f.absolutePath)
+            return canon in existingLibraryPaths || f.absolutePath in existingLibraryPaths
         }
-
-        // Ratings
-        snapshot.ratings.forEach { (raw, stars) ->
-            if (stars > 0) store.setRating(remap(raw), stars)
-        }
-
-        // Playlists: create if new, or merge missing tracks if a playlist with that name already exists.
-        val byName = store.playlists().associateBy { it.name }
-        var listsCreated = 0
-        var listsMerged = 0
-        snapshot.playlists.forEach { saved ->
-            val mappedPaths = saved.paths.map(::remap).distinct()
-            if (mappedPaths.isEmpty()) return@forEach
-            val existing = byName[saved.name]
-            if (existing == null) {
-                val id = store.createPlaylist(saved.name)
-                store.addToPlaylist(id, mappedPaths)
-                listsCreated++
-            } else {
-                val alreadyIn = store.playlistPaths(existing.id).toSet()
-                val toAdd = mappedPaths.filter { it !in alreadyIn }
-                if (toAdd.isNotEmpty()) {
-                    store.addToPlaylist(existing.id, toAdd)
-                    listsMerged++
-                }
-            }
-        }
-
-        // Smart playlists
-        val existingSmart = store.smartPlaylists().map { it.name }.toSet()
-        snapshot.smartPlaylists.forEach { smart ->
-            if (smart.name !in existingSmart) {
-                store.createSmart(smart.name, smart.rule)
-            }
-        }
-
-        // Album orders
-        val existingOrders = store.albumOrders()
-        snapshot.albumOrders.forEach { (key, paths) ->
-            if (key !in existingOrders && paths.isNotEmpty()) {
-                store.saveAlbumOrder(key, paths.map(::remap))
-            }
-        }
-
-        // Track FX, lyrics, original tags, cover URLs, loudness levels, marks
-        snapshot.trackFx.forEach { (raw, fx) ->
-            val p = remap(raw)
-            if (store.fxFor(p) == null) store.saveFx(p, fx)
-        }
-        snapshot.lyrics.forEach { row ->
-            store.saveLyricsWithTime(row.copy(path = remap(row.path)))
-        }
-        snapshot.originalTags.forEach { row ->
-            store.saveOriginalWithTime(row.copy(path = remap(row.path)))
-        }
-        snapshot.coverUrls.forEach { (raw, url) ->
-            val p = remap(raw)
-            if (store.coverUrl(p) == null) store.saveCoverUrl(p, url)
-        }
-        snapshot.levels.forEach { (raw, lvl) ->
-            store.saveLevel(remap(raw), lvl.dbfs, lvl.peak)
-        }
-        snapshot.marks.forEach { m ->
-            store.saveMark(m.copy(path = remap(m.path)))
-        }
-
-        // Linked files that exist on this filesystem
         val onDiskLinked = mutableListOf<File>()
         snapshot.linkedFiles.forEach { raw ->
             val mapped = remap(raw)
             val f = File(mapped)
-            if (f.isFile && AudioTypes.isProbablyAudio(null, f.name)) {
-                store.addLinkedFile(f.absolutePath)
+            if (f.isFile && AudioTypes.isProbablyAudio(null, f.name) && !isInExistingLibrary(f)) {
                 onDiskLinked += f
             }
         }
-        matchPlan.onDiskToAdd.forEach { f ->
-            store.addLinkedFile(f.absolutePath)
-        }
+        val filteredOnDiskToAdd = matchPlan.onDiskToAdd.filter { f -> !isInExistingLibrary(f) }
+        val linkedToPersist = (onDiskLinked + filteredOnDiskToAdd).distinctBy { it.absolutePath }
 
-        // Play history & Most played stats
-        val playsRestored = if (snapshot.playEvents.isNotEmpty()) {
-            val remappedEvents = snapshot.playEvents.map { ev ->
-                ev.copy(path = remap(ev.path))
-            }
-            store.insertPlayEvents(remappedEvents)
-        } else {
-            restoreV1PlayHistory(store, snapshot, ::remap)
-        }
-
-        // Cache metadata for unresolved paths so Stats / Missing dialog show clean names across restarts.
+        val staleToMerge = matchPlan.resolved.filter { (raw, target) -> raw != target }
         val missingPaths = matchPlan.missing.mapTo(HashSet()) { it.originalPath }
         val metaToSave = matchPlan.missing.map { m ->
             val snapshotMeta = snapshot.trackMeta[m.originalPath]
@@ -765,12 +693,112 @@ object Backup {
                 durationMs = snapshotMeta?.durationMs ?: 0L
             )
         }
-        if (metaToSave.isNotEmpty()) {
-            store.saveBackupTrackMeta(metaToSave)
-        }
-        // Clean up any stale backup_track_meta for paths that were resolved.
-        snapshot.referencedPaths().filter { it !in missingPaths }.forEach { resolvedRaw ->
-            store.deleteBackupTrackMeta(resolvedRaw)
+        val resolvedRawPaths = snapshot.referencedPaths().filter { it !in missingPaths }
+
+        var listsCreated = 0
+        var listsMerged = 0
+        var playsRestored = 0
+
+        store.inTransaction {
+            // First collapse any pre-existing stale DB entries (e.g. from an earlier unmapped Windows/Linux
+            // import) onto their matched local paths so restoring below cannot double songs or counts.
+            if (staleToMerge.isNotEmpty()) {
+                store.remapPaths(staleToMerge)
+            }
+
+            // Favourites
+            snapshot.favourites.forEach { raw ->
+                val path = remap(raw)
+                val ts = snapshot.favouriteTimestamps[raw]
+                if (ts != null) store.setFavouriteWithTime(path, ts) else store.setFavourite(path, true)
+            }
+
+            // Ratings
+            snapshot.ratings.forEach { (raw, stars) ->
+                if (stars > 0) store.setRating(remap(raw), stars)
+            }
+
+            // Playlists: create if new, or merge missing tracks if a playlist with that name already exists.
+            val byName = store.playlists().associateBy { it.name }.toMutableMap()
+            snapshot.playlists.forEach { saved ->
+                val mappedPaths = saved.paths.map(::remap).distinct()
+                if (mappedPaths.isEmpty()) return@forEach
+                val existing = byName[saved.name]
+                if (existing == null) {
+                    val id = store.createPlaylist(saved.name)
+                    store.addToPlaylist(id, mappedPaths)
+                    byName[saved.name] = StoredPlaylist(id, saved.name, mappedPaths.size)
+                    listsCreated++
+                } else {
+                    val alreadyIn = store.playlistPaths(existing.id).toSet()
+                    val toAdd = mappedPaths.filter { it !in alreadyIn }
+                    if (toAdd.isNotEmpty()) {
+                        store.addToPlaylist(existing.id, toAdd)
+                        listsMerged++
+                    }
+                }
+            }
+
+            // Smart playlists
+            val existingSmart = store.smartPlaylists().mapTo(HashSet()) { it.name }
+            snapshot.smartPlaylists.forEach { smart ->
+                if (existingSmart.add(smart.name)) {
+                    store.createSmart(smart.name, smart.rule)
+                }
+            }
+
+            // Album orders
+            val existingOrders = store.albumOrders()
+            snapshot.albumOrders.forEach { (key, paths) ->
+                if (key !in existingOrders && paths.isNotEmpty()) {
+                    store.saveAlbumOrder(key, paths.map(::remap).distinct())
+                }
+            }
+
+            // Track FX, lyrics, original tags, cover URLs, loudness levels, marks
+            snapshot.trackFx.forEach { (raw, fx) ->
+                val p = remap(raw)
+                if (store.fxFor(p) == null) store.saveFx(p, fx)
+            }
+            snapshot.lyrics.forEach { row ->
+                store.saveLyricsWithTime(row.copy(path = remap(row.path)))
+            }
+            snapshot.originalTags.forEach { row ->
+                store.saveOriginalWithTime(row.copy(path = remap(row.path)))
+            }
+            snapshot.coverUrls.forEach { (raw, url) ->
+                val p = remap(raw)
+                if (store.coverUrl(p) == null) store.saveCoverUrl(p, url)
+            }
+            snapshot.levels.forEach { (raw, lvl) ->
+                store.saveLevel(remap(raw), lvl.dbfs, lvl.peak)
+            }
+            snapshot.marks.forEach { m ->
+                store.saveMark(m.copy(path = remap(m.path)))
+            }
+
+            linkedToPersist.forEach { f ->
+                store.addLinkedFile(f.absolutePath)
+            }
+
+            // Play history & Most played stats
+            playsRestored = if (snapshot.playEvents.isNotEmpty()) {
+                val remappedEvents = snapshot.playEvents.map { ev ->
+                    ev.copy(path = remap(ev.path))
+                }
+                store.insertPlayEvents(remappedEvents)
+            } else {
+                restoreV1PlayHistory(store, snapshot, ::remap)
+            }
+
+            // Cache metadata for unresolved paths so Stats / Missing dialog show clean names across restarts.
+            if (metaToSave.isNotEmpty()) {
+                store.saveBackupTrackMeta(metaToSave)
+            }
+            // Clean up any stale backup_track_meta for paths that were resolved.
+            if (resolvedRawPaths.isNotEmpty()) {
+                store.deleteBackupTrackMeta(resolvedRawPaths)
+            }
         }
 
         // Settings
@@ -797,11 +825,21 @@ object Backup {
                 ZipFile(zipFile).use { zip ->
                     zip.getEntry(WALLPAPER_ENTRY)?.let { wpEntry ->
                         val target = File(appRoot, WALLPAPER_ENTRY)
+                        val tmpWp = File(appRoot, "$WALLPAPER_ENTRY.tmp")
                         target.parentFile?.mkdirs()
-                        zip.getInputStream(wpEntry).use { input ->
-                            target.outputStream().use { input.copyTo(it) }
+                        try {
+                            zip.getInputStream(wpEntry).use { input ->
+                                tmpWp.outputStream().use { input.copyTo(it) }
+                            }
+                            try {
+                                Files.move(tmpWp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+                            } catch (_: Throwable) {
+                                Files.move(tmpWp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                            }
+                            wallpaperRestored = true
+                        } finally {
+                            if (tmpWp.exists()) runCatching { tmpWp.delete() }
                         }
-                        wallpaperRestored = true
                     }
                     val translationsRoot = File(appRoot, "translations").apply { mkdirs() }.canonicalFile
                     val entries = zip.entries()
@@ -824,7 +862,9 @@ object Backup {
             }
         }
 
-        val autoFiles = (matchPlan.onDiskToAdd + onDiskLinked).distinctBy { it.absolutePath }
+        val autoFiles = (filteredOnDiskToAdd + onDiskLinked).distinctBy {
+            runCatching { it.canonicalPath }.getOrDefault(it.absolutePath)
+        }
         val parts = buildList {
             add("${snapshot.favourites.size} favourites")
             add("${listsCreated + listsMerged} playlists")
@@ -848,8 +888,8 @@ object Backup {
         snapshot: Snapshot,
         remap: (String) -> String
     ): Int {
-        val counted = store.playCountByPath()
-        val listenedExisting = store.listenTimeByPath()
+        val counted = store.playCountByPath().toMutableMap()
+        val listenedExisting = store.listenTimeByPath().toMutableMap()
         val events = mutableListOf<PlayEventRow>()
         val allPaths = (snapshot.plays.keys + snapshot.listened.keys).distinct()
         val baseTime = snapshot.takenAt.takeIf { it > 0L } ?: System.currentTimeMillis()
@@ -876,8 +916,10 @@ object Backup {
                 } else {
                     0L
                 }
+                var addedMs = 0L
                 for (i in 0 until missing) {
                     val ms = if (i == 0) perPlayBase + remainder else perPlayBase
+                    addedMs += ms
                     events += PlayEventRow(
                         path = targetPath,
                         startedAt = baseTime - ((seq++) * 1000L),
@@ -886,6 +928,8 @@ object Backup {
                         weatherGroup = null
                     )
                 }
+                counted[targetPath] = existingCount + missing
+                listenedExisting[targetPath] = existingMs + addedMs
             } else if (count == 0 && totalMs > 0L && (listenedExisting[targetPath] ?: 0L) == 0L) {
                 events += PlayEventRow(
                     path = targetPath,
@@ -894,6 +938,7 @@ object Backup {
                     hourOfDay = 12,
                     weatherGroup = null
                 )
+                listenedExisting[targetPath] = totalMs
             }
         }
         return store.insertPlayEvents(events)
@@ -919,6 +964,7 @@ object Backup {
     fun normalizeTrackName(name: String): String {
         val nfkc = Normalizer.normalize(name, Normalizer.Form.NFKC)
         val sb = StringBuilder(nfkc.length)
+        var lastSpace = true
         for (ch in nfkc) {
             val mapped = when (ch) {
                 '｜' -> '|'
@@ -931,15 +977,42 @@ object Backup {
                 '＞' -> '>'
                 else -> ch
             }
-            if (mapped.isLetterOrDigit()) sb.append(mapped.lowercaseChar())
-            else sb.append(' ')
+            if (mapped.isLetterOrDigit()) {
+                sb.append(mapped.lowercaseChar())
+                lastSpace = false
+            } else if (!lastSpace) {
+                sb.append(' ')
+                lastSpace = true
+            }
         }
-        return sb.toString().trim().replace(Regex("\\s+"), " ")
+        val end = if (sb.isNotEmpty() && sb[sb.length - 1] == ' ') sb.length - 1 else sb.length
+        return sb.substring(0, end)
     }
 
     fun stripExtension(fileName: String): String {
         val dot = fileName.lastIndexOf('.')
         return if (dot > 0) fileName.substring(0, dot) else fileName
+    }
+
+    private val TRAILING_DUP_REGEX = Regex("""(?i)\s*(?:\(\d+\)|\[\d+\]|\(\s*(?:copy|trimmed)\s*\)|\[\s*(?:copy|trimmed)\s*\])\s*$""")
+    private val NOISE_TAG_REGEX = Regex(
+        """(?i)\s*[\(\[]\s*(?:official\s+(?:(?:music|lyric|lyrics|audio)\s+)?video|official\s+(?:audio|visualizer)|lyric\s+video|lyrics?|audio\s+only|visualizer|music\s+video|full\s+hd|4k|hd|mv)\s*[\)\]]"""
+    )
+
+    /**
+     * Strips download duplicate suffixes (`(2)`, `(trimmed)`) and video/upload
+     * labels (`(Official Visualizer)`, `(LYRIC VIDEO)`, `[Lyrics]`) while keeping
+     * musical variant tags (`slowed`, `reverb`, `sped up`, `remix`, `live`).
+     */
+    fun cleanTrackLabel(raw: String): String {
+        var current = raw.trim()
+        while (true) {
+            val withoutNoise = NOISE_TAG_REGEX.replace(current, "").trim()
+            val withoutDup = TRAILING_DUP_REGEX.replace(withoutNoise, "").trim()
+            if (withoutDup == current) break
+            current = withoutDup
+        }
+        return current
     }
 }
 
@@ -1027,21 +1100,66 @@ object BackupTrackMatcher {
         }
     }
 
+    /** Matches raw missing/stale DB paths against [candidates] using path + optional metadata. */
+    fun matchPaths(
+        paths: Collection<String>,
+        candidates: List<DesktopTrack>,
+        metaByPath: Map<String, BackupTrackMeta> = emptyMap()
+    ): Map<String, DesktopTrack> {
+        if (paths.isEmpty() || candidates.isEmpty()) return emptyMap()
+        val index = TrackIndex(candidates)
+        return buildMap {
+            for (path in paths) {
+                val hit = index.findBest(path, metaByPath[path])
+                if (hit != null) put(path, hit)
+            }
+        }
+    }
+
     private class TrackIndex(tracks: List<DesktopTrack>) {
         private val byExactPath = tracks.associateBy { it.file.absolutePath }
         private val byNameExact = tracks.groupBy { it.file.name }
         private val byNameLower = tracks.groupBy { it.file.name.lowercase(Locale.ROOT) }
         private val byNormName = tracks.groupBy { Backup.normalizeTrackName(it.file.name) }
         private val byNormStem = tracks.groupBy { Backup.normalizeTrackName(Backup.stripExtension(it.file.name)) }
-        private val byArtistTitle = tracks
-            .filter { !it.artist.isNullOrBlank() && it.title.isNotBlank() }
-            .groupBy { Backup.normalizeTrackName("${it.artist} ${it.title}") }
+        private val byCleanStem = tracks.groupBy {
+            Backup.normalizeTrackName(Backup.cleanTrackLabel(Backup.stripExtension(it.file.name)))
+        }
+        private val byArtistTitle = HashMap<String, MutableList<DesktopTrack>>()
+        private val byTitleArtist = HashMap<String, MutableList<DesktopTrack>>()
+        private val byTitleOnly = HashMap<String, MutableList<DesktopTrack>>()
+
+        init {
+            for (t in tracks) {
+                val rawTitle = t.title.trim()
+                val cleanTitle = Backup.cleanTrackLabel(rawTitle)
+                val artist = t.artist?.trim().orEmpty()
+                for (titleForm in listOf(rawTitle, cleanTitle).distinct()) {
+                    if (titleForm.isBlank()) continue
+                    val nt = Backup.normalizeTrackName(titleForm)
+                    if (nt.isNotBlank()) {
+                        byTitleOnly.getOrPut(nt) { mutableListOf() }.addDistinct(t)
+                    }
+                    if (artist.isNotBlank()) {
+                        val at = Backup.normalizeTrackName("$artist $titleForm")
+                        val ta = Backup.normalizeTrackName("$titleForm $artist")
+                        if (at.isNotBlank()) byArtistTitle.getOrPut(at) { mutableListOf() }.addDistinct(t)
+                        if (ta.isNotBlank()) byTitleArtist.getOrPut(ta) { mutableListOf() }.addDistinct(t)
+                    }
+                }
+            }
+        }
+
+        private fun MutableList<DesktopTrack>.addDistinct(track: DesktopTrack) {
+            if (none { it.file.absolutePath == track.file.absolutePath }) add(track)
+        }
 
         fun findBest(rawPath: String, meta: BackupTrackMeta?): DesktopTrack? {
             byExactPath[rawPath]?.let { return it }
 
             val fileName = Backup.crossPlatformFileName(rawPath)
             val parent = Backup.crossPlatformParentName(rawPath)
+            var cleanStem = ""
             if (fileName.isNotBlank()) {
                 pickCandidate(byNameExact[fileName], parent, meta)?.let { return it }
                 pickCandidate(byNameLower[fileName.lowercase(Locale.ROOT)], parent, meta)?.let { return it }
@@ -1051,29 +1169,76 @@ object BackupTrackMatcher {
                     pickCandidate(byNormName[normFull], parent, meta)?.let { return it }
                 }
 
-                val normStem = Backup.normalizeTrackName(Backup.stripExtension(fileName))
+                val rawStem = Backup.stripExtension(fileName)
+                val normStem = Backup.normalizeTrackName(rawStem)
                 if (normStem.isNotBlank()) {
                     val stemHits = byNormStem[normStem].orEmpty()
                     if (stemHits.size == 1) return stemHits.first()
                     pickCandidate(stemHits, parent, meta, requireTieBreak = true)?.let { return it }
                 }
+
+                val cleanedRawStem = Backup.cleanTrackLabel(rawStem)
+                cleanStem = Backup.normalizeTrackName(cleanedRawStem)
+                if (cleanStem.isNotBlank()) {
+                    val cleanHits = byCleanStem[cleanStem].orEmpty()
+                    if (cleanHits.size == 1) return cleanHits.first()
+                    pickCandidate(cleanHits, parent, meta, requireTieBreak = true)?.let { return it }
+                }
             }
 
-            if (meta != null && !meta.title.isNullOrBlank() && !meta.artist.isNullOrBlank()) {
-                val key = Backup.normalizeTrackName("${meta.artist} ${meta.title}")
-                val metaHits = byArtistTitle[key].orEmpty()
-                if (metaHits.size == 1) {
-                    val only = metaHits.first()
-                    if (meta.durationMs <= 0L || only.durationMs <= 0L ||
-                        kotlin.math.abs(only.durationMs - meta.durationMs) <= 4_000L
-                    ) {
-                        return only
+            if (meta != null && !meta.title.isNullOrBlank()) {
+                val cleanMetaTitle = Backup.cleanTrackLabel(meta.title)
+                if (!meta.artist.isNullOrBlank()) {
+                    for (tForm in listOf(meta.title, cleanMetaTitle).distinct()) {
+                        val atKey = Backup.normalizeTrackName("${meta.artist} $tForm")
+                        matchMetaList(byArtistTitle[atKey], parent, meta)?.let { return it }
+                        val taKey = Backup.normalizeTrackName("$tForm ${meta.artist}")
+                        matchMetaList(byTitleArtist[taKey], parent, meta)?.let { return it }
                     }
                 } else {
-                    pickCandidate(metaHits, parent, meta, requireTieBreak = true)?.let { return it }
+                    for (tForm in listOf(meta.title, cleanMetaTitle).distinct()) {
+                        val tKey = Backup.normalizeTrackName(tForm)
+                        if (tKey.length >= 4) {
+                            matchMetaList(byTitleOnly[tKey], parent, meta)?.let { return it }
+                        }
+                    }
+                }
+            }
+
+            if (cleanStem.isNotBlank()) {
+                matchMetaList(byArtistTitle[cleanStem], parent, meta)?.let { return it }
+                matchMetaList(byTitleArtist[cleanStem], parent, meta)?.let { return it }
+                if (cleanStem.length >= 4) {
+                    matchMetaList(byTitleOnly[cleanStem], parent, meta)?.let { return it }
                 }
             }
             return null
+        }
+
+        private fun artistCompatible(meta: BackupTrackMeta?, candidate: DesktopTrack): Boolean {
+            val wanted = meta?.artist?.let(Backup::normalizeTrackName)?.takeIf { it.isNotBlank() } ?: return true
+            val actual = candidate.artist?.let(Backup::normalizeTrackName)?.takeIf { it.isNotBlank() } ?: return true
+            return wanted == actual || wanted in actual || actual in wanted
+        }
+
+        private fun matchMetaList(
+            hits: List<DesktopTrack>?,
+            parent: String,
+            meta: BackupTrackMeta?
+        ): DesktopTrack? {
+            if (hits.isNullOrEmpty()) return null
+            val compatible = hits.filter { artistCompatible(meta, it) }
+            if (compatible.isEmpty()) return null
+            if (compatible.size == 1) {
+                val only = compatible.first()
+                if (meta == null || meta.durationMs <= 0L || only.durationMs <= 0L ||
+                    kotlin.math.abs(only.durationMs - meta.durationMs) <= 4_000L
+                ) {
+                    return only
+                }
+                return null
+            }
+            return pickCandidate(compatible, parent, meta, requireTieBreak = true)
         }
 
         private fun pickCandidate(

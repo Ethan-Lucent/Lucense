@@ -223,7 +223,9 @@ private fun lucense(args: Array<String>) = application {
     // behind something else - or closed, when Lucense is kept in the tray.
     // On KDE Plasma / Wayland we use native StatusNotifierItem + DBusMenu instead
     // of AWT's XEmbed tray (which xembedsniproxy renders blurry or blank).
-    if (controller.linuxSniTrayAvailable) {
+    var sniFailed by remember { mutableStateOf(false) }
+    val awtTraySupported = remember { runCatching { SystemTray.isSupported() }.getOrDefault(false) }
+    if (controller.linuxSniTrayAvailable && !sniFailed) {
         val playing by controller.engine.collectNowPlaying()
         val linuxTray = remember(controller) {
             LinuxTray(
@@ -243,21 +245,29 @@ private fun lucense(args: Array<String>) = application {
                 }
             )
         }
+        LaunchedEffect(linuxTray) {
+            val started = withContext(Dispatchers.IO) { linuxTray.start() }
+            if (!started) {
+                sniFailed = true
+                controller.markLinuxSniTrayFailed()
+            }
+        }
         DisposableEffect(linuxTray) {
-            linuxTray.start()
-            onDispose { linuxTray.stop() }
+            onDispose {
+                val tray = linuxTray
+                Thread({ tray.stop() }, "lucense-sni-stop").apply { isDaemon = true }.start()
+            }
         }
         LaunchedEffect(playing.track, playing.playing, controller.miniPlayer) {
-            linuxTray.update(
-                LinuxTray.State(
-                    trackTitle = playing.track?.title,
-                    trackArtist = playing.track?.displayArtist,
-                    playing = playing.playing,
-                    miniPlayer = controller.miniPlayer
-                )
+            val next = LinuxTray.State(
+                trackTitle = playing.track?.title,
+                trackArtist = playing.track?.displayArtist,
+                playing = playing.playing,
+                miniPlayer = controller.miniPlayer
             )
+            withContext(Dispatchers.IO) { linuxTray.update(next) }
         }
-    } else if (controller.trayAvailable) {
+    } else if (awtTraySupported) {
         val playing by controller.engine.collectNowPlaying()
         Tray(
             icon = remember { trayIcon() },
@@ -402,7 +412,7 @@ private fun lucense(args: Array<String>) = application {
     if (controller.miniPlayer) {
         val miniWidthDp = (392 * windowExtra).roundToInt()
         val miniHeightDp = (128 * windowExtra).roundToInt()
-        val miniTransparent = remember { !Platform.isLinux || isPerPixelTranslucentSupported() }
+        val miniTransparent = !Platform.isLinux
         val initialMiniPosition = remember(mainAwt, miniWidthDp, miniHeightDp) {
             val env = GraphicsEnvironment.getLocalGraphicsEnvironment()
             val screens = env.screenDevices.map { it.defaultConfiguration.bounds }
@@ -443,6 +453,8 @@ private fun lucense(args: Array<String>) = application {
             onKeyEvent = playbackKeys::bubble
         ) {
             EveryIconSize()
+            remember { paintBase(window) }
+            LaunchedEffect(Unit) { paintBase(window) }
             if (Platform.isLinux) {
                 LaunchedEffect(Unit) {
                     for (attempt in 0 until 12) {
@@ -450,6 +462,12 @@ private fun lucense(args: Array<String>) = application {
                         delay(if (attempt < 4) 35L else 80L)
                     }
                     window.isAlwaysOnTop = true
+                    LinuxFrame.activateWindow(window)
+                    javax.swing.SwingUtilities.invokeLater {
+                        window.toFront()
+                        window.validate()
+                        window.repaint()
+                    }
                 }
             }
             LaunchedEffect(Unit) {
@@ -734,12 +752,6 @@ private fun installMacDesktopHandlers(
     }
 }
 
-private fun isPerPixelTranslucentSupported(): Boolean = runCatching {
-    GraphicsEnvironment.getLocalGraphicsEnvironment()
-        .defaultScreenDevice
-        .isWindowTranslucencySupported(GraphicsDevice.WindowTranslucency.PERPIXEL_TRANSLUCENT)
-}.getOrDefault(false)
-
 private sealed interface LinuxDialogResult {
     data class Selected(val file: File) : LinuxDialogResult
     data object Cancelled : LinuxDialogResult
@@ -800,7 +812,9 @@ private fun runLinuxNativeFileDialog(
 }
 
 private fun runNativeDialogProcess(command: List<String>): LinuxDialogResult = runCatching {
-    val process = ProcessBuilder(command).redirectErrorStream(false).start()
+    val process = ProcessBuilder(command)
+        .redirectError(ProcessBuilder.Redirect.DISCARD)
+        .start()
     val output = process.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }.trim()
     val code = process.waitFor()
     when {
