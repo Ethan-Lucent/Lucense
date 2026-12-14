@@ -102,6 +102,7 @@ import com.exo.musicplayer.data.audio.CharacterEffect
 import com.exo.musicplayer.data.audio.EqPreset
 import com.exo.musicplayer.data.db.Lyrics
 import com.exo.musicplayer.data.db.Track
+import com.exo.musicplayer.data.lyrics.LrcParser
 import com.exo.musicplayer.data.lyrics.LyricLine
 import com.exo.musicplayer.playback.AudioFxState
 import com.exo.musicplayer.playback.AudioOutput
@@ -773,7 +774,7 @@ fun PlayerScreen(
                     track = track,
                     lines = lyricLines,
                     plainText = lyrics?.plainText,
-                    positionMs = state.positionMs + lyricsExtras.offsetMs,
+                    positionMs = LrcParser.effectivePositionMs(state.positionMs, lyricsExtras.offsetMs, lyricsExtras.speed),
                     translation = lyricsExtras.translation,
                     playing = state.isPlaying,
                     onTogglePlayPause = onTogglePlayPause,

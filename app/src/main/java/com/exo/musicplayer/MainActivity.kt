@@ -713,6 +713,7 @@ private fun AppScaffold(
     val lyricsBusy by viewModel.lyricsBusy.collectAsStateWithLifecycle()
     val lyricsMessage by viewModel.lyricsMessage.collectAsStateWithLifecycle()
     val lyricsOffset by viewModel.lyricsOffsetMs.collectAsStateWithLifecycle()
+    val lyricsSpeed by viewModel.lyricsSpeed.collectAsStateWithLifecycle()
     val lyricsTranslation by viewModel.lyricsTranslation.collectAsStateWithLifecycle()
     val lyricsTranslating by viewModel.lyricsTranslating.collectAsStateWithLifecycle()
     val lyricsTranslationNote by viewModel.lyricsTranslationNote.collectAsStateWithLifecycle()
@@ -1712,7 +1713,10 @@ private fun AppScaffold(
                     onTryAnotherSource = viewModel::tryAnotherLyricsSource,
                     onSearchCustom = viewModel::searchLyricsCustom,
                     initialSearchTitle = currentTrack?.title.orEmpty(),
-                    initialSearchArtist = currentTrack?.artist.orEmpty()
+                    initialSearchArtist = currentTrack?.artist.orEmpty(),
+                    speed = lyricsSpeed,
+                    onSpeedChange = viewModel::setLyricsSpeed,
+                    onResetSpeed = viewModel::resetLyricsSpeed
                 ),
                 fxControls = FxControls(
                     onPreset = viewModel::applyFxPreset,

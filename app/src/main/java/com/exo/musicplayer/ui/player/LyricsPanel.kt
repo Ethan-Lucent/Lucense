@@ -61,7 +61,9 @@ import androidx.compose.ui.unit.sp
 import com.exo.musicplayer.data.db.Lyrics
 import com.exo.musicplayer.data.lyrics.LrcParser
 import com.exo.musicplayer.data.lyrics.LyricLine
+import com.exo.musicplayer.ui.common.LineSlider
 import com.exo.musicplayer.ui.theme.LocalLyricsColors
+import com.exo.musicplayer.ui.theme.LocalUiTokens
 import com.exo.musicplayer.ui.theme.RefGlassPill
 import com.exo.musicplayer.ui.theme.RefPrimaryButton
 import com.exo.musicplayer.ui.theme.RefSecondaryButton
@@ -88,7 +90,10 @@ class LyricsExtras(
     /** Searches under a custom title/artist without touching file tags. */
     val onSearchCustom: ((title: String, artist: String?) -> Unit)? = null,
     val initialSearchTitle: String = "",
-    val initialSearchArtist: String = ""
+    val initialSearchArtist: String = "",
+    val speed: Float = LrcParser.DEFAULT_SPEED,
+    val onSpeedChange: (Float) -> Unit = {},
+    val onResetSpeed: () -> Unit = {}
 )
 
 /** How much one tap moves the lyrics. */
@@ -161,9 +166,11 @@ fun LyricsPanel(
 
             lines.isNotEmpty() -> SyncedLyrics(
                 lines = lines,
-                positionMs = positionMs + extras.offsetMs,
+                positionMs = LrcParser.effectivePositionMs(positionMs, extras.offsetMs, extras.speed),
                 translation = extras.translation,
-                onSeekTo = onSeekTo,
+                onSeekTo = onSeekTo?.let { seek ->
+                    { lineTimeMs -> seek(LrcParser.audioPositionForLine(lineTimeMs, extras.offsetMs, extras.speed)) }
+                },
                 modifier = Modifier.weight(1f)
             )
 
@@ -330,6 +337,41 @@ private fun LyricsTools(extras: LyricsExtras, synced: Boolean, onFullscreen: () 
                 contentAlignment = Alignment.Center
             ) {
                 Icon(Icons.Default.Fullscreen, "Fullscreen lyrics", tint = Color.White, modifier = Modifier.size(18.dp))
+            }
+        }
+        if (synced) {
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Speed",
+                    fontSize = 11.5.sp,
+                    color = Color.White.copy(alpha = 0.65f)
+                )
+                val norm = ((extras.speed - LrcParser.MIN_SPEED) / (LrcParser.MAX_SPEED - LrcParser.MIN_SPEED))
+                    .coerceIn(0f, 1f)
+                val center = ((LrcParser.DEFAULT_SPEED - LrcParser.MIN_SPEED) / (LrcParser.MAX_SPEED - LrcParser.MIN_SPEED))
+                    .coerceIn(0f, 1f)
+                LineSlider(
+                    value = norm,
+                    onValueChange = { frac ->
+                        val mapped = LrcParser.MIN_SPEED + frac.coerceIn(0f, 1f) * (LrcParser.MAX_SPEED - LrcParser.MIN_SPEED)
+                        extras.onSpeedChange(mapped)
+                    },
+                    from = center,
+                    description = "Synced lyrics speed",
+                    activeColor = if (extras.speed != LrcParser.DEFAULT_SPEED) LocalUiTokens.current.accent else Color.White,
+                    trackColor = Color.White.copy(alpha = 0.22f),
+                    modifier = Modifier.weight(1f)
+                )
+                RefGlassPill(
+                    label = LrcParser.formatSpeed(extras.speed),
+                    selected = extras.speed != LrcParser.DEFAULT_SPEED,
+                    onClick = extras.onResetSpeed
+                )
             }
         }
         extras.note?.let {

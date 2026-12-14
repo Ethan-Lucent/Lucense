@@ -41,6 +41,10 @@ android {
 
     }
 
+    base {
+        archivesName.set("lucense")
+    }
+
     // yt-dlp ships a Python runtime and ffmpeg as native libraries, about 50 MB
     // for each processor type. One APK per type keeps each download that size;
     // the universal one carries all four and installs anywhere. Plenty of phones

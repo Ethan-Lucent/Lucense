@@ -2642,6 +2642,9 @@ class DesktopController(parent: CoroutineScope) {
     /** Each song's lyrics offset, by a hash of its path; only songs that have one are written. */
     private val lyricsOffsets = java.util.prefs.Preferences.userRoot().node("com/exo/musicplayer/lyrics-offsets")
 
+    /** Each song's synced-lyrics speed multiplier, by path hash; only non-default songs are stored. */
+    private val lyricsSpeeds = java.util.prefs.Preferences.userRoot().node("com/exo/musicplayer/lyrics-speeds")
+
     private fun offsetKey(track: DesktopTrack): String =
         java.security.MessageDigest.getInstance("SHA-1")
             .digest(track.file.absolutePath.lowercase().toByteArray())
@@ -2649,6 +2652,10 @@ class DesktopController(parent: CoroutineScope) {
 
     /** How far this song's lyrics are moved; positive shows each line sooner. */
     var lyricsOffsetMs by mutableStateOf(0L)
+        private set
+
+    /** Speed multiplier for timestamped lyrics (e.g. >1.0x for sped-up audio). */
+    var lyricsSpeed by mutableStateOf(LrcParser.DEFAULT_SPEED)
         private set
 
     /** A translation, one line per line of the lyrics, or null when none is showing. */
@@ -2682,6 +2689,24 @@ class DesktopController(parent: CoroutineScope) {
     }
 
     fun resetLyricsOffset() = nudgeLyrics(-lyricsOffsetMs)
+
+    fun updateLyricsSpeed(speed: Float) {
+        val track = engine.status.value.track ?: return
+        val clamped = LrcParser.clampSpeed(speed)
+        val rounded = kotlin.math.round(clamped * 100f) / 100f
+        val finalSpeed = if (kotlin.math.abs(rounded - LrcParser.DEFAULT_SPEED) < 0.015f) {
+            LrcParser.DEFAULT_SPEED
+        } else {
+            rounded
+        }
+        lyricsSpeed = finalSpeed
+        runCatching {
+            if (finalSpeed == LrcParser.DEFAULT_SPEED) lyricsSpeeds.remove(offsetKey(track))
+            else lyricsSpeeds.putFloat(offsetKey(track), finalSpeed)
+        }
+    }
+
+    fun resetLyricsSpeed() = updateLyricsSpeed(LrcParser.DEFAULT_SPEED)
 
     /** Translations fetched before, so a song translated once shows it again without asking Google. */
     private val savedTranslations = SavedTranslations(File(AppDirs.root, "translations"))
@@ -2771,6 +2796,9 @@ class DesktopController(parent: CoroutineScope) {
         lyricsTranslation = null
         lyricsTranslationNote = null
         lyricsOffsetMs = runCatching { lyricsOffsets.getLong(offsetKey(track), 0L) }.getOrDefault(0L)
+        lyricsSpeed = runCatching {
+            LrcParser.clampSpeed(lyricsSpeeds.getFloat(offsetKey(track), LrcParser.DEFAULT_SPEED))
+        }.getOrDefault(LrcParser.DEFAULT_SPEED)
         scope.launch {
             val stored = io { store.lyricsFor(track.file.absolutePath) }
             if (stored != null && engine.status.value.track?.file == track.file) {
