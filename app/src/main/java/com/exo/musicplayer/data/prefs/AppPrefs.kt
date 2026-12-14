@@ -182,6 +182,12 @@ class AppPrefs(context: Context) {
     val downloadPlaylist: StateFlow<Boolean> = _downloadPlaylist.asStateFlow()
     fun setDownloadPlaylist(value: Boolean) = put(_downloadPlaylist, value) { putBoolean(KEY_DOWNLOAD_PLAYLIST, value) }
 
+    /** When YouTube refuses a download (VPN/bot check), automatically search & download from SoundCloud instead. */
+    private val _soundCloudFallbackForYouTube = MutableStateFlow(prefs.getBoolean(KEY_SC_FALLBACK_FOR_YT, false))
+    val soundCloudFallbackForYouTube: StateFlow<Boolean> = _soundCloudFallbackForYouTube.asStateFlow()
+    fun setSoundCloudFallbackForYouTube(value: Boolean) =
+        put(_soundCloudFallbackForYouTube, value) { putBoolean(KEY_SC_FALLBACK_FOR_YT, value) }
+
     /** Fullscreen lyrics over your own background (wallpaper, moving background) rather than the cover. */
     private val _lyricsOwnBackground = MutableStateFlow(prefs.getBoolean(KEY_LYRICS_OWN_BACKGROUND, false))
     val lyricsOwnBackground: StateFlow<Boolean> = _lyricsOwnBackground.asStateFlow()
@@ -254,6 +260,7 @@ class AppPrefs(context: Context) {
         const val KEY_CUT_NON_MUSIC = "download_cut_non_music"
         const val KEY_DOWNLOAD_EMBED_ART = "download_embed_art"
         const val KEY_DOWNLOAD_PLAYLIST = "download_playlist"
+        const val KEY_SC_FALLBACK_FOR_YT = "download_sc_fallback_for_yt"
         const val KEY_ADVANCED_MODE = "advanced_mode"
         const val KEY_UPDATE_NOTICE = "update_notice"
         const val KEY_SKIPPED_UPDATE = "skipped_update_version"

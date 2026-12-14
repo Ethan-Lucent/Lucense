@@ -63,4 +63,34 @@ object LrcParser {
         }
         return result
     }
+
+    const val MIN_SPEED = 0.50f
+    const val MAX_SPEED = 2.00f
+    const val DEFAULT_SPEED = 1.00f
+
+    fun clampSpeed(speed: Float): Float =
+        if (speed.isNaN()) DEFAULT_SPEED else speed.coerceIn(MIN_SPEED, MAX_SPEED)
+
+    /**
+     * Converts track playback position to effective synced-lyric lookup time
+     * (`positionMs * speed + offsetMs`), matching sped-up or slowed audio against
+     * standard-speed timestamps.
+     */
+    fun effectivePositionMs(
+        positionMs: Long,
+        offsetMs: Long = 0L,
+        speed: Float = DEFAULT_SPEED
+    ): Long = kotlin.math.round(positionMs.toDouble() * clampSpeed(speed).toDouble()).toLong() + offsetMs
+
+    /** Inverse of [effectivePositionMs]: maps a lyric line's LRC timestamp to track seek position. */
+    fun audioPositionForLine(
+        lineTimeMs: Long,
+        offsetMs: Long = 0L,
+        speed: Float = DEFAULT_SPEED
+    ): Long = kotlin.math.round((lineTimeMs - offsetMs).toDouble() / clampSpeed(speed).toDouble())
+        .toLong()
+        .coerceAtLeast(0L)
+
+    fun formatSpeed(speed: Float): String =
+        String.format(java.util.Locale.US, "%.2f×", clampSpeed(speed))
 }

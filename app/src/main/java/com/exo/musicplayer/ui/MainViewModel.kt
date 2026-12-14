@@ -1139,10 +1139,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** Each song's lyrics offset, by track id; only songs that have one are written. */
     private val lyricsOffsets by lazy { app.getSharedPreferences("lyrics_offsets", Context.MODE_PRIVATE) }
 
+    /** Each song's timestamped-lyrics speed multiplier, by track id; only non-default songs are stored. */
+    private val lyricsSpeeds by lazy { app.getSharedPreferences("lyrics_speeds", Context.MODE_PRIVATE) }
+
     private val _lyricsOffsetMs = MutableStateFlow(0L)
 
     /** How far this song's lyrics are moved; positive shows each line sooner. */
     val lyricsOffsetMs: StateFlow<Long> = _lyricsOffsetMs.asStateFlow()
+
+    private val _lyricsSpeed = MutableStateFlow(LrcParser.DEFAULT_SPEED)
+
+    /** Playback-rate multiplier for synced lyrics (e.g. >1.0x for sped-up / nightcore files). */
+    val lyricsSpeed: StateFlow<Float> = _lyricsSpeed.asStateFlow()
 
     private val _lyricsTranslation = MutableStateFlow<List<String>?>(null)
     val lyricsTranslation: StateFlow<List<String>?> = _lyricsTranslation.asStateFlow()
@@ -1175,6 +1183,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 triedLyricsTrackId = id
                 triedLyricsSources = emptySet()
                 _lyricsOffsetMs.value = id?.let { lyricsOffsets.getLong(it.toString(), 0L) } ?: 0L
+                _lyricsSpeed.value = id?.let {
+                    LrcParser.clampSpeed(lyricsSpeeds.getFloat(it.toString(), LrcParser.DEFAULT_SPEED))
+                } ?: LrcParser.DEFAULT_SPEED
                 _lyricsTranslation.value = null
                 _lyricsTranslationNote.value = null
             }
@@ -1210,6 +1221,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun resetLyricsOffset() = nudgeLyrics(-_lyricsOffsetMs.value)
+
+    fun setLyricsSpeed(speed: Float) {
+        val id = currentTrackId.value ?: return
+        val clamped = LrcParser.clampSpeed(speed)
+        val rounded = kotlin.math.round(clamped * 100f) / 100f
+        val finalSpeed = if (kotlin.math.abs(rounded - LrcParser.DEFAULT_SPEED) < 0.015f) {
+            LrcParser.DEFAULT_SPEED
+        } else {
+            rounded
+        }
+        _lyricsSpeed.value = finalSpeed
+        lyricsSpeeds.edit().apply {
+            if (finalSpeed == LrcParser.DEFAULT_SPEED) remove(id.toString()) else putFloat(id.toString(), finalSpeed)
+        }.apply()
+    }
+
+    fun resetLyricsSpeed() = setLyricsSpeed(LrcParser.DEFAULT_SPEED)
 
     /**
      * Translates the lyrics into the phone's language, or hides the

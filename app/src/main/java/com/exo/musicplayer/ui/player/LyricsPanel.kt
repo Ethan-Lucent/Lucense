@@ -1,8 +1,13 @@
 package com.exo.musicplayer.ui.player
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,6 +21,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -25,8 +31,8 @@ import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Translate
+import androidx.compose.material.icons.rounded.MusicOff
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -43,14 +49,24 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.exo.musicplayer.data.db.Lyrics
 import com.exo.musicplayer.data.lyrics.LrcParser
 import com.exo.musicplayer.data.lyrics.LyricLine
+import com.exo.musicplayer.ui.common.LineSlider
 import com.exo.musicplayer.ui.theme.LocalLyricsColors
+import com.exo.musicplayer.ui.theme.LocalUiTokens
+import com.exo.musicplayer.ui.theme.RefGlassPill
+import com.exo.musicplayer.ui.theme.RefPrimaryButton
+import com.exo.musicplayer.ui.theme.RefSecondaryButton
 import kotlin.math.abs
 
 /**
@@ -74,7 +90,10 @@ class LyricsExtras(
     /** Searches under a custom title/artist without touching file tags. */
     val onSearchCustom: ((title: String, artist: String?) -> Unit)? = null,
     val initialSearchTitle: String = "",
-    val initialSearchArtist: String = ""
+    val initialSearchArtist: String = "",
+    val speed: Float = LrcParser.DEFAULT_SPEED,
+    val onSpeedChange: (Float) -> Unit = {},
+    val onResetSpeed: () -> Unit = {}
 )
 
 /** How much one tap moves the lyrics. */
@@ -102,7 +121,8 @@ fun LyricsPanel(
     onSave: (String) -> Unit,
     onDelete: () -> Unit,
     onFullscreen: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onSeekTo: ((Long) -> Unit)? = null
 ) {
     var editing by remember(lyrics?.trackId) { mutableStateOf(false) }
     var searchingCustom by remember(lyrics?.trackId) { mutableStateOf(false) }
@@ -146,8 +166,11 @@ fun LyricsPanel(
 
             lines.isNotEmpty() -> SyncedLyrics(
                 lines = lines,
-                positionMs = positionMs + extras.offsetMs,
+                positionMs = LrcParser.effectivePositionMs(positionMs, extras.offsetMs, extras.speed),
                 translation = extras.translation,
+                onSeekTo = onSeekTo?.let { seek ->
+                    { lineTimeMs -> seek(LrcParser.audioPositionForLine(lineTimeMs, extras.offsetMs, extras.speed)) }
+                },
                 modifier = Modifier.weight(1f)
             )
 
@@ -156,60 +179,75 @@ fun LyricsPanel(
                     Modifier
                         .fillMaxWidth()
                         .verticalScroll(rememberScrollState())
-                        .padding(vertical = 8.dp)
+                        .padding(vertical = 12.dp, horizontal = 6.dp)
                 ) {
                     val plain = lyrics?.plainText.orEmpty().lines()
                     val translation = extras.translation
                     if (translation == null) {
                         Text(
                             text = plain.joinToString("\n"),
-                            style = MaterialTheme.typography.bodyLarge,
-                            lineHeight = MaterialTheme.typography.bodyLarge.fontSize * 1.6f
+                            color = Color.White.copy(alpha = 0.90f),
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            lineHeight = 30.sp
                         )
                     } else {
                         plain.forEachIndexed { i, line ->
-                            Text(line, style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                text = line,
+                                color = Color.White.copy(alpha = 0.92f),
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                lineHeight = 28.sp
+                            )
                             translation.getOrNull(i)?.takeIf { it.isNotBlank() }?.let {
                                 Text(
                                     it,
-                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontSize = 15.sp,
                                     fontStyle = FontStyle.Italic,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = Color.White.copy(alpha = 0.62f)
                                 )
                             }
-                            Spacer(Modifier.height(6.dp))
+                            Spacer(Modifier.height(10.dp))
                         }
                     }
                 }
             }
 
             else -> Centered {
+                Icon(
+                    imageVector = Icons.Rounded.MusicOff,
+                    contentDescription = null,
+                    tint = Color.White.copy(alpha = 0.35f),
+                    modifier = Modifier.size(44.dp)
+                )
+                Spacer(Modifier.height(12.dp))
                 Text(
-                    text = message ?: "No lyrics yet.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = message ?: "No lyrics found",
+                    color = Color.White.copy(alpha = 0.68f),
+                    fontSize = 15.sp,
                     textAlign = TextAlign.Center
                 )
                 Spacer(Modifier.height(18.dp))
-                Button(onClick = onFetch) {
-                    Icon(Icons.Default.Search, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Search for lyrics")
-                }
+                RefPrimaryButton(
+                    label = "Search for lyrics",
+                    icon = Icons.Default.Search,
+                    onClick = onFetch
+                )
                 if (extras.onSearchCustom != null) {
                     Spacer(Modifier.height(8.dp))
-                    OutlinedButton(onClick = { searchingCustom = true }) {
-                        Icon(Icons.Default.Search, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Search as…")
-                    }
+                    RefSecondaryButton(
+                        label = "Search as…",
+                        icon = Icons.Default.Search,
+                        onClick = { searchingCustom = true }
+                    )
                 }
                 Spacer(Modifier.height(8.dp))
-                OutlinedButton(onClick = { editing = true }) {
-                    Icon(Icons.Default.Edit, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Type them in")
-                }
+                RefSecondaryButton(
+                    label = "Type them in",
+                    icon = Icons.Default.Edit,
+                    onClick = { editing = true }
+                )
             }
         }
 
@@ -260,46 +298,100 @@ fun LyricsPanel(
 /** Translate, move the lyrics in time when they're early or late, and go fullscreen. */
 @Composable
 private fun LyricsTools(extras: LyricsExtras, synced: Boolean, onFullscreen: () -> Unit) {
-    Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = extras.onTranslate, enabled = !extras.translating) {
-                if (extras.translating) {
-                    CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
-                } else {
-                    Icon(Icons.Default.Translate, null, Modifier.size(16.dp))
-                }
-                Spacer(Modifier.width(6.dp))
-                Text(if (extras.translation != null) "Hide translation" else "Translate")
-            }
+    Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            RefGlassPill(
+                label = if (extras.translating) "Translating…" else if (extras.translation != null) "Hide translation" else "Translate",
+                selected = extras.translation != null,
+                icon = Icons.Default.Translate,
+                onClick = { if (!extras.translating) extras.onTranslate() }
+            )
             Spacer(Modifier.weight(1f))
             if (synced) {
-                TextButton(onClick = { extras.onNudge(-NUDGE_MS) }) { Text("Later") }
-                Text(
-                    offsetLabel(extras.offsetMs),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                RefGlassPill(
+                    label = "−",
+                    selected = false,
+                    onClick = { extras.onNudge(-NUDGE_MS) }
                 )
-                TextButton(onClick = { extras.onNudge(NUDGE_MS) }) { Text("Sooner") }
+                Text(
+                    text = offsetLabel(extras.offsetMs),
+                    fontSize = 11.5.sp,
+                    color = Color.White.copy(alpha = 0.65f)
+                )
+                RefGlassPill(
+                    label = "+",
+                    selected = false,
+                    onClick = { extras.onNudge(NUDGE_MS) }
+                )
             }
-            IconButton(onClick = onFullscreen) { Icon(Icons.Default.Fullscreen, "Fullscreen lyrics") }
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.48f))
+                    .clickable(onClick = onFullscreen),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Default.Fullscreen, "Fullscreen lyrics", tint = Color.White, modifier = Modifier.size(18.dp))
+            }
+        }
+        if (synced) {
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Speed",
+                    fontSize = 11.5.sp,
+                    color = Color.White.copy(alpha = 0.65f)
+                )
+                val norm = ((extras.speed - LrcParser.MIN_SPEED) / (LrcParser.MAX_SPEED - LrcParser.MIN_SPEED))
+                    .coerceIn(0f, 1f)
+                val center = ((LrcParser.DEFAULT_SPEED - LrcParser.MIN_SPEED) / (LrcParser.MAX_SPEED - LrcParser.MIN_SPEED))
+                    .coerceIn(0f, 1f)
+                LineSlider(
+                    value = norm,
+                    onValueChange = { frac ->
+                        val mapped = LrcParser.MIN_SPEED + frac.coerceIn(0f, 1f) * (LrcParser.MAX_SPEED - LrcParser.MIN_SPEED)
+                        extras.onSpeedChange(mapped)
+                    },
+                    from = center,
+                    description = "Synced lyrics speed",
+                    activeColor = if (extras.speed != LrcParser.DEFAULT_SPEED) LocalUiTokens.current.accent else Color.White,
+                    trackColor = Color.White.copy(alpha = 0.22f),
+                    modifier = Modifier.weight(1f)
+                )
+                RefGlassPill(
+                    label = LrcParser.formatSpeed(extras.speed),
+                    selected = extras.speed != LrcParser.DEFAULT_SPEED,
+                    onClick = extras.onResetSpeed
+                )
+            }
         }
         extras.note?.let {
             Text(
                 it,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 12.dp, bottom = 4.dp)
+                fontSize = 11.5.sp,
+                color = Color.White.copy(alpha = 0.55f),
+                modifier = Modifier.padding(top = 4.dp)
             )
         }
     }
 }
 
-/** Highlights the line matching the playhead and keeps it in view. */
+/** Highlights the active lyric line with crisp scale & opacity animation and supports tap-to-seek. */
 @Composable
 private fun SyncedLyrics(
     lines: List<LyricLine>,
     positionMs: Long,
     translation: List<String>?,
+    onSeekTo: ((Long) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val active = LrcParser.activeIndex(lines, positionMs)
@@ -307,39 +399,65 @@ private fun SyncedLyrics(
 
     LaunchedEffect(active) {
         if (active >= 0) {
-            // Keep the current line a third of the way down rather than at the
-            // very top, so the next few lines are readable ahead of time.
             runCatching { listState.animateScrollToItem(maxOf(0, active - 2)) }
         }
     }
 
-    // Selectable, so a line can be copied out.
     SelectionContainer(modifier.fillMaxWidth()) {
-        LazyColumn(state = listState, modifier = Modifier.fillMaxWidth()) {
+        LazyColumn(
+            state = listState,
+            contentPadding = PaddingValues(top = 24.dp, bottom = 120.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
             itemsIndexed(lines) { index, line ->
                 val isActive = index == active
-                Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                val scale by animateFloatAsState(
+                    targetValue = if (isActive) 1.03f else 0.95f,
+                    animationSpec = tween(260),
+                    label = "lyricScale"
+                )
+                val alpha by animateFloatAsState(
+                    targetValue = if (isActive) 1f else 0.35f,
+                    animationSpec = tween(260),
+                    label = "lyricAlpha"
+                )
+                val activeColor = LocalLyricsColors.current.active ?: Color.White
+                val inactiveColor = LocalLyricsColors.current.inactive ?: Color.White
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(CircleShape)
+                        .clickable(enabled = onSeekTo != null) {
+                            onSeekTo?.invoke(line.timeMs)
+                        }
+                        .padding(horizontal = 6.dp, vertical = 10.dp)
+                        .graphicsLayer {
+                            scaleX = scale
+                            scaleY = scale
+                            this.alpha = alpha
+                            transformOrigin = TransformOrigin(0f, 0.5f)
+                        }
+                ) {
                     Text(
                         text = line.text.ifBlank { "♪" },
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal,
-                        color = if (isActive) {
-                            LocalLyricsColors.current.active ?: MaterialTheme.colorScheme.primary
-                        } else {
-                            LocalLyricsColors.current.inactive ?: MaterialTheme.colorScheme.onSurfaceVariant
-                        }
+                        fontSize = 25.sp,
+                        lineHeight = 32.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.4).sp,
+                        color = if (isActive) activeColor else inactiveColor
                     )
                     translation?.getOrNull(index)?.takeIf { it.isNotBlank() }?.let {
+                        Spacer(Modifier.height(4.dp))
                         Text(
                             it,
-                            style = MaterialTheme.typography.bodyMedium,
+                            fontSize = 16.sp,
                             fontStyle = FontStyle.Italic,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            fontWeight = FontWeight.Medium,
+                            color = (if (isActive) activeColor else inactiveColor).copy(alpha = 0.78f)
                         )
                     }
                 }
             }
-            item { Spacer(Modifier.height(120.dp)) }
         }
     }
 }

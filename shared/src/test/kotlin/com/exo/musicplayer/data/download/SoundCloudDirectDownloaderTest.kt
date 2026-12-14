@@ -184,4 +184,60 @@ class SoundCloudDirectDownloaderTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun soundCloudSearchCleanupAndMatchingPicksBestFullTrack() {
+        assertEquals(
+            "4ortake x Atheniaa I'll do it! - Slowed",
+            SoundCloudDirectDownloader.cleanSearchQuery("4ortake x Atheniaa I'll do it! - Slowed (Official Visualizer)")
+        )
+
+        val responseJson = """
+            {
+              "collection": [
+                {
+                  "title": "I'll do it! (Regular Speed)",
+                  "policy": "ALLOW",
+                  "duration": 160000,
+                  "permalink_url": "https://soundcloud.com/someone/regular",
+                  "user": { "username": "4ortake" },
+                  "media": { "transcodings": [ { "url": "https://cdn/1", "snipped": false } ] }
+                },
+                {
+                  "title": "ill do it! (slowed) w/4ortake",
+                  "policy": "SNIP",
+                  "duration": 179000,
+                  "permalink_url": "https://soundcloud.com/snipped/track",
+                  "user": { "username": "Atheniaa" },
+                  "media": { "transcodings": [ { "url": "https://cdn/2", "snipped": false } ] }
+                },
+                {
+                  "title": "ill do it! (slowed) w/4ortake",
+                  "policy": "MONETIZE",
+                  "duration": 179181,
+                  "permalink_url": "https://soundcloud.com/kingatheniaa/ill-do-it-slowed-w-4ortake",
+                  "user": { "username": "Atheniaa" },
+                  "media": { "transcodings": [ { "url": "https://cdn/3", "snipped": false, "format": { "protocol": "hls", "mime_type": "audio/mp4; codecs=\"mp4a.40.2\"" } } ] }
+                },
+                {
+                  "title": "Unrelated Beat",
+                  "policy": "ALLOW",
+                  "duration": 180000,
+                  "permalink_url": "https://soundcloud.com/other/beat",
+                  "user": { "username": "Random" },
+                  "media": { "transcodings": [ { "url": "https://cdn/4", "snipped": false } ] }
+                }
+              ]
+            }
+        """.trimIndent()
+
+        assertEquals(
+            "https://soundcloud.com/kingatheniaa/ill-do-it-slowed-w-4ortake",
+            SoundCloudDirectDownloader.pickBestSearchMatch(
+                responseJson,
+                "4ortake x Atheniaa I'll do it! - Slowed (Official Visualizer)",
+                durationMs = 178_000L
+            )
+        )
+    }
 }

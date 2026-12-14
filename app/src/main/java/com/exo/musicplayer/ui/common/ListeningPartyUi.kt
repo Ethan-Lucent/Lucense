@@ -63,6 +63,10 @@ import com.exo.musicplayer.data.sync.AndroidPartyState
 import com.exo.musicplayer.data.sync.DiscoveredParty
 import com.exo.musicplayer.data.sync.LanSyncProtocol
 import com.exo.musicplayer.data.sync.PartyAction
+import com.exo.musicplayer.ui.theme.LocalUiTokens
+import com.exo.musicplayer.ui.theme.RefSecondaryButton
+import com.exo.musicplayer.ui.theme.glassTextFieldColors
+import com.exo.musicplayer.ui.theme.refCard
 import com.exo.musicplayer.util.asDuration
 
 /**
@@ -78,79 +82,76 @@ fun ListeningPartyBar(
 ) {
     if (!state.connected && !state.connecting) return
     val context = LocalContext.current
+    val tokens = LocalUiTokens.current
 
-    Surface(
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-        shape = RoundedCornerShape(14.dp),
-        shadowElevation = 3.dp,
+    Row(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 10.dp, vertical = 4.dp)
+            .refCard(shape = RoundedCornerShape(14.dp), bg = tokens.elevated, border = tokens.hairlineStrong)
             .clickable(onClick = onOpen)
+            .padding(start = 8.dp, top = 6.dp, bottom = 6.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            Modifier.padding(start = 8.dp, top = 6.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
+        Box(
+            Modifier
+                .size(38.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(tokens.panel),
+            contentAlignment = Alignment.Center
         ) {
-            Box(
-                Modifier
-                    .size(38.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    Icons.Default.Groups,
+            Icon(
+                Icons.Default.Groups,
+                contentDescription = null,
+                tint = tokens.accent,
+                modifier = Modifier.size(20.dp)
+            )
+            state.coverUrl?.let { url ->
+                AsyncImage(
+                    model = ImageRequest.Builder(context)
+                        .data(url)
+                        .addHeader(LanSyncProtocol.HEADER_PIN, state.hostPin)
+                        .build(),
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp)
-                )
-                state.coverUrl?.let { url ->
-                    AsyncImage(
-                        model = ImageRequest.Builder(context)
-                            .data(url)
-                            .addHeader(LanSyncProtocol.HEADER_PIN, state.hostPin)
-                            .build(),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
-            }
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = state.track?.title ?: if (state.connecting) "Connecting to party…" else "Listening Party",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                val subtitle = buildString {
-                    append("Party")
-                    if (state.hostName.isNotBlank()) append(" · ${state.hostName}")
-                    state.statusNote?.let { append(" · $it") }
-                }
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
                 )
             }
-            if (state.allowGuestControl && state.track != null) {
-                IconButton(onClick = onTogglePlay) {
-                    Icon(
-                        if (state.playing) Icons.Default.Pause else Icons.Default.PlayArrow,
-                        contentDescription = if (state.playing) "Pause party" else "Play party"
-                    )
-                }
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = state.track?.title ?: if (state.connecting) "Connecting to party…" else "Listening Party",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = tokens.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            val subtitle = buildString {
+                append("Party")
+                if (state.hostName.isNotBlank()) append(" · ${state.hostName}")
+                state.statusNote?.let { append(" · $it") }
             }
-            IconButton(onClick = onLeave) {
-                Icon(Icons.Default.Close, contentDescription = "Leave party")
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = tokens.textTertiary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (state.allowGuestControl && state.track != null) {
+            IconButton(onClick = onTogglePlay) {
+                Icon(
+                    if (state.playing) Icons.Default.Pause else Icons.Default.PlayArrow,
+                    contentDescription = if (state.playing) "Pause party" else "Play party",
+                    tint = tokens.textPrimary
+                )
             }
+        }
+        IconButton(onClick = onLeave) {
+            Icon(Icons.Default.Close, contentDescription = "Leave party", tint = tokens.textSecondary)
         }
     }
 }
@@ -176,8 +177,12 @@ fun ListeningPartyDialog(
     }
     var deviceName by rememberSaveable { mutableStateOf(defaultName) }
 
+    val tokens = LocalUiTokens.current
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = tokens.sheetBg,
+        titleContentColor = tokens.textPrimary,
+        textContentColor = tokens.textSecondary,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Default.Groups, contentDescription = null)
@@ -420,6 +425,7 @@ fun ListeningPartyDialog(
                         label = { Text("Host PC Address (IP:port)") },
                         placeholder = { Text("192.168.1.42:54321") },
                         singleLine = true,
+                        colors = glassTextFieldColors(),
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
@@ -428,6 +434,7 @@ fun ListeningPartyDialog(
                         label = { Text("6-digit PIN") },
                         placeholder = { Text("123456") },
                         singleLine = true,
+                        colors = glassTextFieldColors(),
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
@@ -435,6 +442,7 @@ fun ListeningPartyDialog(
                         onValueChange = { deviceName = it.take(40) },
                         label = { Text("Your name") },
                         singleLine = true,
+                        colors = glassTextFieldColors(),
                         modifier = Modifier.fillMaxWidth()
                     )
                     state.error?.let { err ->

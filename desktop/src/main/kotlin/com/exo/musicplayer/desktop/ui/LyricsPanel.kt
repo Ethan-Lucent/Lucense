@@ -34,6 +34,8 @@ import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -44,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -188,6 +191,30 @@ fun LyricsPanel(controller: DesktopController, track: DesktopTrack?, positionMs:
                         modifier = Modifier.clickable { controller.resetLyricsOffset() }
                     )
                 }
+                Spacer(Modifier.height(4.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Speed", style = MaterialTheme.typography.labelMedium, color = Palette.TextDim)
+                    Spacer(Modifier.width(8.dp))
+                    Slider(
+                        value = controller.lyricsSpeed,
+                        onValueChange = { controller.updateLyricsSpeed(it) },
+                        valueRange = LrcParser.MIN_SPEED..LrcParser.MAX_SPEED,
+                        colors = SliderDefaults.colors(
+                            thumbColor = Palette.Accent,
+                            activeTrackColor = Palette.Accent,
+                            inactiveTrackColor = Palette.Line
+                        ),
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = if (controller.lyricsSpeed == LrcParser.DEFAULT_SPEED) "1.00×"
+                        else "${LrcParser.formatSpeed(controller.lyricsSpeed)} · reset",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (controller.lyricsSpeed == LrcParser.DEFAULT_SPEED) Palette.TextFaint else Palette.Accent,
+                        modifier = Modifier.clickable { controller.resetLyricsSpeed() }
+                    )
+                }
             }
         }
 
@@ -206,7 +233,11 @@ fun LyricsPanel(controller: DesktopController, track: DesktopTrack?, positionMs:
                 }
             )
 
-            synced != null -> SyncedLyrics(synced, positionMs + controller.lyricsOffsetMs, controller.lyricsTranslation)
+            synced != null -> SyncedLyrics(
+                synced,
+                LrcParser.effectivePositionMs(positionMs, controller.lyricsOffsetMs, controller.lyricsSpeed),
+                controller.lyricsTranslation
+            )
 
             // Selectable, so a line can be copied out.
             plain != null -> SelectionContainer {

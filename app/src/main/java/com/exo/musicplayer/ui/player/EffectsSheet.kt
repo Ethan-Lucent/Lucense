@@ -46,7 +46,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.exo.musicplayer.playback.AudioFxState
 import com.exo.musicplayer.ui.common.LineSlider
-import com.exo.musicplayer.ui.theme.liquidGlassSurface
+import com.exo.musicplayer.ui.theme.RefGroupedSection
+import com.exo.musicplayer.ui.theme.RefPillChip
+import com.exo.musicplayer.ui.theme.RefSettingDivider
+import com.exo.musicplayer.ui.theme.LocalUiTokens
 import com.exo.musicplayer.playback.AudioOutput
 import com.exo.musicplayer.playback.ToneProcessor
 import com.exo.musicplayer.playback.FxPreset
@@ -79,38 +82,39 @@ fun EffectsSheet(
     val onReset = controls.onReset
     val onPickOutput = controls.onPickOutput
     val onMirrorOutputs = controls.onMirrorOutputs
-    Column(
-        modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp)
-    ) {
-        // Above the controls, as on the Windows build: the effects are the
-        // reason to look at the meter, so it belongs where the effects are and
-        // it only runs while this sheet is open.
-        SpectrumMeter(playing = playing, modifier = Modifier.padding(bottom = 16.dp))
-
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                Icons.Default.GraphicEq,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary
-            )
-            Spacer(Modifier.width(10.dp))
-            Text(
-                text = "Effects",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.weight(1f)
-            )
-            AnimatedVisibility(visible = !state.isDefault) {
-                TextButton(onClick = onReset) {
-                    Icon(Icons.Default.Restore, null, Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Reset")
+        Column(
+            modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 4.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    Icons.Default.GraphicEq,
+                    contentDescription = null,
+                    tint = LocalUiTokens.current.accent
+                )
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    text = "Effects",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = LocalUiTokens.current.textPrimary,
+                    modifier = Modifier.weight(1f)
+                )
+                AnimatedVisibility(visible = !state.isDefault) {
+                    TextButton(onClick = onReset) {
+                        Icon(Icons.Default.Restore, null, Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Reset")
+                    }
                 }
             }
-        }
+            SpectrumMeter(playing = playing, modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp))
 
         Spacer(Modifier.height(4.dp))
         Text(
@@ -429,13 +433,16 @@ fun EffectsSheet(
 
 @Composable
 private fun OutputRow(output: AudioOutput, selected: Boolean, onClick: () -> Unit) {
+    val tokens = LocalUiTokens.current
     Row(
         Modifier
             .fillMaxWidth()
-            .liquidGlassSurface(
-                shape = RoundedCornerShape(12.dp),
-                highlighted = selected,
-                selected = selected
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (selected) tokens.accentSoft else tokens.elevated)
+            .border(
+                width = 0.75.dp,
+                color = if (selected) tokens.accent.copy(alpha = 0.40f) else tokens.hairline,
+                shape = RoundedCornerShape(12.dp)
             )
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
@@ -449,24 +456,16 @@ private fun OutputRow(output: AudioOutput, selected: Boolean, onClick: () -> Uni
             },
             contentDescription = null,
             modifier = Modifier.size(18.dp),
-            tint = if (selected) {
-                MaterialTheme.colorScheme.onPrimaryContainer
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            }
+            tint = if (selected) tokens.accent else tokens.textSecondary
         )
         Spacer(Modifier.width(12.dp))
         Text(
             text = output.name,
             style = MaterialTheme.typography.bodyMedium,
-            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            color = if (selected) {
-                MaterialTheme.colorScheme.onPrimaryContainer
-            } else {
-                MaterialTheme.colorScheme.onSurface
-            },
+            color = tokens.textPrimary,
             modifier = Modifier.weight(1f)
         )
         if (selected) {
@@ -474,7 +473,7 @@ private fun OutputRow(output: AudioOutput, selected: Boolean, onClick: () -> Uni
                 Icons.Default.Check,
                 contentDescription = "Selected",
                 modifier = Modifier.size(18.dp),
-                tint = MaterialTheme.colorScheme.primary
+                tint = tokens.accent
             )
         }
     }
@@ -483,47 +482,25 @@ private fun OutputRow(output: AudioOutput, selected: Boolean, onClick: () -> Uni
 
 @Composable
 private fun LabelRow(label: String, value: String) {
+    val tokens = LocalUiTokens.current
     Row(Modifier.fillMaxWidth()) {
         Text(
             label,
             style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = tokens.textTertiary,
             modifier = Modifier.weight(1f)
         )
         Text(
             value,
             style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-            color = MaterialTheme.colorScheme.primary
+            color = tokens.accent
         )
     }
 }
 
 @Composable
 private fun PresetChip(label: String, selected: Boolean, onClick: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(20.dp)
-    Box(
-        Modifier
-            .heightIn(min = 40.dp)
-            .clip(shape)
-            .background(if (selected) scheme.primaryContainer else scheme.surfaceContainerLow)
-            .border(
-                width = if (selected) 0.7.dp else 0.6.dp,
-                color = if (selected) scheme.primary.copy(alpha = 0.40f) else scheme.outlineVariant.copy(alpha = 0.30f),
-                shape = shape
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 9.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.Medium,
-            color = if (selected) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
-            maxLines = 1
-        )
-    }
+    RefPillChip(label = label, selected = selected, onClick = onClick)
 }
 
 /** A preset reads as selected only when every axis still matches it. */

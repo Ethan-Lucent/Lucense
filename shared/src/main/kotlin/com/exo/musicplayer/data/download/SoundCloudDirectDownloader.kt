@@ -180,6 +180,117 @@ object SoundCloudDirectDownloader {
     }
 
     /**
+     * Searches SoundCloud's API v2 track index for [query] and returns the best full
+     * (non-snipped) track `permalink_url`, or null if no strong match exists.
+     */
+    fun searchTrack(query: String, durationMs: Long? = null, proxy: Proxy? = null): String? {
+        val cleaned = cleanSearchQuery(query)
+        if (cleaned.isBlank()) return null
+
+        var clientId = PlaylistLinks.resolveSoundCloudClientId(proxy, forceRefresh = false) ?: return null
+        val encoded = URLEncoder.encode(cleaned, "UTF-8")
+        val base = "https://api-v2.soundcloud.com/search/tracks?q=$encoded&limit=8"
+
+        var reply = runCatching {
+            Http.exchange("$base&client_id=$clientId", "GET", emptyMap(), null, proxy, BROWSER, Http.Limits())
+        }.getOrNull()
+
+        if (reply != null && (reply.code == 401 || reply.code == 403)) {
+            clientId = PlaylistLinks.resolveSoundCloudClientId(proxy, forceRefresh = true) ?: return null
+            reply = runCatching {
+                Http.exchange("$base&client_id=$clientId", "GET", emptyMap(), null, proxy, BROWSER, Http.Limits())
+            }.getOrNull()
+        }
+
+        val body = reply?.takeIf { it.code in 200..299 }?.body ?: return null
+        return pickBestSearchMatch(body, cleaned, durationMs)
+    }
+
+    internal fun cleanSearchQuery(raw: String): String =
+        raw.replace(BOILERPLATE_REGEX, " ")
+            .replace(MULTI_SPACE_REGEX, " ")
+            .trim()
+
+    internal fun pickBestSearchMatch(body: String, query: String, durationMs: Long? = null): String? = runCatching {
+        val collection = JSONObject(body).optJSONArray("collection") ?: return null
+        val cleanedQuery = cleanSearchQuery(query)
+        val queryTokens = tokenizeForMatch(cleanedQuery)
+        if (queryTokens.isEmpty()) return null
+        val requestedModifiers = VARIANT_MODIFIERS.filter { it in queryTokens }
+
+        var bestUrl: String? = null
+        var bestScore = Double.NEGATIVE_INFINITY
+
+        for (i in 0 until collection.length()) {
+            val item = collection.optJSONObject(i) ?: continue
+            val policy = item.optString("policy").trim().uppercase()
+            if (policy == "SNIP" || policy == "BLOCK") continue
+
+            val permalink = item.optString("permalink_url").trim().takeIf { it.startsWith("http") } ?: continue
+            val transcodings = item.optJSONObject("media")?.optJSONArray("transcodings") ?: continue
+            var hasFullStream = false
+            for (j in 0 until transcodings.length()) {
+                val t = transcodings.optJSONObject(j) ?: continue
+                if (!t.optBoolean("snipped", false) && t.optString("url").isNotBlank()) {
+                    hasFullStream = true
+                    break
+                }
+            }
+            if (!hasFullStream) continue
+
+            val title = item.optString("title").trim()
+            val username = item.optJSONObject("user")?.optString("username")?.trim().orEmpty()
+            val candidateTokens = tokenizeForMatch("$title $username")
+            if (candidateTokens.isEmpty()) continue
+
+            val matches = queryTokens.count { it in candidateTokens }
+            val overlap = matches.toDouble() / queryTokens.size
+            if (overlap < 0.55) continue
+            if (queryTokens.size >= 2 && matches < 2) continue
+
+            val candDurationMs = item.optLong("duration", 0L).takeIf { it > 0L }
+            if (durationMs != null && durationMs > 0L && candDurationMs != null) {
+                val diffMs = kotlin.math.abs(candDurationMs - durationMs)
+                if (diffMs > 75_000L) continue
+            }
+
+            var score = overlap * 100.0 + matches * 5.0
+            for (mod in requestedModifiers) {
+                score += if (mod in candidateTokens) 25.0 else -60.0
+            }
+            // Penalize extra variant modifiers when not requested in query.
+            for (mod in VARIANT_MODIFIERS) {
+                if (mod !in requestedModifiers && mod in candidateTokens) score -= 20.0
+            }
+            if (durationMs != null && durationMs > 0L && candDurationMs != null) {
+                val diffMs = kotlin.math.abs(candDurationMs - durationMs)
+                if (diffMs <= 20_000L) score += 20.0
+                else score -= (diffMs / 5_000.0)
+            }
+
+            if (score > bestScore && score >= 50.0) {
+                bestScore = score
+                bestUrl = permalink
+            }
+        }
+        bestUrl
+    }.getOrNull()
+
+    private fun tokenizeForMatch(text: String): Set<String> =
+        text.lowercase()
+            .replace(Regex("['’]"), "")
+            .split(Regex("[^a-z0-9]+"))
+            .filter { it.isNotEmpty() && it !in SEARCH_FILLER }
+            .toSet()
+
+    private val BOILERPLATE_REGEX = Regex(
+        """(?i)(\((?:official|lyric|lyrics|audio|music\s+video|visualizer|hd|4k|hq|mv)[^)]*\)|\[(?:official|lyric|lyrics|audio|music\s+video|visualizer|hd|4k|hq|mv)[^\]]*\]|\b(?:official\s+(?:music\s+)?(?:video|audio|visualizer)|lyric\s+video)\b)"""
+    )
+    private val MULTI_SPACE_REGEX = Regex("""\s+""")
+    private val VARIANT_MODIFIERS = setOf("slowed", "sped", "reverb", "nightcore", "remix", "instrumental", "live", "acoustic")
+    private val SEARCH_FILLER = setOf("x", "feat", "ft", "by", "w", "with", "and", "the", "a", "an", "official", "visualizer", "video", "audio")
+
+    /**
      * Normalizes mobile `m.soundcloud.com` URLs to `soundcloud.com` and strips tracking
      * query parameters (`si`, `ref`, `p`, `c`, `utm_*`, `in`) while preserving `secret_token`.
      */

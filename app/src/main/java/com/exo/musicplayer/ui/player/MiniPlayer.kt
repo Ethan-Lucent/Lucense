@@ -9,10 +9,10 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,16 +21,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -43,12 +40,10 @@ import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -60,9 +55,8 @@ import coil.compose.AsyncImage
 import com.exo.musicplayer.data.db.Track
 import com.exo.musicplayer.playback.PlaybackState
 import com.exo.musicplayer.ui.common.Artwork
-import com.exo.musicplayer.ui.theme.AndroidReactiveShaders
 import com.exo.musicplayer.ui.theme.LiveEqualizerBars
-import com.exo.musicplayer.ui.theme.liquidGlassSurface
+import com.exo.musicplayer.ui.theme.LocalUiTokens
 import java.io.File
 
 @Composable
@@ -81,49 +75,73 @@ fun MiniPlayer(
         exit = slideOutVertically { it },
         modifier = modifier
     ) {
-        val scheme = MaterialTheme.colorScheme
-        val accent = scheme.primary
-        val isDark = scheme.surface.luminance() < 0.5f
+        val tokens = LocalUiTokens.current
         val shape = RoundedCornerShape(14.dp)
-        val swipeThresholdPx = with(LocalDensity.current) { 28.dp.toPx() }
-        var dragAccum by remember(track?.id) { mutableFloatStateOf(0f) }
-        var triggered by remember(track?.id) { mutableFloatStateOf(0f) }
+        val swipeUpPx = with(LocalDensity.current) { 30.dp.toPx() }
+        val swipeSidePx = with(LocalDensity.current) { 48.dp.toPx() }
+        var vertOffset by remember(track?.id) { mutableFloatStateOf(0f) }
+        var horizAccum by remember(track?.id) { mutableFloatStateOf(0f) }
+        var sideTriggered by remember(track?.id) { mutableFloatStateOf(0f) }
 
         val playScale by animateFloatAsState(
-            targetValue = if (state.isPlaying) 1f else 0.94f,
-            animationSpec = spring(dampingRatio = 0.65f, stiffness = 400f),
+            targetValue = if (state.isPlaying) 1f else 0.92f,
+            animationSpec = spring(dampingRatio = 0.65f, stiffness = 420f),
             label = "miniPlayScale"
         )
 
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 5.dp)
+                .padding(horizontal = 8.dp, vertical = 6.dp)
+                .graphicsLayer {
+                    translationY = vertOffset
+                }
                 .shadow(
-                    elevation = 12.dp,
+                    elevation = 14.dp,
                     shape = shape,
-                    ambientColor = accent.copy(alpha = if (isDark) 0.28f else 0.16f),
-                    spotColor = accent.copy(alpha = if (isDark) 0.34f else 0.18f)
+                    ambientColor = Color.Black.copy(alpha = 0.55f),
+                    spotColor = Color.Black.copy(alpha = 0.65f)
                 )
-                .height(IntrinsicSize.Min)
-                .liquidGlassSurface(shape = shape, highlighted = true)
+                .height(56.dp)
+                .clip(shape)
+                .background(tokens.elevated, shape)
+                .border(0.75.dp, tokens.hairline, shape)
+                .clickable(onClick = onExpand)
                 .pointerInput(track?.id) {
                     detectVerticalDragGestures(
-                        onDragStart = {
-                            dragAccum = 0f
-                            triggered = 0f
-                        },
-                        onVerticalDrag = { _, dragAmount ->
-                            dragAccum += dragAmount
-                            if (dragAccum < -swipeThresholdPx && triggered == 0f) {
-                                triggered = 1f
+                        onDragStart = { vertOffset = 0f },
+                        onVerticalDrag = { _, dy ->
+                            vertOffset = (vertOffset + dy * 0.45f).coerceIn(-36f, 0f)
+                            if (vertOffset < -swipeUpPx) {
+                                vertOffset = 0f
                                 onExpand()
+                            }
+                        },
+                        onDragEnd = { vertOffset = 0f },
+                        onDragCancel = { vertOffset = 0f }
+                    )
+                }
+                .pointerInput(track?.id) {
+                    detectHorizontalDragGestures(
+                        onDragStart = {
+                            horizAccum = 0f
+                            sideTriggered = 0f
+                        },
+                        onHorizontalDrag = { _, dx ->
+                            horizAccum += dx
+                            if (sideTriggered == 0f) {
+                                if (horizAccum < -swipeSidePx && state.hasNext) {
+                                    sideTriggered = 1f
+                                    onNext()
+                                } else if (horizAccum > swipeSidePx) {
+                                    sideTriggered = 1f
+                                    onPrevious()
+                                }
                             }
                         }
                     )
                 }
         ) {
-            // Subtle cover-art ambient glow behind the content (strictly Lucense artwork).
             val artFile = track?.artPath?.let { File(it) }?.takeIf { it.isFile }
             if (artFile != null) {
                 AsyncImage(
@@ -132,7 +150,7 @@ fun MiniPlayer(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .matchParentSize()
-                        .clip(shape)
+                        .scale(1.5f)
                         .let {
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                                 it.blur(24.dp, BlurredEdgeTreatment.Rectangle)
@@ -140,129 +158,114 @@ fun MiniPlayer(
                                 it
                             }
                         }
-                        .alpha(if (isDark) 0.24f else 0.14f)
+                        .alpha(if (tokens.isDark) 0.36f else 0.20f)
                 )
                 Box(
                     Modifier
                         .matchParentSize()
                         .background(
-                            (if (isDark) Color.Black else scheme.surface).copy(alpha = if (isDark) 0.42f else 0.58f)
+                            if (tokens.isDark) Color.Black.copy(alpha = 0.38f)
+                            else tokens.elevated.copy(alpha = 0.62f)
                         )
                 )
             }
 
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .drawWithContent {
-                        drawContent()
-                        drawRect(AndroidReactiveShaders.miniPlayerRefractiveBrush(size.width, size.height, accent, isDark))
-                    }
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(start = 9.dp, end = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(onClick = onExpand)
-                        .padding(start = 10.dp, end = 4.dp, top = 7.dp, bottom = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .size(40.dp)
+                        .shadow(4.dp, RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(8.dp))
                 ) {
-                    Box(
-                        Modifier
-                            .size(42.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .border(
-                                0.5.dp,
-                                Color.White.copy(alpha = if (isDark) 0.10f else 0.35f),
-                                RoundedCornerShape(8.dp)
+                    Artwork(track = track, size = 40.dp, cornerRadius = 8.dp)
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = track?.title.orEmpty(),
+                        color = tokens.textPrimary,
+                        fontSize = 15.sp,
+                        lineHeight = 19.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = (-0.15).sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (state.isPlaying) {
+                            LiveEqualizerBars(
+                                playing = true,
+                                color = tokens.accent,
+                                height = 9.dp,
+                                modifier = Modifier.padding(end = 5.dp)
                             )
-                    ) {
-                        Artwork(track = track, size = 42.dp, cornerRadius = 8.dp)
-                    }
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
+                        }
                         Text(
-                            text = track?.title.orEmpty(),
-                            style = MaterialTheme.typography.bodyLarge.copy(
-                                fontSize = 14.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                letterSpacing = (-0.15).sp
-                            ),
-                            color = scheme.onSurface,
+                            text = track?.artist?.takeIf { it.isNotBlank() } ?: "Unknown Artist",
+                            color = tokens.textSecondary,
+                            fontSize = 13.sp,
+                            lineHeight = 17.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Spacer(Modifier.height(1.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (state.isPlaying) {
-                                LiveEqualizerBars(
-                                    playing = true,
-                                    color = accent,
-                                    height = 10.dp,
-                                    modifier = Modifier.padding(end = 5.dp)
-                                )
-                            }
-                            Text(
-                                text = track?.artist?.takeIf { it.isNotBlank() } ?: "Unknown artist",
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
-                                color = scheme.onSurfaceVariant.copy(alpha = 0.85f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                    IconButton(
-                        onClick = onPrevious,
-                        modifier = Modifier.size(40.dp)
-                    ) {
-                        Icon(
-                            Icons.Default.SkipPrevious,
-                            contentDescription = "Previous",
-                            tint = scheme.onSurface.copy(alpha = 0.85f),
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                    IconButton(
-                        onClick = onTogglePlayPause,
-                        modifier = Modifier
-                            .size(42.dp)
-                            .graphicsLayer {
-                                scaleX = playScale
-                                scaleY = playScale
-                            }
-                    ) {
-                        Icon(
-                            imageVector = if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            contentDescription = if (state.isPlaying) "Pause" else "Play",
-                            tint = accent,
-                            modifier = Modifier.size(26.dp)
-                        )
-                    }
-                    IconButton(
-                        onClick = onNext,
-                        enabled = state.hasNext,
-                        modifier = Modifier.size(40.dp)
-                    ) {
-                        Icon(
-                            Icons.Default.SkipNext,
-                            contentDescription = "Next",
-                            tint = scheme.onSurface.copy(alpha = if (state.hasNext) 0.88f else 0.32f),
-                            modifier = Modifier.size(22.dp)
-                        )
                     }
                 }
-                LinearProgressIndicator(
-                    progress = { state.progress },
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp)
-                        .padding(bottom = 4.dp)
+                        .size(42.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onTogglePlayPause)
+                        .graphicsLayer {
+                            scaleX = playScale
+                            scaleY = playScale
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = if (state.isPlaying) "Pause" else "Play",
+                        tint = tokens.textPrimary,
+                        modifier = Modifier.size(25.dp)
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .clickable(enabled = state.hasNext, onClick = onNext),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SkipNext,
+                        contentDescription = "Next",
+                        tint = if (state.hasNext) tokens.textPrimary.copy(alpha = 0.88f) else tokens.textTertiary,
+                        modifier = Modifier.size(23.dp)
+                    )
+                }
+            }
+
+            // Bottom inset progress strip matching reference mini-player
+            val progress = state.progress.coerceIn(0f, 1f)
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(start = 12.dp, end = 12.dp, bottom = 1.5.dp)
+                    .height(2.5.dp)
+                    .clip(CircleShape)
+                    .background(tokens.textPrimary.copy(alpha = 0.14f))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(progress)
                         .height(2.5.dp)
-                        .clip(RoundedCornerShape(999.dp)),
-                    color = accent,
-                    trackColor = scheme.onSurface.copy(alpha = 0.12f),
-                    strokeCap = StrokeCap.Round,
-                    gapSize = 0.dp,
-                    drawStopIndicator = {}
+                        .clip(CircleShape)
+                        .background(tokens.accent)
                 )
             }
         }

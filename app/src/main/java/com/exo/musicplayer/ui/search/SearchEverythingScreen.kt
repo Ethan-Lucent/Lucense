@@ -1,85 +1,69 @@
 package com.exo.musicplayer.ui.search
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBars
-import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
-import androidx.compose.material.icons.automirrored.filled.QueueMusic
-import androidx.compose.material.icons.filled.Album
-import androidx.compose.material.icons.filled.AutoFixHigh
-import androidx.compose.material.icons.filled.BarChart
-import androidx.compose.material.icons.filled.Bedtime
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ContentPaste
-import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Explore
-import androidx.compose.material.icons.filled.FilterNone
-import androidx.compose.material.icons.filled.Fingerprint
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.LibraryMusic
-import androidx.compose.material.icons.filled.LightMode
-import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Repeat
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material.icons.filled.SmartDisplay
-import androidx.compose.material.icons.filled.Spa
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.FilterNone
+import androidx.compose.material.icons.rounded.Fingerprint
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.SmartDisplay
+import androidx.compose.material.icons.rounded.Spa
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import com.exo.musicplayer.ui.theme.FrostedFieldBox
-import com.exo.musicplayer.ui.theme.glassTextFieldColors
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.exo.musicplayer.data.NameSearch
 import com.exo.musicplayer.data.db.PlaylistSummary
 import com.exo.musicplayer.data.db.SmartPlaylist
@@ -91,8 +75,11 @@ import com.exo.musicplayer.data.search.PaletteRankable
 import com.exo.musicplayer.data.search.PaletteRanker
 import com.exo.musicplayer.data.search.PaletteSection
 import com.exo.musicplayer.ui.TrackGroup
+import com.exo.musicplayer.ui.theme.LocalUiTokens
+import com.exo.musicplayer.ui.theme.RefEmptyState
+import com.exo.musicplayer.ui.theme.RefPillChip
+import com.exo.musicplayer.ui.theme.RefSearchField
 
-/** One row in Android's full-screen Search Everything page. */
 class SearchEntry(
     override val section: PaletteSection,
     override val title: String,
@@ -105,7 +92,6 @@ class SearchEntry(
     override val foldedAll: String by lazy { foldedTitle + " " + NameSearch.fold("$subtitle $words") }
 }
 
-/** Everything Search Everything can invoke across the app. */
 class SearchEverythingActions(
     val onTogglePlayPause: () -> Unit,
     val onNext: () -> Unit,
@@ -144,13 +130,15 @@ class SearchEverythingActions(
     val onForgetSearches: () -> Unit
 )
 
-/**
- * Full-screen Search Everything (Android equivalent of desktop's Ctrl+K palette).
- *
- * Sections appear in desktop's exact order: This link, Actions, Pages, Playlists,
- * Albums, Artists, Songs, Elsewhere. When the clipboard holds a URL, a "Paste link"
- * row sits right at the top.
- */
+private enum class SearchFilter(val label: String, val section: PaletteSection?) {
+    ALL("All", null),
+    SONGS("Songs", PaletteSection.SONGS),
+    ALBUMS("Albums", PaletteSection.ALBUMS),
+    ARTISTS("Artists", PaletteSection.ARTISTS),
+    PLAYLISTS("Playlists", PaletteSection.PLAYLISTS),
+    COMMANDS("Actions", PaletteSection.ACTIONS)
+}
+
 @Composable
 fun SearchEverythingScreen(
     tracks: List<Track>,
@@ -165,20 +153,18 @@ fun SearchEverythingScreen(
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    BackHandler(onBack = onClose)
-
+    val tokens = LocalUiTokens.current
     var text by remember { mutableStateOf("") }
-    val focus = remember { FocusRequester() }
+    var filter by remember { mutableStateOf(SearchFilter.ALL) }
     val clipboard = LocalClipboardManager.current
     val clipboardUrl = remember { PaletteLinkClassifier.urlOf(clipboard.getText()?.text) }
 
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    BackHandler(enabled = text.isNotEmpty()) { text = "" }
 
-    fun runAndClose(item: SearchEntry) {
+    fun runEntry(item: SearchEntry) {
         if (text.isNotBlank() && PaletteLinkClassifier.urlOf(text) == null) {
             actions.onRememberSearch(text.trim())
         }
-        onClose()
         item.run()
     }
 
@@ -189,7 +175,7 @@ fun SearchEverythingScreen(
         lazy { buildLibraryEntries(tracks, albums, artists, playlists, smartPlaylists, actions) }
     }
 
-    val results = remember(text, staticItems, libraryItems) {
+    val allResults = remember(text, staticItems, libraryItems) {
         val url = PaletteLinkClassifier.urlOf(text)
         if (url != null) {
             buildLinkEntries(url, actions)
@@ -199,153 +185,184 @@ fun SearchEverythingScreen(
         }
     }
 
-    val isLink = PaletteLinkClassifier.urlOf(text) != null
+    val results = remember(allResults, filter) {
+        val target = filter.section
+        if (target == null) allResults else allResults.filter { it.section == target }
+    }
 
-    Surface(
+    Column(
         modifier = modifier
             .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.ime)),
-        color = MaterialTheme.colorScheme.background,
-        contentColor = MaterialTheme.colorScheme.onBackground
+            .background(tokens.canvas)
     ) {
-        Column(Modifier.fillMaxSize()) {
+        // Header + Search Bar (matching reference pw)
+        Text(
+            text = "Search",
+            color = tokens.textPrimary,
+            fontSize = 26.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = (-0.5).sp,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 10.dp)
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            RefSearchField(
+                value = text,
+                onValueChange = { text = it },
+                placeholder = "Songs, artists, commands, or paste a link…",
+                onSearch = { results.firstOrNull()?.let(::runEntry) },
+                modifier = Modifier.weight(1f)
+            )
+            if (text.isNotEmpty()) {
+                TextButton(onClick = { text = "" }) {
+                    Text("Cancel", color = tokens.textSecondary, fontWeight = FontWeight.Medium)
+                }
+            }
+        }
+
+        // Filter Chips
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            SearchFilter.entries.forEach { item ->
+                RefPillChip(
+                    label = item.label,
+                    selected = filter == item,
+                    onClick = { filter = item }
+                )
+            }
+        }
+
+        if (text.isBlank() && clipboardUrl != null) {
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .padding(start = 4.dp, end = 12.dp, top = 8.dp, bottom = 4.dp),
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(tokens.elevated)
+                    .border(0.75.dp, tokens.hairline, RoundedCornerShape(12.dp))
+                    .clickable { text = clipboardUrl }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                }
-                FrostedFieldBox(
-                    modifier = Modifier.weight(1f),
-                    shape = MaterialTheme.shapes.large
-                ) {
-                    OutlinedTextField(
-                        value = text,
-                        onValueChange = { text = it },
-                        placeholder = { Text("Songs, albums, pages, settings — or paste a link", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                        trailingIcon = if (text.isNotEmpty()) {
-                            {
-                                IconButton(onClick = { text = "" }) {
-                                    Icon(Icons.Default.Close, contentDescription = "Clear search")
-                                }
-                            }
-                        } else null,
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = {
-                            results.firstOrNull()?.let(::runAndClose)
-                        }),
-                        shape = MaterialTheme.shapes.large,
-                        colors = glassTextFieldColors(),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .focusRequester(focus)
+                Icon(Icons.Rounded.ContentPaste, null, tint = tokens.accent, modifier = Modifier.size(19.dp))
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "Paste link from clipboard",
+                        fontSize = 14.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = tokens.accent
+                    )
+                    Text(
+                        clipboardUrl,
+                        fontSize = 12.5.sp,
+                        color = tokens.textTertiary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
+        }
 
-            if (text.isBlank() && clipboardUrl != null) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 52.dp)
-                        .clickable { text = clipboardUrl }
-                        .padding(horizontal = 20.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        Icons.Default.ContentPaste,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp)
+        if (text.isBlank() && recentSearches.isNotEmpty()) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                recentSearches.forEach { recent ->
+                    RefPillChip(
+                        label = recent,
+                        selected = false,
+                        onClick = { text = recent }
                     )
-                    Spacer(Modifier.width(14.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            "Paste link",
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Text(
-                            clipboardUrl,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
                 }
-                HorizontalDivider()
-            }
-
-            if (text.isBlank() && recentSearches.isNotEmpty()) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    recentSearches.forEach { recent ->
-                        AssistChip(
-                            onClick = { text = recent },
-                            label = { Text(recent, maxLines = 1) },
-                            leadingIcon = { Icon(Icons.Default.History, null, Modifier.size(16.dp)) }
-                        )
-                    }
-                    TextButton(onClick = actions.onForgetSearches) { Text("Clear") }
+                TextButton(onClick = actions.onForgetSearches) {
+                    Text("Clear", color = tokens.textTertiary)
                 }
             }
+        }
 
-            LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+        if (results.isEmpty()) {
+            RefEmptyState(
+                icon = Icons.Rounded.Search,
+                title = "No results found",
+                description = "Try another keyword or switch filters."
+            )
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
                 itemsIndexed(results, key = { idx, item -> "${item.section.name}:${item.title}:$idx" }) { index, item ->
                     if (index == 0 || results[index - 1].section != item.section) {
                         Text(
-                            text = item.section.label,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.primary,
+                            text = item.section.label.uppercase(),
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.9.sp,
+                            color = tokens.textTertiary,
                             modifier = Modifier.padding(
-                                start = 20.dp,
-                                end = 20.dp,
-                                top = if (index == 0) 10.dp else 16.dp,
-                                bottom = 4.dp
+                                start = 18.dp,
+                                end = 18.dp,
+                                top = if (index == 0) 8.dp else 18.dp,
+                                bottom = 6.dp
                             )
                         )
                     }
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 52.dp)
-                            .clickable { runAndClose(item) }
-                            .padding(horizontal = 20.dp, vertical = 10.dp),
+                            .padding(horizontal = 10.dp, vertical = 1.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { runEntry(item) }
+                            .heightIn(min = 50.dp)
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            item.icon,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(Modifier.width(14.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(tokens.elevated),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                item.icon,
+                                contentDescription = null,
+                                tint = tokens.textSecondary,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(
                                 item.title,
-                                style = MaterialTheme.typography.bodyLarge,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = tokens.textPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             if (item.subtitle.isNotEmpty()) {
                                 Text(
                                     item.subtitle,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 13.sp,
+                                    color = tokens.textTertiary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -353,18 +370,8 @@ fun SearchEverythingScreen(
                         }
                     }
                 }
-                item { Spacer(Modifier.height(16.dp)) }
+                item { Spacer(Modifier.height(24.dp)) }
             }
-
-            HorizontalDivider()
-            Text(
-                text = if (isLink) PaletteRanker.LINK_TIP else PaletteRanker.TIP,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
-            )
         }
     }
 }
@@ -376,52 +383,52 @@ private fun buildActionAndPageEntries(
 ): List<SearchEntry> {
     val a = PaletteSection.ACTIONS
     val list = mutableListOf(
-        SearchEntry(a, "Play or pause", icon = Icons.Default.PlayArrow, words = "resume stop", run = actions.onTogglePlayPause),
-        SearchEntry(a, "Next song", icon = Icons.Default.SkipNext, words = "skip", run = actions.onNext),
-        SearchEntry(a, "Previous song", icon = Icons.Default.SkipPrevious, words = "back", run = actions.onPrevious),
+        SearchEntry(a, "Play or pause", icon = Icons.Rounded.PlayArrow, words = "resume stop", run = actions.onTogglePlayPause),
+        SearchEntry(a, "Next song", icon = Icons.Rounded.SkipNext, words = "skip", run = actions.onNext),
+        SearchEntry(a, "Previous song", icon = Icons.Rounded.SkipPrevious, words = "back", run = actions.onPrevious),
         SearchEntry(
             a,
             if (shuffleEnabled) "Shuffle off" else "Shuffle on",
             subtitle = if (shuffleEnabled) "Shuffle is on" else "Shuffle is off",
-            icon = Icons.Default.Shuffle,
+            icon = Icons.Rounded.Shuffle,
             words = "shuffle random",
             run = actions.onToggleShuffle
         ),
-        SearchEntry(a, "Repeat", "All, then one, then off", Icons.Default.Repeat, "loop", actions.onCycleRepeat),
-        SearchEntry(a, "A-B loop", "A here, then B here and round, then off", Icons.Default.Repeat, "ab repeat section", actions.onCycleAbLoop),
-        SearchEntry(a, "Library tools", "Change many songs at once", Icons.Default.AutoFixHigh, "bulk edit tags covers lyrics", actions.onOpenTools),
-        SearchEntry(a, "Find duplicates", "Matched by how the songs sound", Icons.Default.FilterNone, "doubles copies", actions.onFindDuplicates),
+        SearchEntry(a, "Repeat", "All, one, or off", Icons.Rounded.Repeat, "loop", actions.onCycleRepeat),
+        SearchEntry(a, "A-B loop", "Set or clear loop points", Icons.Rounded.Repeat, "ab repeat section", actions.onCycleAbLoop),
+        SearchEntry(a, "Library tools", "Bulk edit, covers, lyrics, levels", Icons.Rounded.AutoFixHigh, "bulk edit tags covers lyrics", actions.onOpenTools),
+        SearchEntry(a, "Find duplicates", "Matched by audio fingerprint", Icons.Rounded.FilterNone, "doubles copies", actions.onFindDuplicates),
         SearchEntry(
             a,
             if (isDark) "Switch to light theme" else "Switch to dark theme",
-            subtitle = "Theme mode",
-            icon = if (isDark) Icons.Default.LightMode else Icons.Default.DarkMode,
+            subtitle = "Appearance",
+            icon = if (isDark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
             words = "theme mode dark light night day colours",
             run = actions.onToggleDarkLight
         )
     )
     listOf(15, 30, 45, 60, 90).forEach { minutes ->
-        list += SearchEntry(a, "Sleep in $minutes minutes", "Then pause", Icons.Default.Bedtime, "sleep timer") {
+        list += SearchEntry(a, "Sleep in $minutes minutes", "Then pause playback", Icons.Rounded.Bedtime, "sleep timer") {
             actions.onSleepMinutes(minutes)
         }
     }
-    list += SearchEntry(a, "Sleep when this song ends", icon = Icons.Default.Bedtime, words = "sleep timer stop after", run = actions.onSleepEndOfSong)
-    list += SearchEntry(a, "Sleep timer off", icon = Icons.Default.Bedtime, words = "cancel sleep", run = actions.onCancelSleep)
+    list += SearchEntry(a, "Sleep when song ends", icon = Icons.Rounded.Bedtime, words = "sleep timer stop after", run = actions.onSleepEndOfSong)
+    list += SearchEntry(a, "Sleep timer off", icon = Icons.Rounded.Bedtime, words = "cancel sleep", run = actions.onCancelSleep)
     AutoPlaylist.entries.forEach { kind ->
-        list += SearchEntry(a, "Play ${kind.label}", kind.note, Icons.AutoMirrored.Filled.PlaylistPlay, "made for you") {
+        list += SearchEntry(a, "Play ${kind.label}", kind.note, Icons.AutoMirrored.Rounded.PlaylistPlay, "made for you") {
             actions.onPlayAuto(kind)
         }
     }
 
     val p = PaletteSection.PAGES
-    list += SearchEntry(p, "Library", "Page", Icons.Default.LibraryMusic, "go to songs", actions.onOpenLibrary)
-    list += SearchEntry(p, "Playlists", "Page", Icons.AutoMirrored.Filled.QueueMusic, "go to lists", actions.onOpenPlaylists)
-    list += SearchEntry(p, "Moods", "Page", Icons.Default.Spa, "go to weather", actions.onOpenMoods)
-    list += SearchEntry(p, "Identify", "Page", Icons.Default.Fingerprint, "go to shazam recognize", actions.onOpenIdentify)
-    list += SearchEntry(p, "Discover", "Page", Icons.Default.Explore, "go to youtube browse", actions.onOpenDiscover)
-    list += SearchEntry(p, "Stats", "Page", Icons.Default.BarChart, "go to listening", actions.onOpenStats)
-    list += SearchEntry(p, "Download", "Page", Icons.Default.Download, "go to yt-dlp", actions.onOpenDownload)
-    list += SearchEntry(p, "Settings", "Page", Icons.Default.Settings, "preferences options", actions.onOpenSettings)
+    list += SearchEntry(p, "Library", "Songs, albums and artists", Icons.Rounded.LibraryMusic, "go to songs", actions.onOpenLibrary)
+    list += SearchEntry(p, "Playlists", "Custom, smart & mixes", Icons.AutoMirrored.Rounded.QueueMusic, "go to lists", actions.onOpenPlaylists)
+    list += SearchEntry(p, "Discover", "Charts, genres & YouTube", Icons.Rounded.Explore, "go to youtube browse", actions.onOpenDiscover)
+    list += SearchEntry(p, "Identify", "Audio fingerprint & search", Icons.Rounded.Fingerprint, "go to shazam recognize", actions.onOpenIdentify)
+    list += SearchEntry(p, "Moods", "Weather-matched mixes", Icons.Rounded.Spa, "go to weather", actions.onOpenMoods)
+    list += SearchEntry(p, "Stats", "Listening time & charts", Icons.Rounded.BarChart, "go to listening", actions.onOpenStats)
+    list += SearchEntry(p, "Downloads", "yt-dlp queue & formats", Icons.Rounded.Download, "go to yt-dlp", actions.onOpenDownload)
+    list += SearchEntry(p, "Settings", "Preferences & appearance", Icons.Rounded.Settings, "preferences options", actions.onOpenSettings)
     return list
 }
 
@@ -435,28 +442,28 @@ private fun buildLibraryEntries(
 ): List<SearchEntry> {
     val list = ArrayList<SearchEntry>(tracks.size + albums.size + artists.size + playlists.size + smartPlaylists.size)
     playlists.forEach { pl ->
-        list += SearchEntry(PaletteSection.PLAYLISTS, pl.name, "Playlist · ${pl.trackCount} songs", Icons.AutoMirrored.Filled.QueueMusic) {
+        list += SearchEntry(PaletteSection.PLAYLISTS, pl.name, "Playlist · ${pl.trackCount} songs", Icons.AutoMirrored.Rounded.QueueMusic) {
             actions.onOpenPlaylist(pl.id)
         }
     }
     smartPlaylists.forEach { smart ->
-        list += SearchEntry(PaletteSection.PLAYLISTS, smart.name, "Smart list · plays it", Icons.AutoMirrored.Filled.PlaylistPlay) {
+        list += SearchEntry(PaletteSection.PLAYLISTS, smart.name, "Smart list · ${smart.rule}", Icons.AutoMirrored.Rounded.PlaylistPlay) {
             actions.onPlaySmart(smart)
         }
     }
     albums.forEach { album ->
-        list += SearchEntry(PaletteSection.ALBUMS, album.name, album.artist.ifEmpty { "Album" }, Icons.Default.Album) {
+        list += SearchEntry(PaletteSection.ALBUMS, album.name, album.artist.ifEmpty { "Album" }, Icons.Rounded.Album) {
             actions.onOpenAlbum(album.key)
         }
     }
     artists.forEach { artist ->
-        list += SearchEntry(PaletteSection.ARTISTS, artist.name, "Artist · ${artist.tracks.size} songs", Icons.Default.Person) {
+        list += SearchEntry(PaletteSection.ARTISTS, artist.name, "Artist · ${artist.tracks.size} songs", Icons.Rounded.Person) {
             actions.onOpenArtist(artist.key)
         }
     }
     tracks.forEach { track ->
         val by = listOfNotNull(track.artist, track.album).filter { it.isNotBlank() }.joinToString(" · ")
-        list += SearchEntry(PaletteSection.SONGS, track.title, by, Icons.Default.MusicNote) {
+        list += SearchEntry(PaletteSection.SONGS, track.title, by, Icons.Rounded.MusicNote) {
             actions.onPlayTrack(track)
         }
     }
@@ -468,30 +475,30 @@ private fun buildLinkEntries(url: String, actions: SearchEverythingActions): Lis
     val l = PaletteSection.LINK
     return PaletteLinkClassifier.actionsFor(url).map { action ->
         when (action) {
-            LinkAction.DOWNLOAD -> SearchEntry(l, "Download it", where, Icons.Default.Download) {
+            LinkAction.DOWNLOAD -> SearchEntry(l, "Download song", where, Icons.Rounded.Download) {
                 actions.onDownloadUrl(if (PaletteLinkClassifier.isVideoInList(url)) PaletteLinkClassifier.singleVideo(url) else url)
             }
             LinkAction.DOWNLOAD_PLAYLIST -> SearchEntry(
                 l,
-                "Download the whole playlist",
-                "Every song in the list it was played from",
-                Icons.Default.Download
+                "Download whole playlist",
+                "Queue every track from this link",
+                Icons.Rounded.Download
             ) {
                 actions.onDownloadPlaylistUrl(PaletteLinkClassifier.wholeList(url))
             }
             LinkAction.MAKE_PLAYLIST -> SearchEntry(
                 l,
-                "Make a playlist from it",
-                "Matched against your library",
-                Icons.AutoMirrored.Filled.QueueMusic
+                "Import as playlist",
+                "Match against your library",
+                Icons.AutoMirrored.Rounded.QueueMusic
             ) {
                 actions.onImportPlaylistUrl(url)
             }
             LinkAction.IDENTIFY -> SearchEntry(
                 l,
-                "Identify the song in it",
-                "Listens to it, then throws it away",
-                Icons.Default.Fingerprint
+                "Identify song in link",
+                "Fingerprint audio stream",
+                Icons.Rounded.Fingerprint
             ) {
                 actions.onIdentifyUrl(url)
             }
@@ -502,13 +509,13 @@ private fun buildLinkEntries(url: String, actions: SearchEverythingActions): Lis
 private fun buildElsewhereEntries(text: String, actions: SearchEverythingActions): List<SearchEntry> {
     val s = PaletteSection.SEARCH
     return listOf(
-        SearchEntry(s, "Search the library for \u201C$text\u201D", icon = Icons.Default.LibraryMusic) {
+        SearchEntry(s, "Filter library for \u201C$text\u201D", icon = Icons.Rounded.LibraryMusic) {
             actions.onFilterLibrary(text)
         },
-        SearchEntry(s, "Identify \u201C$text\u201D", "Seven music catalogues", Icons.Default.Fingerprint) {
+        SearchEntry(s, "Identify \u201C$text\u201D", "Match song details", Icons.Rounded.Fingerprint) {
             actions.onIdentifyText(text)
         },
-        SearchEntry(s, "Search YouTube for \u201C$text\u201D", icon = Icons.Default.SmartDisplay) {
+        SearchEntry(s, "Search YouTube for \u201C$text\u201D", icon = Icons.Rounded.SmartDisplay) {
             actions.onSearchYouTube(text)
         }
     )

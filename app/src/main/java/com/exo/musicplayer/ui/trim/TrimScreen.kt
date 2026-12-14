@@ -2,10 +2,12 @@ package com.exo.musicplayer.ui.trim
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
@@ -26,14 +29,14 @@ import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import com.exo.musicplayer.ui.theme.LocalUiTokens
+import com.exo.musicplayer.ui.theme.RefIconCircle
+import com.exo.musicplayer.ui.theme.RefPrimaryButton
+import com.exo.musicplayer.ui.theme.RefSecondaryButton
+import com.exo.musicplayer.ui.theme.refCard
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -89,7 +92,8 @@ fun TrimScreen(
         onDismissRequest = onClose,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        val tokens = LocalUiTokens.current
+        Surface(Modifier.fillMaxSize(), color = tokens.canvas) {
             Trimmer(track, preview, onPausePlayer, onSave, onClose)
         }
     }
@@ -176,6 +180,7 @@ private fun Trimmer(
         ) { track.filePath }
     }
 
+    val tokens = LocalUiTokens.current
     Column(
         Modifier
             .fillMaxSize()
@@ -185,22 +190,23 @@ private fun Trimmer(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Trim", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                Text("TRIM", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = tokens.accent)
                 Text(
                     track.title,
                     style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Bold,
+                    color = tokens.textPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     track.artist.orEmpty(),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = tokens.textSecondary,
                     maxLines = 1
                 )
             }
-            IconButton(onClick = onClose) { Icon(Icons.Default.Close, "Close") }
+            RefIconCircle(icon = Icons.Default.Close, contentDescription = "Close", onClick = onClose, size = 36.dp)
         }
         Spacer(Modifier.height(18.dp))
 
@@ -214,51 +220,53 @@ private fun Trimmer(
             onEnd = ::setEnd,
             modifier = Modifier.fillMaxWidth().height(140.dp)
         )
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(6.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("0:00.0", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("0:00.0", style = MaterialTheme.typography.labelSmall, color = tokens.textTertiary)
             if (wave.reading) {
-                Text("Reading the song…", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Reading the song…", style = MaterialTheme.typography.labelSmall, color = tokens.textTertiary)
             }
-            Text(Trim.clock(lengthMs), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(Trim.clock(lengthMs), style = MaterialTheme.typography.labelSmall, color = tokens.textTertiary)
         }
         Text(
             "Drag a handle, or tap near one to move it there.",
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = tokens.textTertiary,
             modifier = Modifier.padding(top = 6.dp)
         )
 
         Spacer(Modifier.height(16.dp))
         CutRow("Start", startMs, { setStart(startMs - Trim.NUDGE_MS) }, { setStart(startMs + Trim.NUDGE_MS) })
         CutRow("End", endMs, { setEnd(endMs - Trim.NUDGE_MS) }, { setEnd(endMs + Trim.NUDGE_MS) })
-        Row(Modifier.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Kept", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.width(64.dp))
-            Text(Trim.clock(endMs - startMs), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Kept", style = MaterialTheme.typography.bodyLarge, color = tokens.textSecondary, modifier = Modifier.width(64.dp))
+            Text(Trim.clock(endMs - startMs), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = tokens.textPrimary)
         }
 
         Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { hear(startMs, endMs) }, enabled = lengthMs > 0) {
-                Icon(Icons.Default.PlayArrow, null)
-                Spacer(Modifier.width(6.dp))
-                Text("Play the cut")
-            }
-            OutlinedButton(
+            RefSecondaryButton(
+                label = "Play the cut",
+                icon = Icons.Default.PlayArrow,
+                enabled = lengthMs > 0,
+                onClick = { hear(startMs, endMs) },
+                modifier = Modifier.weight(1f)
+            )
+            RefSecondaryButton(
+                label = "Hear the end",
+                icon = Icons.Default.SkipNext,
+                enabled = lengthMs > 0,
                 onClick = { hear((endMs - Trim.END_PREVIEW_MS).coerceAtLeast(startMs), endMs) },
-                enabled = lengthMs > 0
-            ) {
-                Icon(Icons.Default.SkipNext, null)
-                Spacer(Modifier.width(6.dp))
-                Text("Hear the end")
-            }
+                modifier = Modifier.weight(1f)
+            )
         }
         if (mine && !state.ended) {
-            OutlinedButton(onClick = { preview.stop() }, modifier = Modifier.padding(top = 8.dp)) {
-                Icon(Icons.Default.Stop, null)
-                Spacer(Modifier.width(6.dp))
-                Text("Stop")
-            }
+            RefSecondaryButton(
+                label = "Stop",
+                icon = Icons.Default.Stop,
+                onClick = { preview.stop() },
+                modifier = Modifier.padding(top = 8.dp)
+            )
         }
 
         Spacer(Modifier.height(18.dp))
@@ -266,10 +274,13 @@ private fun Trimmer(
             "Lossless: the audio is cut, not encoded again, so it sounds exactly as before. A cut lands within " +
                 "a few hundredths of a second. The piece is added to your library as a new song; the original stays.",
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = tokens.textTertiary
         )
         Spacer(Modifier.height(14.dp))
-        Button(
+        RefPrimaryButton(
+            label = if (saving) "Saving…" else "Save as a new song",
+            icon = Icons.Default.ContentCut,
+            enabled = !saving && lengthMs > 0 && endMs - startMs >= Trim.MIN_LENGTH_MS && (startMs > 0 || endMs < lengthMs),
             onClick = {
                 saving = true
                 problem = null
@@ -280,13 +291,8 @@ private fun Trimmer(
                     saving = false
                 }
             },
-            enabled = !saving && lengthMs > 0 && endMs - startMs >= Trim.MIN_LENGTH_MS && (startMs > 0 || endMs < lengthMs),
             modifier = Modifier.fillMaxWidth()
-        ) {
-            Icon(Icons.Default.ContentCut, null)
-            Spacer(Modifier.width(8.dp))
-            Text(if (saving) "Saving…" else "Save as a new song")
-        }
+        )
         problem?.let {
             Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp))
         }
@@ -294,6 +300,7 @@ private fun Trimmer(
             Text(
                 "Saved as “${it.title}”, and added to your library.",
                 style = MaterialTheme.typography.bodyMedium,
+                color = tokens.accent,
                 modifier = Modifier.padding(top = 8.dp)
             )
         }
@@ -302,17 +309,31 @@ private fun Trimmer(
 
 @Composable
 private fun CutRow(label: String, ms: Long, onEarlier: () -> Unit, onLater: () -> Unit) {
+    val tokens = LocalUiTokens.current
     Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.width(64.dp))
-        FilledTonalIconButton(onClick = onEarlier) { Text("−", style = MaterialTheme.typography.titleMedium) }
+        Text(label, style = MaterialTheme.typography.bodyLarge, color = tokens.textSecondary, modifier = Modifier.width(64.dp))
+        Box(
+            Modifier
+                .size(38.dp)
+                .refCard(shape = RoundedCornerShape(10.dp), bg = tokens.elevated, border = tokens.hairline)
+                .clickable(onClick = onEarlier),
+            contentAlignment = Alignment.Center
+        ) { Text("−", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary) }
         Text(
             Trim.clock(ms),
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
+            color = tokens.textPrimary,
             textAlign = TextAlign.Center,
-            modifier = Modifier.width(88.dp)
+            modifier = Modifier.width(96.dp)
         )
-        FilledTonalIconButton(onClick = onLater) { Text("+", style = MaterialTheme.typography.titleMedium) }
+        Box(
+            Modifier
+                .size(38.dp)
+                .refCard(shape = RoundedCornerShape(10.dp), bg = tokens.elevated, border = tokens.hairline)
+                .clickable(onClick = onLater),
+            contentAlignment = Alignment.Center
+        ) { Text("+", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary) }
     }
 }
 
@@ -332,10 +353,11 @@ private fun Waveform(
     onEnd: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val accent = MaterialTheme.colorScheme.primary
-    val faint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
-    val shade = MaterialTheme.colorScheme.background.copy(alpha = 0.45f)
-    val handle = MaterialTheme.colorScheme.onSurface
+    val tokens = LocalUiTokens.current
+    val accent = tokens.accent
+    val faint = tokens.textTertiary.copy(alpha = 0.35f)
+    val shade = tokens.canvas.copy(alpha = 0.55f)
+    val handle = tokens.textPrimary
     val latest = remember { object { var start = 0L; var end = 0L; var length = 0L } }
     latest.start = startMs
     latest.end = endMs
@@ -343,8 +365,7 @@ private fun Waveform(
 
     Canvas(
         modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .refCard(shape = RoundedCornerShape(14.dp), bg = tokens.elevated, border = tokens.hairline)
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown()

@@ -149,7 +149,10 @@ fun FullscreenLyrics(controller: DesktopController) {
                 when {
                     lines.isNotEmpty() -> BigLines(
                         lines.map { it.text },
-                        LrcParser.activeIndex(lines, status.positionMs + controller.lyricsOffsetMs),
+                        LrcParser.activeIndex(
+                            lines,
+                            LrcParser.effectivePositionMs(status.positionMs, controller.lyricsOffsetMs, controller.lyricsSpeed)
+                        ),
                         controller.lyricsTranslation
                     )
                     !plain.isNullOrBlank() -> SelectionContainer {

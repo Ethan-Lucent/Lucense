@@ -27,12 +27,13 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import com.exo.musicplayer.ui.theme.LocalUiTokens
+import com.exo.musicplayer.ui.theme.RefSecondaryButton
+import com.exo.musicplayer.ui.theme.refCard
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -99,33 +100,32 @@ private fun YouTubeRow(
     onPreview: () -> Unit,
     onDownload: () -> Unit
 ) {
+    val tokens = LocalUiTokens.current
     val isPreviewing = preview.videoId == video.id
     val isLoading = isPreviewing && preview.loading
 
-    Surface(
-        color = if (selected || isPreviewing) {
-            MaterialTheme.colorScheme.secondaryContainer
-        } else {
-            MaterialTheme.colorScheme.surfaceVariant
-        },
-        shape = RoundedCornerShape(14.dp),
-        modifier = Modifier
+    Column(
+        Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 4.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .padding(horizontal = 14.dp, vertical = 4.dp)
+            .refCard(
+                shape = RoundedCornerShape(14.dp),
+                bg = if (selected || isPreviewing) tokens.accentSoft else tokens.elevated,
+                border = if (selected || isPreviewing) tokens.accent else tokens.hairline
+            )
             // Long-press starts picking several; once picking, a tap adds or removes.
             .combinedClickable(onClick = { if (selecting) onToggle() }, onLongClick = onToggle)
+            .padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 6.dp)
     ) {
-        Column(Modifier.padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 2.dp)) {
-            Row {
-                Box(
-                    Modifier
-                        .width(140.dp)
-                        .aspectRatio(16f / 9f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(MaterialTheme.colorScheme.surface)
-                        .clickable { if (selecting) onToggle() else onPreview() }
-                ) {
+        Row {
+            Box(
+                Modifier
+                    .width(140.dp)
+                    .aspectRatio(16f / 9f)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(tokens.panel)
+                    .clickable { if (selecting) onToggle() else onPreview() }
+            ) {
                     AsyncImage(
                         // The small rendition on purpose: at this size the large
                         // one is four times the bytes for no visible gain, and a
@@ -204,6 +204,7 @@ private fun YouTubeRow(
                         video.title,
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
+                        color = tokens.textPrimary,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -211,7 +212,7 @@ private fun YouTubeRow(
                     Text(
                         video.subtitle.ifBlank { "view count not reported" },
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = tokens.textTertiary
                     )
                     Spacer(Modifier.height(3.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -227,7 +228,7 @@ private fun YouTubeRow(
                         Text(
                             video.channel,
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = tokens.textTertiary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
@@ -238,7 +239,7 @@ private fun YouTubeRow(
                                 Icons.Default.CheckCircle,
                                 "Verified",
                                 Modifier.size(11.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                tint = tokens.textTertiary
                             )
                         }
                     }
@@ -255,36 +256,35 @@ private fun YouTubeRow(
             }
 
             Row(
-                Modifier.fillMaxWidth(),
+                Modifier.fillMaxWidth().padding(top = 4.dp),
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TextButton(
                     onClick = onPreview,
                     contentPadding = PaddingValues(horizontal = 10.dp),
-                    modifier = Modifier.height(36.dp)
+                    modifier = Modifier.height(34.dp)
                 ) {
-                    // Paused from the small player: this carries on rather than stops.
                     val stops = isPreviewing && !preview.paused
                     Icon(
                         if (stops) Icons.Default.Stop else Icons.Default.PlayArrow,
                         null,
-                        Modifier.size(16.dp)
+                        Modifier.size(16.dp),
+                        tint = if (isPreviewing) tokens.accent else tokens.textSecondary
                     )
                     Spacer(Modifier.width(4.dp))
-                    Text(if (stops) "Stop" else if (isPreviewing) "Carry on" else "Preview")
+                    Text(
+                        if (stops) "Stop" else if (isPreviewing) "Carry on" else "Preview",
+                        color = if (isPreviewing) tokens.accent else tokens.textSecondary
+                    )
                 }
-                Spacer(Modifier.width(4.dp))
-                FilledTonalButton(
-                    onClick = onDownload,
-                    contentPadding = PaddingValues(horizontal = 12.dp),
-                    modifier = Modifier.height(34.dp)
-                ) {
-                    Icon(Icons.Default.Download, null, Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Download mp3")
-                }
+                Spacer(Modifier.width(6.dp))
+                RefSecondaryButton(
+                    label = "Download mp3",
+                    icon = Icons.Default.Download,
+                    height = 34.dp,
+                    onClick = onDownload
+                )
             }
-        }
     }
 }

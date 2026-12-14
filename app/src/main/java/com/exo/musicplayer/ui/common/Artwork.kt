@@ -35,37 +35,13 @@ import kotlin.math.abs
  */
 @Composable
 private fun rememberArtworkPlaceholderBrush(track: Track?): Brush {
-    val scheme = MaterialTheme.colorScheme
-    val isDark = scheme.surface.luminance() < 0.5f
-    val seed = remember(track?.id, track?.title, track?.artist) {
-        val raw = ((track?.title.orEmpty() + "|" + track?.artist.orEmpty()).hashCode())
-        abs(raw) % PLACEHOLDER_TINTS.size
+    val tokens = com.exo.musicplayer.ui.theme.LocalUiTokens.current
+    val top = tokens.panel
+    val bottom = tokens.elevated
+    return remember(top, bottom, track?.id) {
+        Brush.linearGradient(colors = listOf(top, bottom))
     }
-    val tint = PLACEHOLDER_TINTS[seed]
-    val blendedAccent = lerp(scheme.primary, tint, 0.55f)
-    val top = if (isDark) {
-        lerp(scheme.surfaceContainerHigh, blendedAccent, 0.30f)
-    } else {
-        lerp(scheme.surfaceVariant, blendedAccent, 0.24f)
-    }
-    val bottom = if (isDark) {
-        lerp(scheme.surfaceContainerLowest, blendedAccent, 0.12f)
-    } else {
-        lerp(scheme.surfaceContainerLow, blendedAccent, 0.10f)
-    }
-    return Brush.linearGradient(colors = listOf(top, bottom))
 }
-
-private val PLACEHOLDER_TINTS = listOf(
-    Color(0xFF7C6CF6), // indigo violet
-    Color(0xFFEC5B9A), // rose
-    Color(0xFF38BDF8), // sky
-    Color(0xFF34D399), // emerald
-    Color(0xFFF59E0B), // amber
-    Color(0xFFA78BFA), // lavender
-    Color(0xFFFB7185), // coral
-    Color(0xFF2DD4BF)  // teal
-)
 
 /**
  * Cover art, with a softly tinted gradient note behind it.

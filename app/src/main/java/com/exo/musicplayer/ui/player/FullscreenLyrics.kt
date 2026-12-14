@@ -179,13 +179,31 @@ private fun BigSyncedLines(lines: List<LyricLine>, positionMs: Long, translation
         ) {
             itemsIndexed(lines) { index, line ->
                 val isActive = index == active
-                val colour by animateColorAsState(if (isActive) Color.White else Color.White.copy(alpha = 0.38f), label = "line")
-                Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+                val scale by androidx.compose.animation.core.animateFloatAsState(
+                    targetValue = if (isActive) 1.04f else 0.94f,
+                    animationSpec = androidx.compose.animation.core.tween(260),
+                    label = "fsScale"
+                )
+                val alpha by androidx.compose.animation.core.animateFloatAsState(
+                    targetValue = if (isActive) 1f else 0.34f,
+                    animationSpec = androidx.compose.animation.core.tween(260),
+                    label = "fsAlpha"
+                )
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 11.dp)
+                        .graphicsLayer {
+                            scaleX = scale
+                            scaleY = scale
+                            this.alpha = alpha
+                        }
+                ) {
                     Text(
                         line.text.ifBlank { "♪" },
-                        style = if (isActive) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleLarge,
-                        fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
-                        color = colour,
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -195,7 +213,7 @@ private fun BigSyncedLines(lines: List<LyricLine>, positionMs: Long, translation
                             it,
                             style = MaterialTheme.typography.titleSmall,
                             fontStyle = FontStyle.Italic,
-                            color = colour.copy(alpha = colour.alpha * 0.8f),
+                            color = Color.White.copy(alpha = 0.78f),
                             textAlign = TextAlign.Center,
                             modifier = Modifier.fillMaxWidth()
                         )
