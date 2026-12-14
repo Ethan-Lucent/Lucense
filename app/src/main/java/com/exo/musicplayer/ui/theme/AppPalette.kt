@@ -36,6 +36,64 @@ enum class AppPalette(
     /** False for legacy aliases superseded by a paired dark+light family. */
     val showInPicker: Boolean = true
 ) {
+    // ---- Obsidian reference flagship theme (default) -----------------------------
+    OBSIDIAN(
+        label = "Obsidian",
+        swatch = Color(0xFFFF2D46),
+        accent = Color(0xFFFF2D46),
+        starsByDefault = false,
+        light = lightColorScheme(
+            primary = Color(0xFFEC1F3B),
+            onPrimary = Color.White,
+            primaryContainer = Color(0x1AEC1F3B),
+            onPrimaryContainer = Color(0xFF18181B),
+            secondary = Color(0xFFFF4A5F),
+            onSecondary = Color.White,
+            secondaryContainer = Color(0xFFE6E6EB),
+            onSecondaryContainer = Color(0xFF18181B),
+            tertiary = Color(0xFFFF7A8A),
+            onTertiary = Color.White,
+            background = Color(0xFFE4E4E7),
+            onBackground = Color(0xFF18181B),
+            surface = Color(0xFFF5F5F7),
+            onSurface = Color(0xFF18181B),
+            surfaceVariant = Color(0xFFDEDEE3),
+            onSurfaceVariant = Color(0xA6000000),
+            surfaceContainerLowest = Color.White,
+            surfaceContainerLow = Color(0xFFF5F5F7),
+            surfaceContainer = Color.White,
+            surfaceContainerHigh = Color(0xFFE6E6EB),
+            surfaceContainerHighest = Color(0xFFDEDEE3),
+            outline = Color(0xFFD4D4D8),
+            outlineVariant = Color(0x0F000000)
+        ),
+        dark = darkColorScheme(
+            primary = Color(0xFFFF2D46),
+            onPrimary = Color.White,
+            primaryContainer = Color(0xFF2E1318),
+            onPrimaryContainer = Color(0xFFFF97A4),
+            secondary = Color(0xFFFF6B7D),
+            onSecondary = Color.Black,
+            secondaryContainer = Color(0xFF1F1F23),
+            onSecondaryContainer = Color.White,
+            tertiary = Color(0xFFFF97A4),
+            onTertiary = Color.Black,
+            background = Color(0xFF000000),
+            onBackground = Color.White,
+            surface = Color(0xFF0B0B0D),
+            onSurface = Color.White,
+            surfaceVariant = Color(0xFF1F1F23),
+            onSurfaceVariant = Color(0xB3FFFFFF),
+            surfaceContainerLowest = Color(0xFF000000),
+            surfaceContainerLow = Color(0xFF0B0B0D),
+            surfaceContainer = Color(0xFF17171A),
+            surfaceContainerHigh = Color(0xFF1F1F23),
+            surfaceContainerHighest = Color(0xFF27272C),
+            outline = Color(0xFF232328),
+            outlineVariant = Color(0x14FFFFFF)
+        )
+    ),
+
     // ---- Desktop Radix families (dark + light pairs) -------------------------------
     BLACK(
         label = "Black",
@@ -435,7 +493,7 @@ enum class AppPalette(
 
     companion object {
         fun fromName(name: String?): AppPalette =
-            entries.firstOrNull { it.name == name } ?: MIDNIGHT
+            entries.firstOrNull { it.name == name } ?: OBSIDIAN
     }
 }
 

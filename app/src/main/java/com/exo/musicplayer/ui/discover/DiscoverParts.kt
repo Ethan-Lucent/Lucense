@@ -38,7 +38,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -64,6 +63,9 @@ import com.exo.musicplayer.data.discover.DiscoverRelease
 import com.exo.musicplayer.data.discover.DiscoverTrack
 import com.exo.musicplayer.data.discover.DiscoverWords
 import com.exo.musicplayer.data.youtube.YouTubeFormat
+import com.exo.musicplayer.ui.theme.LocalUiTokens
+import com.exo.musicplayer.ui.theme.RefIconCircle
+import com.exo.musicplayer.ui.theme.RefPillChip
 import com.exo.musicplayer.ui.download.QueuedDownload
 import java.util.Locale
 
@@ -72,19 +74,25 @@ import java.util.Locale
 /** The top of every page but the first: Back, what the page is, and a way straight home. */
 @Composable
 internal fun PageHeader(title: String, subtitle: String?, shared: DiscoverShared) {
+    val tokens = LocalUiTokens.current
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(start = 4.dp, end = 8.dp, top = 8.dp, bottom = 4.dp)
-            .height(48.dp),
+            .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        IconButton(onClick = shared.back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+        RefIconCircle(
+            icon = Icons.AutoMirrored.Filled.ArrowBack,
+            contentDescription = "Back",
+            onClick = shared.back,
+            size = 34.dp
+        )
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 title,
                 style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
+                color = tokens.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -92,25 +100,37 @@ internal fun PageHeader(title: String, subtitle: String?, shared: DiscoverShared
                 Text(
                     subtitle,
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = tokens.textTertiary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
         }
-        shared.home?.let { home -> IconButton(onClick = home) { Icon(Icons.Default.Home, "Back to the start") } }
+        shared.home?.let { home ->
+            RefIconCircle(
+                icon = Icons.Default.Home,
+                contentDescription = "Back to start",
+                onClick = home,
+                size = 34.dp
+            )
+        }
     }
 }
 
 @Composable
 internal fun SectionTitle(title: String, note: String? = null) {
-    Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 6.dp)) {
-        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+    val tokens = LocalUiTokens.current
+    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp)) {
+        Text(
+            title,
+            style = MaterialTheme.typography.titleLarge,
+            color = tokens.textPrimary
+        )
         if (note != null) {
             Text(
                 note,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                style = MaterialTheme.typography.bodySmall,
+                color = tokens.textTertiary
             )
         }
     }
@@ -118,26 +138,28 @@ internal fun SectionTitle(title: String, note: String? = null) {
 
 @Composable
 internal fun Hint(text: String) {
+    val tokens = LocalUiTokens.current
     Text(
         text,
         style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
+        color = tokens.textSecondary,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
     )
 }
 
 @Composable
 internal fun Busy(text: String) {
+    val tokens = LocalUiTokens.current
     Row(
-        Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+        Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = tokens.accent)
         Spacer(Modifier.width(12.dp))
         Text(
             text,
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = tokens.textSecondary
         )
     }
 }
@@ -145,26 +167,39 @@ internal fun Busy(text: String) {
 /** A long look-up with its count; [fraction] is null before the count is known. */
 @Composable
 internal fun Progress(text: String, fraction: Float?) {
-    Column(Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) {
+    val tokens = LocalUiTokens.current
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
         Text(
             text,
             style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = tokens.textSecondary
         )
         Spacer(Modifier.height(6.dp))
         if (fraction == null) {
-            LinearProgressIndicator(Modifier.fillMaxWidth())
+            LinearProgressIndicator(
+                modifier = Modifier.fillMaxWidth(),
+                color = tokens.accent,
+                trackColor = tokens.panel
+            )
         } else {
-            LinearProgressIndicator(progress = { fraction.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+            LinearProgressIndicator(
+                progress = { fraction.coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth(),
+                color = tokens.accent,
+                trackColor = tokens.panel
+            )
         }
     }
 }
 
 @Composable
 internal fun Problem(text: String, onRetry: () -> Unit) {
-    Column(Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) {
-        Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        TextButton(onClick = onRetry, contentPadding = PaddingValues(horizontal = 4.dp)) { Text("Try again") }
+    val tokens = LocalUiTokens.current
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = tokens.textSecondary)
+        TextButton(onClick = onRetry, contentPadding = PaddingValues(horizontal = 4.dp)) {
+            Text("Try again", color = tokens.accent, fontWeight = FontWeight.SemiBold)
+        }
     }
 }
 
@@ -186,7 +221,7 @@ internal fun ChipFlow(content: @Composable () -> Unit) {
 
 @Composable
 internal fun GenreChip(name: String, onClick: () -> Unit) {
-    SuggestionChip(onClick = onClick, label = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) })
+    RefPillChip(label = name, selected = false, onClick = onClick)
 }
 
 /**
@@ -195,18 +230,19 @@ internal fun GenreChip(name: String, onClick: () -> Unit) {
  */
 @Composable
 internal fun Picture(url: String?, name: String, size: Dp, round: Boolean, modifier: Modifier = Modifier) {
+    val tokens = LocalUiTokens.current
     val shape = if (round) CircleShape else RoundedCornerShape(8.dp)
     Box(
         modifier
             .size(size)
             .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceVariant),
+            .background(tokens.panel),
         contentAlignment = Alignment.Center
     ) {
         Text(
             name.trim().take(1).uppercase(Locale.ROOT),
             style = if (size >= 72.dp) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+            color = tokens.textTertiary
         )
         if (url != null) {
             AsyncImage(
@@ -227,6 +263,7 @@ internal fun Picture(url: String?, name: String, size: Dp, round: Boolean, modif
  */
 @Composable
 internal fun GenreRow(genre: String, shared: DiscoverShared) {
+    val tokens = LocalUiTokens.current
     val key = DiscoverBrowser.genreSampleKey(genre)
     val sampling = shared.preview.videoId == key
     val sample = shared.samples[key]
@@ -235,14 +272,15 @@ internal fun GenreRow(genre: String, shared: DiscoverShared) {
         Modifier
             .fillMaxWidth()
             .clickable { shared.openGenre(genre) }
-            .padding(start = 20.dp, end = 4.dp),
+            .padding(start = 16.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
             Text(
                 genre,
                 style = MaterialTheme.typography.bodyLarge,
-                color = if (sampling) MaterialTheme.colorScheme.primary else Color.Unspecified,
+                fontWeight = if (sampling) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (sampling) tokens.accent else tokens.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -257,7 +295,7 @@ internal fun GenreRow(genre: String, shared: DiscoverShared) {
                 Text(
                     note,
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (failed) MaterialTheme.colorScheme.error else tokens.textTertiary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -265,9 +303,9 @@ internal fun GenreRow(genre: String, shared: DiscoverShared) {
         }
         IconButton(onClick = { shared.actions.onSampleGenre(genre) }) {
             when {
-                sampling && shared.preview.loading -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                sampling && shared.preview.playing -> Icon(Icons.Default.Stop, "Stop")
-                else -> Icon(Icons.Default.PlayArrow, "Hear $genre")
+                sampling && shared.preview.loading -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = tokens.accent)
+                sampling && shared.preview.playing -> Icon(Icons.Default.Stop, "Stop", tint = tokens.accent)
+                else -> Icon(Icons.Default.PlayArrow, "Hear $genre", tint = tokens.textSecondary)
             }
         }
     }
@@ -279,6 +317,7 @@ internal fun GenreRow(genre: String, shared: DiscoverShared) {
  */
 @Composable
 internal fun ArtistRow(artist: DiscoverArtist, shared: DiscoverShared) {
+    val tokens = LocalUiTokens.current
     val key = DiscoverBrowser.sampleKey(artist)
     val sampling = shared.preview.videoId == key
     val sample = shared.samples[key]
@@ -287,16 +326,17 @@ internal fun ArtistRow(artist: DiscoverArtist, shared: DiscoverShared) {
         Modifier
             .fillMaxWidth()
             .clickable { shared.openArtist(artist) }
-            .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+            .padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Picture(artist.pictureUrl ?: sample?.coverUrl, artist.name, 44.dp, round = true)
+        Picture(artist.pictureUrl ?: sample?.coverUrl, artist.name, 46.dp, round = true)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 artist.name,
                 style = MaterialTheme.typography.bodyLarge,
-                color = if (sampling) MaterialTheme.colorScheme.primary else Color.Unspecified,
+                fontWeight = if (sampling) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (sampling) tokens.accent else tokens.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -312,7 +352,7 @@ internal fun ArtistRow(artist: DiscoverArtist, shared: DiscoverShared) {
                 Text(
                     note,
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (failed) MaterialTheme.colorScheme.error else tokens.textTertiary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -320,9 +360,9 @@ internal fun ArtistRow(artist: DiscoverArtist, shared: DiscoverShared) {
         }
         IconButton(onClick = { shared.actions.onSample(artist) }) {
             when {
-                sampling && shared.preview.loading -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                sampling && shared.preview.playing -> Icon(Icons.Default.Stop, "Stop")
-                else -> Icon(Icons.Default.PlayArrow, "Hear ${artist.name}")
+                sampling && shared.preview.loading -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = tokens.accent)
+                sampling && shared.preview.playing -> Icon(Icons.Default.Stop, "Stop", tint = tokens.accent)
+                else -> Icon(Icons.Default.PlayArrow, "Hear ${artist.name}", tint = tokens.textSecondary)
             }
         }
     }
@@ -331,24 +371,27 @@ internal fun ArtistRow(artist: DiscoverArtist, shared: DiscoverShared) {
 /** Artists side by side, for "similar" and "you might like". */
 @Composable
 internal fun ArtistStrip(artists: List<DiscoverArtist>, shared: DiscoverShared) {
+    val tokens = LocalUiTokens.current
     LazyRow(
         contentPadding = PaddingValues(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         items(artists, key = { "${it.deezerId}-${it.name}" }) { artist ->
             Column(
                 Modifier
-                    .width(92.dp)
+                    .width(96.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .clickable { shared.openArtist(artist) }
                     .padding(vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Picture(artist.pictureUrl, artist.name, 84.dp, round = true)
-                Spacer(Modifier.height(6.dp))
+                Picture(artist.pictureUrl, artist.name, 88.dp, round = true)
+                Spacer(Modifier.height(8.dp))
                 Text(
                     artist.name,
                     style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = tokens.textPrimary,
                     textAlign = TextAlign.Center,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -360,6 +403,7 @@ internal fun ArtistStrip(artists: List<DiscoverArtist>, shared: DiscoverShared) 
 
 @Composable
 internal fun ReleaseRow(release: DiscoverRelease, shared: DiscoverShared, showArtist: Boolean = true) {
+    val tokens = LocalUiTokens.current
     Row(
         Modifier
             .fillMaxWidth()
@@ -370,11 +414,18 @@ internal fun ReleaseRow(release: DiscoverRelease, shared: DiscoverShared, showAr
         Picture(release.coverUrl, release.title, 52.dp, round = false)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(release.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                release.title,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+                color = tokens.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
             Text(
                 DiscoverWords.release(release, showArtist),
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = tokens.textTertiary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -388,6 +439,7 @@ internal fun ReleaseRow(release: DiscoverRelease, shared: DiscoverShared, showAr
  */
 @Composable
 internal fun SongRow(track: DiscoverTrack, shared: DiscoverShared, showArtist: Boolean, number: Int? = null) {
+    val tokens = LocalUiTokens.current
     val key = DiscoverBrowser.previewKey(track)
     val previewing = shared.preview.videoId == key
     val owned = remember(track.id, shared.library) { shared.library.owns(track) }
@@ -398,14 +450,14 @@ internal fun SongRow(track: DiscoverTrack, shared: DiscoverShared, showArtist: B
         Modifier
             .fillMaxWidth()
             .clickable(enabled = track.previewUrl != null) { shared.actions.onPreview(track) }
-            .padding(start = 16.dp, end = 0.dp, top = 6.dp, bottom = 6.dp),
+            .padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (number != null) {
             Text(
                 "$number",
                 style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = tokens.textTertiary,
                 modifier = Modifier.width(26.dp)
             )
         }
@@ -416,7 +468,7 @@ internal fun SongRow(track: DiscoverTrack, shared: DiscoverShared, showArtist: B
                     Modifier
                         .fillMaxSize()
                         .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0x88000000)),
+                        .background(Color(0x99000000)),
                     contentAlignment = Alignment.Center
                 ) {
                     if (shared.preview.loading) {
@@ -432,7 +484,8 @@ internal fun SongRow(track: DiscoverTrack, shared: DiscoverShared, showArtist: B
             Text(
                 track.title,
                 style = MaterialTheme.typography.bodyLarge,
-                color = if (previewing) MaterialTheme.colorScheme.primary else Color.Unspecified,
+                fontWeight = if (previewing) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (previewing) tokens.accent else tokens.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -463,7 +516,7 @@ internal fun SongRow(track: DiscoverTrack, shared: DiscoverShared, showArtist: B
                 },
                 style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                 color = if (failed || queued == QueuedDownload.FAILED) MaterialTheme.colorScheme.error
-                else MaterialTheme.colorScheme.onSurfaceVariant,
+                else tokens.textTertiary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -471,24 +524,26 @@ internal fun SongRow(track: DiscoverTrack, shared: DiscoverShared, showArtist: B
 
         when {
             owned || queued == QueuedDownload.DONE || queued == QueuedDownload.ALREADY_SAVED ->
-                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Default.CheckCircle, "In your library", tint = MaterialTheme.colorScheme.primary)
+                Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Default.CheckCircle, "In your library", tint = tokens.accent, modifier = Modifier.size(20.dp))
                 }
             queued == QueuedDownload.WAITING ->
-                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Default.Schedule, "Waiting to download", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Default.Schedule, "Waiting to download", tint = tokens.textTertiary, modifier = Modifier.size(20.dp))
                 }
             queued == QueuedDownload.DOWNLOADING ->
-                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
                     val percent = shared.downloadPercent
                     if (percent > 0f) {
                         CircularProgressIndicator(
                             progress = { percent / 100f },
                             modifier = Modifier.size(22.dp),
-                            strokeWidth = 2.5.dp
+                            strokeWidth = 2.5.dp,
+                            color = tokens.accent,
+                            trackColor = tokens.panel
                         )
                     } else {
-                        CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp)
+                        CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp, color = tokens.accent)
                     }
                 }
             queued == QueuedDownload.FAILED ->
@@ -497,15 +552,15 @@ internal fun SongRow(track: DiscoverTrack, shared: DiscoverShared, showArtist: B
                 }
             else ->
                 IconButton(onClick = { shared.actions.onDownload(track) }) {
-                    Icon(Icons.Default.Download, "Download")
+                    Icon(Icons.Default.Download, "Download", tint = tokens.textSecondary)
                 }
         }
 
         Box {
-            IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More") }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More", tint = tokens.textTertiary) }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = tokens.sheetBg) {
                 DropdownMenuItem(
-                    text = { Text("Search on YouTube") },
+                    text = { Text("Search on YouTube", color = tokens.textPrimary) },
                     onClick = {
                         menu = false
                         shared.actions.onYouTube("${track.artist} ${track.title}".trim())
@@ -513,7 +568,7 @@ internal fun SongRow(track: DiscoverTrack, shared: DiscoverShared, showArtist: B
                 )
                 if (track.artist.isNotBlank()) {
                     DropdownMenuItem(
-                        text = { Text("Go to ${track.artist}") },
+                        text = { Text("Go to ${track.artist}", color = tokens.textPrimary) },
                         onClick = {
                             menu = false
                             shared.openArtist(DiscoverArtist(track.artist, deezerId = track.artistId))
@@ -523,7 +578,7 @@ internal fun SongRow(track: DiscoverTrack, shared: DiscoverShared, showArtist: B
                 if (owned || queued == QueuedDownload.ALREADY_SAVED) {
                     // "Owned" is judged by name, and a live take or a remix can share one.
                     DropdownMenuItem(
-                        text = { Text("Download anyway") },
+                        text = { Text("Download anyway", color = tokens.textPrimary) },
                         onClick = {
                             menu = false
                             shared.actions.onDownload(track)

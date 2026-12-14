@@ -104,8 +104,66 @@ class DownloadAndPreviewTimerTest {
               }
             }
         """.trimIndent()
-        val client = YouTubeInnertube(post = { _, _, _, _ -> json })
+        val client = YouTubeInnertube(
+            post = { _, _, _, _ -> json },
+            probe = { _, _ -> true }
+        )
         assertEquals("https://cdn.example/audio.webm", client.audioStreamUrl("dQw4w9WgXcQ"))
+    }
+
+    @Test
+    fun innertubeRejectsUnplayableStreamWhenProbeFails() = runBlocking {
+        val requestedProfiles = mutableListOf<String>()
+        val json = """
+            {
+              "playabilityStatus": { "status": "OK" },
+              "streamingData": {
+                "adaptiveFormats": [
+                  { "mimeType": "audio/webm; codecs=\"opus\"", "averageBitrate": 135000, "url": "https://cdn.example/forbidden.webm" }
+                ]
+              }
+            }
+        """.trimIndent()
+        val client = YouTubeInnertube(
+            post = { _, body, _, _ ->
+                requestedProfiles += body
+                json
+            },
+            probe = { _, _ -> false }
+        )
+        assertEquals(null, client.audioStreamUrl("9i1DzYrWEwU"))
+        assertEquals(1, requestedProfiles.size)
+        assertTrue(requestedProfiles.single().contains("ANDROID_VR"))
+    }
+
+    @Test
+    fun iosPreviewStreamSelectsMp4aAndAppendsPlayableCapFragment() = runBlocking {
+        val json = """
+            {
+              "playabilityStatus": { "status": "OK" },
+              "streamingData": {
+                "adaptiveFormats": [
+                  { "mimeType": "audio/webm; codecs=\"opus\"", "bitrate": 135000, "contentLength": "1379677", "url": "https://cdn.example/opus.webm" },
+                  { "mimeType": "audio/mp4; codecs=\"mp4a.40.5\"", "bitrate": 48000, "contentLength": "1081121", "url": "https://cdn.example/he-aac.m4a" },
+                  { "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"", "bitrate": 128000, "contentLength": "2866552", "url": "https://cdn.example/aac.m4a" }
+                ]
+              }
+            }
+        """.trimIndent()
+        val probedRanges = mutableListOf<Long>()
+        val client = YouTubeInnertube(
+            post = { _, _, _, _ -> json },
+            probe = { _, _ -> false },
+            probeRange = { url, endInclusive, _ ->
+                probedRanges += endInclusive
+                url == "https://cdn.example/aac.m4a" && endInclusive <= 524_287L
+            }
+        )
+        assertEquals(
+            "https://cdn.example/aac.m4a#lucense_cap=524288",
+            client.iosPreviewStreamUrl("9i1DzYrWEwU")
+        )
+        assertEquals(listOf(1_048_575L, 524_287L), probedRanges)
     }
 
     @Test

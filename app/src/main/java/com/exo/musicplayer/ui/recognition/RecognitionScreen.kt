@@ -1,7 +1,5 @@
 package com.exo.musicplayer.ui.recognition
 
-import androidx.compose.material.icons.filled.PlayCircle
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -21,7 +19,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -33,24 +30,26 @@ import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Videocam
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import com.exo.musicplayer.ui.theme.FrostedFieldBox
-import com.exo.musicplayer.ui.theme.glassTextFieldColors
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import com.exo.musicplayer.ui.theme.LocalUiTokens
+import com.exo.musicplayer.ui.theme.RefEmptyState
+import com.exo.musicplayer.ui.theme.RefIconCircle
+import com.exo.musicplayer.ui.theme.RefPillChip
+import com.exo.musicplayer.ui.theme.RefPrimaryButton
+import com.exo.musicplayer.ui.theme.RefSearchField
+import com.exo.musicplayer.ui.theme.RefSecondaryButton
+import com.exo.musicplayer.ui.theme.refCard
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -141,6 +140,7 @@ fun RecognitionScreen(
         selectedVideos = emptySet()
     }
     BackHandler(enabled = selectionCount > 0) { clearSelection() }
+    val tokens = LocalUiTokens.current
 
     Box(modifier.fillMaxSize()) {
         LazyColumn(
@@ -179,24 +179,20 @@ fun RecognitionScreen(
                             Text(
                                 "$status · long-press to pick several",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
+                                color = tokens.textTertiary,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
                             )
                         }
                     }
                     // Riff's streaming: the whole list, online, one after another.
                     item(key = "youtube-stream") {
-                        androidx.compose.material3.FilledTonalButton(
+                        RefPrimaryButton(
+                            label = "Stream all ${youtubeResults.size}",
+                            icon = Icons.Default.PlayCircle,
+                            height = 38.dp,
                             onClick = onStreamAll,
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
-                        ) {
-                            androidx.compose.material3.Icon(
-                                androidx.compose.material.icons.Icons.Default.PlayCircle,
-                                contentDescription = null
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text("Stream all ${youtubeResults.size}")
-                        }
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                        )
                     }
                     youTubeResults(
                         videos = youtubeResults,
@@ -211,19 +207,19 @@ fun RecognitionScreen(
 
                 stage != RecognitionStage.IDLE -> item(key = "busy") {
                     MessageBlock {
-                        CircularProgressIndicator()
+                        CircularProgressIndicator(color = tokens.accent)
                         Spacer(Modifier.height(16.dp))
                         Text(
                             stage.message,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = tokens.textSecondary
                         )
                         sourceLabel?.let {
                             Spacer(Modifier.height(4.dp))
                             Text(
                                 it,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = tokens.textTertiary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -233,14 +229,14 @@ fun RecognitionScreen(
 
                 result is RecognitionResult.NoMatch -> item(key = "no-match") {
                     MessageBlock {
-                        Text("No match", style = MaterialTheme.typography.titleMedium)
+                        Text("No match", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
                         Spacer(Modifier.height(8.dp))
                         Text(
                             "Shazam heard the audio but didn't recognise it. Clips with " +
                                 "talking over the music, very obscure tracks, and live or " +
                                 "pitch-shifted versions often fail.",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = tokens.textSecondary,
                             textAlign = TextAlign.Center
                         )
                     }
@@ -248,7 +244,7 @@ fun RecognitionScreen(
 
                 result is RecognitionResult.Error -> item(key = "error") {
                     MessageBlock {
-                        Text("Couldn't identify", style = MaterialTheme.typography.titleMedium)
+                        Text("Couldn't identify", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
                         Spacer(Modifier.height(8.dp))
                         Text(
                             result.message,
@@ -288,52 +284,45 @@ fun RecognitionScreen(
                 }
 
                 else -> item(key = "empty") {
-                    MessageBlock {
-                        Icon(
-                            Icons.Default.MusicNote,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(40.dp)
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        Text(
-                            if (mode == SearchMode.YOUTUBE) {
-                                "Type anything and press Go. Every result can be previewed " +
-                                    "before you take it, and downloads land as tagged mp3 files."
-                            } else {
-                                "Search above, or pick a video or audio file and Lucense " +
-                                    "will listen to it."
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center
-                        )
-                    }
+                    RefEmptyState(
+                        icon = Icons.Default.MusicNote,
+                        title = if (mode == SearchMode.YOUTUBE) "Search YouTube" else "Identify a song",
+                        description = if (mode == SearchMode.YOUTUBE) {
+                            "Type anything and press Go. Every result can be previewed before downloading as a tagged MP3."
+                        } else {
+                            "Search above, paste a link, or pick a video or audio file for Lucense to listen to."
+                        },
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 28.dp)
+                    )
                 }
             }
         }
 
         if (selectionCount > 0) {
-            Surface(
-                color = MaterialTheme.colorScheme.primaryContainer,
-                shape = RoundedCornerShape(18.dp),
-                shadowElevation = 6.dp,
-                modifier = Modifier
+            Row(
+                Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .padding(12.dp)
+                    .refCard(shape = RoundedCornerShape(16.dp), bg = tokens.elevated, border = tokens.hairlineStrong)
+                    .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    Modifier.padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        "$selectionCount selected",
-                        style = MaterialTheme.typography.titleSmall,
-                        modifier = Modifier.weight(1f)
-                    )
-                    TextButton(onClick = clearSelection) { Text("Clear") }
-                    Button(onClick = {
+                Text(
+                    "$selectionCount selected",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = tokens.textPrimary,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = clearSelection) {
+                    Text("Clear", color = tokens.textSecondary)
+                }
+                RefPrimaryButton(
+                    label = "Download $selectionCount",
+                    icon = Icons.Default.Download,
+                    height = 38.dp,
+                    onClick = {
                         val matches = (result as? RecognitionResult.Found)?.matches.orEmpty()
                         if (mode == SearchMode.YOUTUBE) {
                             onDownloadMany(
@@ -347,12 +336,8 @@ fun RecognitionScreen(
                             )
                         }
                         clearSelection()
-                    }) {
-                        Icon(Icons.Default.Download, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Download $selectionCount")
                     }
-                }
+                )
             }
         }
     }
@@ -391,32 +376,31 @@ private fun LazyListScope.matchSection(
 
 @Composable
 private fun Header(showBlurb: Boolean, onPickVideo: () -> Unit, onPickAudio: () -> Unit) {
+    val tokens = LocalUiTokens.current
     Column(
         Modifier
             .fillMaxWidth()
-            .padding(start = 20.dp, end = 12.dp, top = 8.dp)
+            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 2.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = "Identify",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = tokens.textPrimary,
                 modifier = Modifier.weight(1f)
             )
-            // Listening to a file sits beside the title instead of taking a
-            // full-width row of its own.
             CompactTonalButton("Video", Icons.Default.Videocam, onPickVideo)
             Spacer(Modifier.width(8.dp))
             CompactTonalButton("Audio", Icons.Default.MusicNote, onPickAudio)
         }
-        // Useful the first time, dead weight once there are results to look at.
         if (showBlurb) {
             Text(
                 text = "Search by name or lyrics, paste a link, search YouTube, or let " +
                     "Lucense listen to a video or audio file.",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 2.dp, end = 8.dp)
+                color = tokens.textTertiary,
+                modifier = Modifier.padding(top = 4.dp, end = 4.dp)
             )
         }
     }
@@ -424,34 +408,29 @@ private fun Header(showBlurb: Boolean, onPickVideo: () -> Unit, onPickAudio: () 
 
 @Composable
 private fun CompactTonalButton(label: String, icon: ImageVector, onClick: () -> Unit) {
-    FilledTonalButton(
-        onClick = onClick,
-        contentPadding = PaddingValues(horizontal = 12.dp),
-        modifier = Modifier.height(36.dp)
-    ) {
-        Icon(icon, null, Modifier.size(16.dp))
-        Spacer(Modifier.width(6.dp))
-        Text(label, style = MaterialTheme.typography.labelLarge)
-    }
+    RefSecondaryButton(
+        label = label,
+        icon = icon,
+        height = 34.dp,
+        shape = RoundedCornerShape(999.dp),
+        onClick = onClick
+    )
 }
 
 @Composable
 private fun ModeChips(mode: SearchMode, onModeChange: (SearchMode) -> Unit) {
-    // Searching by name and searching by lyrics hit different indexes, so which
-    // one is meant has to be said rather than guessed. Scrolls sideways on a
-    // narrow phone rather than wrapping onto a second line.
     Row(
         Modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 4.dp),
+            .padding(horizontal = 16.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         SearchMode.entries.forEach { option ->
-            FilterChip(
+            RefPillChip(
+                label = option.label,
                 selected = option == mode,
-                onClick = { onModeChange(option) },
-                label = { Text(option.label) }
+                onClick = { onModeChange(option) }
             )
         }
     }
@@ -471,83 +450,57 @@ private fun SearchInputs(
     Column(
         Modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 6.dp)
+            .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp)
     ) {
         if (mode == SearchMode.NAME) {
-            // Two boxes. Telling the ranker which half is the performer is what
-            // lets it reject a cover titled "Bohemian Rhapsody - Queen" by
-            // somebody who is not Queen. Either box works on its own, which Go
-            // lighting up for either one already says without a line of text.
-            FrostedFieldBox(
-                modifier = Modifier.fillMaxWidth(),
-                shape = MaterialTheme.shapes.large
-            ) {
-                OutlinedTextField(
-                    value = artist,
-                    onValueChange = onArtistChange,
-                    placeholder = { Text("Artist name") },
-                    leadingIcon = { Icon(Icons.Default.Person, contentDescription = null) },
-                    singleLine = true,
-                    shape = MaterialTheme.shapes.large,
-                    colors = glassTextFieldColors(),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
+            RefSearchField(
+                value = artist,
+                onValueChange = onArtistChange,
+                placeholder = "Artist name",
+                leadingIcon = Icons.Default.Person,
+                onSearch = onSearch,
+                modifier = Modifier.fillMaxWidth()
+            )
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                FrostedFieldBox(
-                    modifier = Modifier.weight(1f),
-                    shape = MaterialTheme.shapes.large
-                ) {
-                    OutlinedTextField(
-                        value = title,
-                        onValueChange = onTitleChange,
-                        placeholder = { Text("Song name") },
-                        leadingIcon = { Icon(Icons.Default.MusicNote, contentDescription = null) },
-                        singleLine = true,
-                        shape = MaterialTheme.shapes.large,
-                        colors = glassTextFieldColors(),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
+                RefSearchField(
+                    value = title,
+                    onValueChange = onTitleChange,
+                    placeholder = "Song name",
+                    leadingIcon = Icons.Default.MusicNote,
+                    onSearch = onSearch,
+                    modifier = Modifier.weight(1f)
+                )
                 Spacer(Modifier.width(8.dp))
-                Button(
-                    onClick = onSearch,
-                    enabled = artist.isNotBlank() || title.isNotBlank() || query.isNotBlank()
-                ) { Text("Go") }
+                RefPrimaryButton(
+                    label = "Go",
+                    height = 44.dp,
+                    enabled = artist.isNotBlank() || title.isNotBlank() || query.isNotBlank(),
+                    onClick = onSearch
+                )
             }
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                FrostedFieldBox(
-                    modifier = Modifier.weight(1f),
-                    shape = MaterialTheme.shapes.large
-                ) {
-                    OutlinedTextField(
-                        value = query,
-                        onValueChange = onQueryChange,
-                        placeholder = { Text(mode.hint) },
-                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                        singleLine = true,
-                        shape = MaterialTheme.shapes.large,
-                        colors = glassTextFieldColors(),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
+                RefSearchField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    placeholder = mode.hint,
+                    leadingIcon = Icons.Default.Search,
+                    onSearch = onSearch,
+                    modifier = Modifier.weight(1f)
+                )
                 Spacer(Modifier.width(8.dp))
-                Button(onClick = onSearch, enabled = query.isNotBlank()) { Text("Go") }
+                RefPrimaryButton(
+                    label = "Go",
+                    height = 44.dp,
+                    enabled = query.isNotBlank(),
+                    onClick = onSearch
+                )
             }
         }
     }
 }
 
-/**
- * A result card, one row tall.
- *
- * It used to be artwork and text over a separate row of three buttons, about
- * 140dp a card. Download stays one tap away as an icon beside the text, Copy
- * and Find in library move into the overflow menu, and the card is about half
- * the height, so a screen shows twice as many.
- */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MatchCard(
@@ -559,125 +512,123 @@ private fun MatchCard(
     onCopy: () -> Unit,
     onDownload: () -> Unit
 ) {
+    val tokens = LocalUiTokens.current
     var menuOpen by remember { mutableStateOf(false) }
 
-    Surface(
-        color = if (selected) {
-            MaterialTheme.colorScheme.secondaryContainer
-        } else {
-            MaterialTheme.colorScheme.surfaceVariant
-        },
-        shape = RoundedCornerShape(14.dp),
-        modifier = Modifier
+    Row(
+        Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 4.dp)
-            .clip(RoundedCornerShape(14.dp))
-            // Long-press starts picking several; once picking, a tap adds or removes.
+            .padding(horizontal = 14.dp, vertical = 4.dp)
+            .refCard(
+                shape = RoundedCornerShape(14.dp),
+                bg = if (selected) tokens.accentSoft else tokens.elevated,
+                border = if (selected) tokens.accent else tokens.hairline
+            )
             .combinedClickable(
                 enabled = onToggle != null,
                 onClick = { if (selecting) onToggle?.invoke() },
                 onLongClick = onToggle
             )
+            .padding(start = 10.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            Modifier.padding(start = 10.dp, top = 8.dp, bottom = 8.dp, end = 2.dp),
-            verticalAlignment = Alignment.CenterVertically
+        Box(
+            Modifier
+                .size(48.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(tokens.panel),
+            contentAlignment = Alignment.Center
         ) {
-            Box(
-                Modifier
-                    .size(48.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(MaterialTheme.colorScheme.surface),
-                contentAlignment = Alignment.Center
-            ) {
-                if (match.artworkUrl != null) {
-                    AsyncImage(
-                        model = match.artworkUrl,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    Icon(
-                        Icons.Default.MusicNote,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                if (selected) {
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.75f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(Icons.Default.Check, "Selected", tint = MaterialTheme.colorScheme.onPrimary)
-                    }
-                }
-            }
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = match.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = match.artist ?: "Unknown artist",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                val detail = listOfNotNull(
-                    match.provider.takeIf { it.isNotBlank() },
-                    match.album,
-                    match.releaseYear?.toString(),
-                    match.confidence?.let { "$it% match" }
-                ).joinToString(" · ")
-                if (detail.isNotBlank()) {
-                    Text(
-                        text = detail,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-            Spacer(Modifier.width(6.dp))
-            if (match.drmProtected) {
-                // Encrypted audio, no fetchable file. A download button here
-                // could only fail, or quietly substitute another recording.
-                Text(
-                    "Streaming\nonly",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.End
+            if (match.artworkUrl != null) {
+                AsyncImage(
+                    model = match.artworkUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
                 )
             } else {
-                FilledTonalIconButton(onClick = onDownload, modifier = Modifier.size(40.dp)) {
-                    Icon(Icons.Default.Download, contentDescription = "Download")
+                Icon(
+                    Icons.Default.MusicNote,
+                    contentDescription = null,
+                    tint = tokens.textTertiary
+                )
+            }
+            if (selected) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(tokens.accent.copy(alpha = 0.8f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Default.Check, "Selected", tint = androidx.compose.ui.graphics.Color.White)
                 }
             }
-            Box {
-                IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(40.dp)) {
-                    Icon(Icons.Default.MoreVert, contentDescription = "More")
-                }
-                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    DropdownMenuItem(
-                        text = { Text("Copy name") },
-                        leadingIcon = { Icon(Icons.Default.ContentCopy, null) },
-                        onClick = { menuOpen = false; onCopy() }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Find in library") },
-                        leadingIcon = { Icon(Icons.Default.LibraryMusic, null) },
-                        onClick = { menuOpen = false; onFindInLibrary() }
-                    )
-                }
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = match.title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = tokens.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = match.artist ?: "Unknown artist",
+                style = MaterialTheme.typography.bodySmall,
+                color = tokens.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            val detail = listOfNotNull(
+                match.provider.takeIf { it.isNotBlank() },
+                match.album,
+                match.releaseYear?.toString(),
+                match.confidence?.let { "$it% match" }
+            ).joinToString(" · ")
+            if (detail.isNotBlank()) {
+                Text(
+                    text = detail,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = tokens.textTertiary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        Spacer(Modifier.width(6.dp))
+        if (match.drmProtected) {
+            Text(
+                "Streaming\nonly",
+                style = MaterialTheme.typography.labelSmall,
+                color = tokens.textTertiary,
+                textAlign = TextAlign.End
+            )
+        } else {
+            RefIconCircle(
+                icon = Icons.Default.Download,
+                contentDescription = "Download",
+                onClick = onDownload,
+                size = 36.dp,
+                iconSize = 18.dp
+            )
+        }
+        Box {
+            IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(38.dp)) {
+                Icon(Icons.Default.MoreVert, contentDescription = "More", tint = tokens.textTertiary)
+            }
+            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, containerColor = tokens.sheetBg) {
+                DropdownMenuItem(
+                    text = { Text("Copy name", color = tokens.textPrimary) },
+                    leadingIcon = { Icon(Icons.Default.ContentCopy, null, tint = tokens.textSecondary) },
+                    onClick = { menuOpen = false; onCopy() }
+                )
+                DropdownMenuItem(
+                    text = { Text("Find in library", color = tokens.textPrimary) },
+                    leadingIcon = { Icon(Icons.Default.LibraryMusic, null, tint = tokens.textSecondary) },
+                    onClick = { menuOpen = false; onFindInLibrary() }
+                )
             }
         }
     }
@@ -702,30 +653,31 @@ private fun MessageBlock(content: @Composable () -> Unit) {
 /** Section divider above a group of results. */
 @Composable
 private fun ResultHeading(label: String, count: Int, hint: String? = null) {
+    val tokens = LocalUiTokens.current
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 2.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             label.uppercase(),
             style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.primary
+            fontWeight = FontWeight.Bold,
+            color = tokens.accent
         )
         Spacer(Modifier.width(8.dp))
         Text(
             count.toString(),
             style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = tokens.textTertiary
         )
         hint?.let {
             Spacer(Modifier.width(8.dp))
             Text(
                 "· $it",
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = tokens.textTertiary
             )
         }
     }

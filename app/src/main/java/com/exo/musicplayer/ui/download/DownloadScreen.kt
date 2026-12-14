@@ -14,33 +14,28 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.ContentPaste
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Update
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Update
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -52,15 +47,25 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.exo.musicplayer.data.download.DownloadEtaTracker
 import com.exo.musicplayer.data.download.DownloadFormat
 import com.exo.musicplayer.data.download.DownloadQuality
-import com.exo.musicplayer.ui.theme.FrostedFieldBox
-import com.exo.musicplayer.ui.theme.glassTextFieldColors
-import com.exo.musicplayer.ui.theme.liquidGlassSurface
+import com.exo.musicplayer.data.download.YouTubeTrouble
+import com.exo.musicplayer.ui.theme.LocalUiTokens
+import com.exo.musicplayer.ui.theme.RefEmptyState
+import com.exo.musicplayer.ui.theme.RefGroupedSection
+import com.exo.musicplayer.ui.theme.RefIconCircle
+import com.exo.musicplayer.ui.theme.RefPillChip
+import com.exo.musicplayer.ui.theme.RefPrimaryButton
+import com.exo.musicplayer.ui.theme.RefSearchField
+import com.exo.musicplayer.ui.theme.RefSecondaryButton
+import com.exo.musicplayer.ui.theme.RefSettingDivider
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -86,82 +91,96 @@ fun DownloadScreen(
     onCancel: () -> Unit,
     onUpdate: () -> Unit,
     onBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showBack: Boolean = true,
+    soundCloudFallback: Boolean = false,
+    onSoundCloudFallbackChange: (Boolean) -> Unit = {},
+    youtubeSignedIn: Boolean = false,
+    onSignInToYouTube: () -> Unit = {}
 ) {
+    val tokens = LocalUiTokens.current
     val clipboard = LocalClipboardManager.current
     var optionsOpen by remember { mutableStateOf(false) }
 
-    val optionsSummary = remember(format, quality, embedArt, cutNonMusic, downloadPlaylist) {
+    val optionsSummary = remember(format, quality, embedArt, cutNonMusic, downloadPlaylist, soundCloudFallback) {
         listOfNotNull(
             format.label,
-            if (!format.lossy) "lossless" else "${quality.label} quality",
-            "cover art".takeIf { embedArt },
-            "non-music cut".takeIf { cutNonMusic },
-            "whole playlist".takeIf { downloadPlaylist }
+            if (!format.lossy) "lossless" else quality.label,
+            "artwork".takeIf { embedArt },
+            "skip non-music".takeIf { cutNonMusic },
+            "full playlist".takeIf { downloadPlaylist },
+            "SoundCloud fallback".takeIf { soundCloudFallback }
         ).joinToString(" · ")
     }
 
     Column(
         modifier
             .fillMaxSize()
+            .background(tokens.canvas)
             .verticalScroll(rememberScrollState())
     ) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(start = 8.dp, end = 20.dp, top = 8.dp),
+                .padding(start = if (showBack) 12.dp else 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+            if (showBack) {
+                RefIconCircle(
+                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = "Back",
+                    onClick = onBack,
+                    size = 36.dp
+                )
+                Spacer(Modifier.width(12.dp))
             }
             Text(
-                text = "Download",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.SemiBold,
+                text = "Downloads",
+                color = tokens.textPrimary,
+                fontSize = 26.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = (-0.5).sp,
                 modifier = Modifier.weight(1f)
             )
-            IconButton(onClick = onUpdate, enabled = !state.busy) {
-                Icon(Icons.Default.Update, contentDescription = "Update yt-dlp")
-            }
+            RefIconCircle(
+                icon = Icons.Rounded.Update,
+                contentDescription = "Update yt-dlp",
+                enabled = !state.busy,
+                onClick = onUpdate,
+                size = 36.dp
+            )
         }
 
         Text(
-            text = "Paste a track, album, playlist, or artist profile link from YouTube, SoundCloud, Bandcamp, Spotify, Apple Music or Deezer, " +
-                "or type an artist and song name. Tracks already in your library are skipped automatically.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
+            text = "Paste a YouTube, SoundCloud, Spotify, Apple Music, Deezer or Bandcamp link, or search a song title.",
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+            color = tokens.textTertiary,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
         )
 
         Row(
             Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            FrostedFieldBox(
-                modifier = Modifier.weight(1f),
-                shape = MaterialTheme.shapes.large
-            ) {
-                OutlinedTextField(
-                    value = url,
-                    onValueChange = onUrlChange,
-                    placeholder = { Text("Link, or artist and song name") },
-                    singleLine = true,
-                    enabled = !state.busy,
-                    shape = MaterialTheme.shapes.large,
-                    colors = glassTextFieldColors(),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-            Spacer(Modifier.width(8.dp))
-            IconButton(
-                onClick = { clipboard.getText()?.text?.let(onUrlChange) },
-                enabled = !state.busy
-            ) {
-                Icon(Icons.Default.ContentPaste, contentDescription = "Paste")
-            }
+            RefSearchField(
+                value = url,
+                onValueChange = onUrlChange,
+                placeholder = "Link, or artist and song name…",
+                leadingIcon = Icons.Rounded.Link,
+                onSearch = { if (!state.busy && url.isNotBlank()) onDownload() },
+                modifier = Modifier.weight(1f)
+            )
+            RefIconCircle(
+                icon = Icons.Rounded.ContentPaste,
+                contentDescription = "Paste",
+                enabled = !state.busy,
+                size = 42.dp,
+                onClick = { clipboard.getText()?.text?.let(onUrlChange) }
+            )
         }
 
         Column(
@@ -173,115 +192,124 @@ fun DownloadScreen(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Button(
-                    onClick = onDownload,
+                RefPrimaryButton(
+                    label = "Download",
+                    icon = Icons.Rounded.Download,
                     enabled = !state.busy && url.isNotBlank(),
+                    onClick = onDownload,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.weight(1f)
-                ) {
-                    Icon(Icons.Default.Download, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Download")
-                }
+                )
                 if (state.busy) {
-                    OutlinedButton(onClick = onCancel) { Text("Stop") }
+                    RefSecondaryButton(
+                        label = "Stop",
+                        onClick = onCancel,
+                        shape = RoundedCornerShape(12.dp)
+                    )
                 }
             }
 
-            Spacer(Modifier.height(10.dp))
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .liquidGlassSurface(shape = RoundedCornerShape(14.dp))
-            ) {
-                Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { optionsOpen = !optionsOpen }
-                            .padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Options", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                            Text(
-                                optionsSummary,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Icon(
-                            if (optionsOpen) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                            contentDescription = if (optionsOpen) "Hide options" else "Show options"
+            Spacer(Modifier.height(12.dp))
+
+            RefGroupedSection(label = null) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { optionsOpen = !optionsOpen }
+                        .padding(vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "Download options",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = tokens.textPrimary
+                        )
+                        Text(
+                            optionsSummary,
+                            fontSize = 12.5.sp,
+                            color = tokens.textTertiary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
+                    Icon(
+                        if (optionsOpen) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        contentDescription = if (optionsOpen) "Hide options" else "Show options",
+                        tint = tokens.textSecondary
+                    )
+                }
 
-                    AnimatedVisibility(visible = optionsOpen) {
-                        Column(Modifier.padding(top = 8.dp, bottom = 4.dp)) {
-                            Row(
-                                Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("Quality", style = MaterialTheme.typography.bodySmall)
-                                DownloadQuality.entries.forEach { option ->
-                                    DownloadOptionPill(
-                                        label = option.label,
-                                        selected = option == quality,
-                                        onClick = { onQualityChange(option) }
-                                    )
-                                }
-                            }
-                            Text(
-                                if (format.lossy) quality.description else "Doesn't apply to ${format.label}, which keeps everything",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            FlowRow(
-                                Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(0.dp)
-                            ) {
-                                Text(
-                                    "Format",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    modifier = Modifier.align(Alignment.CenterVertically)
+                AnimatedVisibility(visible = optionsOpen) {
+                    Column(Modifier.padding(bottom = 10.dp)) {
+                        RefSettingDivider()
+                        Spacer(Modifier.height(10.dp))
+                        Text("Quality", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = tokens.textSecondary)
+                        Spacer(Modifier.height(6.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            DownloadQuality.entries.forEach { option ->
+                                RefPillChip(
+                                    label = option.label,
+                                    selected = option == quality,
+                                    onClick = { onQualityChange(option) }
                                 )
-                                DownloadFormat.entries.forEach { option ->
-                                    DownloadOptionPill(
-                                        label = option.label,
-                                        selected = option == format,
-                                        onClick = { onFormatChange(option) }
-                                    )
-                                }
                             }
-                            Text(
-                                format.note,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(Modifier.height(6.dp))
-                            OptionToggleRow(
-                                title = "Embed cover art",
-                                note = "Embeds the thumbnail into the file and looks up missing covers automatically",
-                                checked = embedArt,
-                                onCheckedChange = onEmbedArtChange
-                            )
-                            OptionToggleRow(
-                                title = "Cut the non-music parts of music videos",
-                                note = "Spoken intros and skits that SponsorBlock's listeners have marked",
-                                checked = cutNonMusic,
-                                onCheckedChange = onCutNonMusicChange
-                            )
-                            OptionToggleRow(
-                                title = "Download the whole playlist",
-                                note = "When a YouTube link comes from inside a playlist, download every song in it",
-                                checked = downloadPlaylist,
-                                onCheckedChange = onDownloadPlaylistChange
-                            )
                         }
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            if (format.lossy) quality.description else "Lossless format keeps full stream quality.",
+                            fontSize = 11.5.sp,
+                            color = tokens.textTertiary
+                        )
+
+                        Spacer(Modifier.height(12.dp))
+                        Text("Format", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = tokens.textSecondary)
+                        Spacer(Modifier.height(6.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            DownloadFormat.entries.forEach { option ->
+                                RefPillChip(
+                                    label = option.label,
+                                    selected = option == format,
+                                    onClick = { onFormatChange(option) }
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        RefSettingDivider()
+                        OptionToggleRow(
+                            title = "Embed cover art",
+                            note = "Embeds artwork and fetches missing metadata automatically",
+                            checked = embedArt,
+                            onCheckedChange = onEmbedArtChange
+                        )
+                        RefSettingDivider()
+                        OptionToggleRow(
+                            title = "Cut non-music segments",
+                            note = "Removes spoken intros and skits via SponsorBlock",
+                            checked = cutNonMusic,
+                            onCheckedChange = onCutNonMusicChange
+                        )
+                        RefSettingDivider()
+                        OptionToggleRow(
+                            title = "Download whole playlist",
+                            note = "Fetch every item when pasting a track inside a playlist",
+                            checked = downloadPlaylist,
+                            onCheckedChange = onDownloadPlaylistChange
+                        )
+                        RefSettingDivider()
+                        OptionToggleRow(
+                            title = "SoundCloud fallback for YouTube",
+                            note = "Automatically try SoundCloud if YouTube refuses a VPN or bot check",
+                            checked = soundCloudFallback,
+                            onCheckedChange = onSoundCloudFallbackChange
+                        )
                     }
                 }
             }
@@ -294,157 +322,162 @@ fun DownloadScreen(
                 Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
-                    .liquidGlassSurface(shape = RoundedCornerShape(18.dp), highlighted = true)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(tokens.panel)
+                    .border(0.75.dp, tokens.hairlineStrong, RoundedCornerShape(18.dp))
                     .padding(16.dp)
             ) {
                 if (state.queueSize > 1) {
                     Text(
                         "Song ${state.queuePosition} of ${state.queueSize}",
-                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                        color = MaterialTheme.colorScheme.primary
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = tokens.accent
                     )
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(6.dp))
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                    Spacer(Modifier.width(12.dp))
-                    Text(text = state.stage, style = MaterialTheme.typography.bodyMedium)
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = tokens.accent
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = state.stage,
+                        fontSize = 14.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = tokens.textPrimary
+                    )
                 }
                 if (state.percent > 0f) {
                     Spacer(Modifier.height(12.dp))
-                    LinearProgressIndicator(
-                        progress = { (state.percent / 100f).coerceIn(0f, 1f) },
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    val frac = (state.percent / 100f).coerceIn(0f, 1f)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(5.dp)
+                            .clip(CircleShape)
+                            .background(tokens.textPrimary.copy(alpha = 0.14f))
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(frac)
+                                .height(5.dp)
+                                .clip(CircleShape)
+                                .background(tokens.accent)
+                        )
+                    }
                     Spacer(Modifier.height(6.dp))
                     Text(
                         text = buildString {
                             append("${state.percent.roundToInt()}%")
                             val eta = state.etaLabel?.takeIf { it.isNotBlank() }
-                                ?: com.exo.musicplayer.data.download.DownloadEtaTracker.formatEta(state.etaSeconds)
-                                    .takeIf { it.isNotEmpty() }
-                            if (eta != null) append("  ·  $eta")
+                                ?: DownloadEtaTracker.formatEta(state.etaSeconds).takeIf { it.isNotEmpty() }
+                            if (eta != null) append(" · $eta")
                         },
-                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        fontSize = 12.sp,
+                        color = tokens.textSecondary
                     )
                 }
                 state.title?.let {
                     Spacer(Modifier.height(8.dp))
                     Text(
                         text = it,
-                        style = MaterialTheme.typography.bodySmall,
+                        fontSize = 13.5.sp,
                         fontWeight = FontWeight.SemiBold,
+                        color = tokens.textPrimary,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
                 state.note?.let {
                     Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = it,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
+                    Text(text = it, fontSize = 12.sp, color = tokens.accent)
                 }
             }
+            Spacer(Modifier.height(10.dp))
         }
 
         state.message?.let { message ->
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = if (state.isError) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer,
-                modifier = Modifier
+            Column(
+                Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-            ) {
-                Column(Modifier.padding(16.dp)) {
-                    Text(
-                        text = message,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (state.isError) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimaryContainer
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(
+                        if (state.isError) MaterialTheme.colorScheme.errorContainer else tokens.accentSoft
                     )
-                    if (state.isError && state.offerUpdate) {
-                        Spacer(Modifier.height(8.dp))
-                        TextButton(onClick = onUpdate) {
-                            Icon(Icons.Default.Update, null, Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Update yt-dlp and retry")
-                        }
+                    .border(
+                        0.75.dp,
+                        if (state.isError) MaterialTheme.colorScheme.error.copy(alpha = 0.4f) else tokens.accent.copy(alpha = 0.3f),
+                        RoundedCornerShape(16.dp)
+                    )
+                    .padding(14.dp)
+            ) {
+                Text(
+                    text = message,
+                    fontSize = 13.5.sp,
+                    color = if (state.isError) MaterialTheme.colorScheme.onErrorContainer else tokens.textPrimary
+                )
+                if (state.isError && state.offerUpdate) {
+                    Spacer(Modifier.height(6.dp))
+                    TextButton(onClick = onUpdate) {
+                        Icon(Icons.Rounded.Update, null, Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Update yt-dlp & retry")
                     }
+                }
+                if (state.isError && !youtubeSignedIn && isYouTubeRefusal(message)) {
+                    Spacer(Modifier.height(8.dp))
+                    RefSecondaryButton(
+                        label = "Sign in to YouTube",
+                        height = 34.dp,
+                        onClick = onSignInToYouTube
+                    )
                 }
             }
         }
 
         if (entries.isNotEmpty()) {
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(10.dp))
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .padding(start = 20.dp, end = 12.dp),
+                    .padding(start = 16.dp, end = 12.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     "Queue",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = tokens.textPrimary,
                     modifier = Modifier.weight(1f)
                 )
                 if (entries.any { it.done }) {
-                    TextButton(onClick = onClearFinished) { Text("Clear finished") }
+                    TextButton(onClick = onClearFinished) {
+                        Text("Clear finished", color = tokens.textSecondary)
+                    }
                 }
             }
             entries.asReversed().forEach { entry ->
                 DownloadQueueRow(
                     entry = entry,
                     canRetry = entry.failed && !state.busy,
-                    onRetry = { onRetryEntry(entry.id) }
+                    onRetry = { onRetryEntry(entry.id) },
+                    showSignIn = entry.failed && !youtubeSignedIn && isYouTubeRefusal(entry.status),
+                    onSignInToYouTube = onSignInToYouTube
                 )
             }
+        } else if (!state.busy) {
+            RefEmptyState(
+                icon = Icons.Rounded.Download,
+                title = "No downloads yet",
+                description = "Paste any music link or track name above to download locally."
+            )
         }
 
-        Spacer(Modifier.height(16.dp))
-        Text(
-            text = "A song name is found on YouTube before anything downloads: the " +
-                "original upload is picked over sped-up, slowed, cover and live " +
-                "versions, and if none of the results is the song, nothing is saved. " +
-                "Spotify links are matched the same way, since Spotify's own audio is " +
-                "DRM protected.\n\n" +
-                "yt-dlp is bundled and runs entirely on your phone — nothing is " +
-                "sent to a server. YouTube changes often break it; the update button " +
-                "above fetches a newer yt-dlp without reinstalling the app.",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 20.dp)
-        )
         Spacer(Modifier.height(28.dp))
-    }
-}
-
-@Composable
-private fun DownloadOptionPill(label: String, selected: Boolean, onClick: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(16.dp)
-    Box(
-        modifier = Modifier
-            .heightIn(min = 36.dp)
-            .clip(shape)
-            .background(if (selected) scheme.primaryContainer else scheme.surfaceContainerLow)
-            .border(
-                width = if (selected) 0.7.dp else 0.6.dp,
-                color = if (selected) scheme.primary.copy(alpha = 0.40f) else scheme.outlineVariant.copy(alpha = 0.30f),
-                shape = shape
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 13.dp, vertical = 7.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Medium,
-            color = if (selected) scheme.onPrimaryContainer else scheme.onSurfaceVariant
-        )
     }
 }
 
@@ -455,16 +488,17 @@ private fun OptionToggleRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit
 ) {
+    val tokens = LocalUiTokens.current
     Row(
         Modifier
             .fillMaxWidth()
             .clickable { onCheckedChange(!checked) }
-            .padding(vertical = 6.dp),
+            .padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
-            Text(note, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(title, fontSize = 14.5.sp, fontWeight = FontWeight.Medium, color = tokens.textPrimary)
+            Text(note, fontSize = 12.sp, color = tokens.textTertiary)
         }
         Spacer(Modifier.width(10.dp))
         Switch(checked = checked, onCheckedChange = onCheckedChange)
@@ -475,77 +509,106 @@ private fun OptionToggleRow(
 private fun DownloadQueueRow(
     entry: DownloadQueueEntry,
     canRetry: Boolean,
-    onRetry: () -> Unit
+    onRetry: () -> Unit,
+    showSignIn: Boolean = false,
+    onSignInToYouTube: () -> Unit = {}
 ) {
+    val tokens = LocalUiTokens.current
     Column(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 4.dp)
-            .liquidGlassSurface(shape = RoundedCornerShape(14.dp), highlighted = !entry.done)
-            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(tokens.elevated)
+            .border(0.75.dp, if (!entry.done) tokens.hairlineStrong else tokens.hairline, RoundedCornerShape(14.dp))
+            .padding(horizontal = 14.dp, vertical = 11.dp)
     ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                when {
-                    !entry.done -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                    entry.failed -> Icon(
-                        Icons.Default.ErrorOutline,
-                        contentDescription = "Failed",
-                        tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    else -> Icon(
-                        Icons.Default.CheckCircle,
-                        contentDescription = "Done",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            when {
+                !entry.done -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = tokens.accent)
+                entry.failed -> Icon(
+                    Icons.Rounded.ErrorOutline,
+                    contentDescription = "Failed",
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(20.dp)
+                )
+                else -> Icon(
+                    Icons.Rounded.CheckCircle,
+                    contentDescription = "Done",
+                    tint = tokens.accent,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    entry.title,
+                    fontSize = 14.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = tokens.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    buildString {
+                        append(entry.status)
+                        if (!entry.done && entry.percent > 0f && entry.percent < 100f) {
+                            append(" · ${entry.percent.roundToInt()}%")
+                        }
+                        if (!entry.done && !entry.etaLabel.isNullOrBlank()) {
+                            append(" · ${entry.etaLabel}")
+                        }
+                    },
+                    fontSize = 12.5.sp,
+                    color = if (entry.failed) MaterialTheme.colorScheme.error else tokens.textTertiary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                entry.note?.let {
                     Text(
-                        entry.title,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
+                        it,
+                        fontSize = 12.sp,
+                        color = tokens.accent,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Text(
-                        buildString {
-                            append(entry.status)
-                            if (!entry.done && entry.percent > 0f && entry.percent < 100f) {
-                                append(" · ${entry.percent.roundToInt()}%")
-                            }
-                            if (!entry.done && !entry.etaLabel.isNullOrBlank()) {
-                                append(" · ${entry.etaLabel}")
-                            }
-                        },
-                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                        color = if (entry.failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    entry.note?.let {
-                        Text(
-                            it,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
                 }
-                if (canRetry) {
-                    IconButton(onClick = onRetry, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Retry ${entry.title}")
-                    }
+                if (showSignIn) {
+                    Spacer(Modifier.height(8.dp))
+                    RefSecondaryButton(
+                        label = "Sign in to YouTube",
+                        height = 34.dp,
+                        onClick = onSignInToYouTube
+                    )
                 }
             }
-            if (!entry.done && entry.percent > 0f) {
-                Spacer(Modifier.height(6.dp))
-                LinearProgressIndicator(
-                    progress = { (entry.percent / 100f).coerceIn(0f, 1f) },
-                    modifier = Modifier.fillMaxWidth()
+            if (canRetry) {
+                IconButton(onClick = onRetry, modifier = Modifier.size(40.dp)) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = "Retry ${entry.title}", tint = tokens.textPrimary)
+                }
+            }
+        }
+        if (!entry.done && entry.percent > 0f) {
+            Spacer(Modifier.height(8.dp))
+            val frac = (entry.percent / 100f).coerceIn(0f, 1f)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .clip(CircleShape)
+                    .background(tokens.textPrimary.copy(alpha = 0.14f))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(frac)
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .background(tokens.accent)
                 )
             }
         }
+    }
 }
+
+private fun isYouTubeRefusal(text: String): Boolean =
+    YouTubeTrouble.refused(text) || text.contains("YouTube refused", ignoreCase = true)

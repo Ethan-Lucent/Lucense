@@ -148,7 +148,17 @@ class RecognitionViewModel(
         _streamQueue.value = moved
         pauseLibrary()
         val item = moved.items[at]
-        preview.toggle(moved.key(at), moved.label(at)) { streamResolver.resolve(item) }
+        val link = item.link
+        preview.toggle(
+            key = moved.key(at),
+            label = moved.label(at),
+            onBadHttpStatus = if (link != null) {
+                {
+                    youtubeBackend.invalidateUrl(link)
+                    youtubeBackend.audioUrl(link, quality, skipFastPath = true)
+                }
+            } else null
+        ) { streamResolver.resolve(item) }
         // The next one is looked up meanwhile, so it starts as soon as this ends.
         moved.items.getOrNull(at + 1)?.let { next -> viewModelScope.launch { runCatching { streamResolver.resolve(next) } } }
     }
@@ -220,8 +230,12 @@ class RecognitionViewModel(
     /** Plays a result without downloading it. Tapping the same row stops it. */
     fun previewYouTube(video: YouTubeVideo) {
         preview.toggle(
-            video.id,
-            PreviewLabel(video.title, video.channel, video.thumbnail(YouTubeVideo.ThumbSize.SMALL))
+            key = video.id,
+            label = PreviewLabel(video.title, video.channel, video.thumbnail(YouTubeVideo.ThumbSize.SMALL)),
+            onBadHttpStatus = { id ->
+                youtubeBackend.invalidate(id)
+                youtubeBackend.audioStreamUrl(id, quality, skipFastPath = true)
+            }
         ) { id -> youtubeBackend.audioStreamUrl(id, quality) }
     }
 

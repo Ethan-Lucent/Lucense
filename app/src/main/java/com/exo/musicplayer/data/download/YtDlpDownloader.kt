@@ -318,6 +318,10 @@ class YtDlpDownloader(private val context: Context) {
     val lookupProxy: java.net.Proxy?
         get() = DownloadProxy.javaProxy(context.musicApp.prefs.downloadProxy.value)
 
+    /** True when the user has signed in to YouTube so yt-dlp can send session cookies. */
+    val hasYouTubeCookies: Boolean
+        get() = context.musicApp.youtubeCookies.file.isFile
+
     /** Every yt-dlp call starts here, so a download proxy applies to all of them. */
     fun newRequest(target: String): YoutubeDLRequest = newRequest(listOf(target))
 

@@ -2,7 +2,6 @@ package com.exo.musicplayer.ui.common
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
@@ -18,28 +17,26 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
-import androidx.compose.material.icons.automirrored.filled.QueueMusic
-import androidx.compose.material.icons.filled.Album
-import androidx.compose.material.icons.filled.AutoFixHigh
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.ContentCut
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Equalizer
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material.icons.filled.Fingerprint
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.PlaylistRemove
-import androidx.compose.material.icons.filled.QueuePlayNext
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.StarBorder
-import androidx.compose.material.icons.filled.Undo
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ContentCut
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Fingerprint
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PlaylistRemove
+import androidx.compose.material.icons.rounded.QueuePlayNext
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarBorder
+import androidx.compose.material.icons.rounded.Undo
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -61,32 +58,23 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.exo.musicplayer.data.db.Track
 import com.exo.musicplayer.data.library.GroupKeys
 import com.exo.musicplayer.ui.theme.LiveEqualizerBars
-import com.exo.musicplayer.ui.theme.liquidGlassRow
+import com.exo.musicplayer.ui.theme.LocalUiTokens
+import com.exo.musicplayer.ui.theme.RefSettingDivider
 import com.exo.musicplayer.util.asDuration
 
-/**
- * What can be done to one song from its sheet, wherever the song is listed.
- *
- * Provided once at the top of the app rather than threaded through every
- * screen: a list of songs on the Moods tab offers exactly what one in the
- * library does, and a screen that grows a new list doesn't have to grow nine
- * new parameters to go with it.
- */
 class TrackActions(
     val playNext: (Track) -> Unit = {},
     val addToQueue: (Track) -> Unit = {},
     val addToPlaylist: (Track) -> Unit = {},
     val toggleFavorite: (Track) -> Unit = {},
     val rate: (Track) -> Unit = {},
-    /** Tags, genres and lyrics for this one song, as Fix does for a selection. */
     val fix: (Track) -> Unit = {},
-    /** Listen to it and choose from what comes back. */
     val identify: (Track) -> Unit = {},
     val edit: (Track) -> Unit = {},
-    /** Cut it down and keep the piece as a new song. */
     val trim: (Track) -> Unit = {},
     val revert: (Track) -> Unit = {},
     val share: (Track) -> Unit = {},
@@ -100,97 +88,100 @@ class TrackActions(
 val LocalTrackActions = staticCompositionLocalOf { TrackActions() }
 
 @Composable
-@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalFoundationApi::class)
 fun TrackRow(
     track: Track,
     isCurrent: Boolean,
     isPlaying: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    /** Ticked, and tinted, while this row is part of a selection. */
     isSelected: Boolean = false,
-    /** Long press, for screens that can select several songs. */
     onLongPress: (() -> Unit)? = null,
-    /** Taking it out of a list, offered first - in a playlist that's the usual intent. */
     onRemove: (() -> Unit)? = null,
     removeLabel: String = "Remove from playlist",
-    /** Leading position number, for album and playlist views. */
     number: Int? = null,
-    artSize: Dp = 50.dp,
-    /** When true (on an artist page), shows the song's album name in the subtitle. */
+    artSize: Dp = 48.dp,
     subtitleAlbum: Boolean = false
 ) {
+    val tokens = LocalUiTokens.current
     val actions = LocalTrackActions.current
     var sheetOpen by remember { mutableStateOf(false) }
 
-    val rowShape = RoundedCornerShape(14.dp)
+    val rowShape = RoundedCornerShape(10.dp)
+    val rowBg = when {
+        isSelected -> tokens.accentSoft
+        isCurrent -> tokens.textPrimary.copy(alpha = if (tokens.isDark) 0.07f else 0.06f)
+        else -> Color.Transparent
+    }
+
     Row(
         modifier = modifier
             .fillMaxWidth()
-            // Right margin keeps the 3-dot menu completely clear of the right-edge drag scrollbar.
-            .padding(start = 10.dp, end = 20.dp, top = 2.dp, bottom = 2.dp)
-            .liquidGlassRow(
-                shape = rowShape,
-                highlighted = isCurrent,
-                selected = isSelected
-            )
+            .padding(start = 10.dp, end = 14.dp, top = 1.dp, bottom = 1.dp)
+            .clip(rowShape)
+            .background(rowBg, rowShape)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = { if (onLongPress != null) onLongPress() else sheetOpen = true }
             )
-            .padding(start = 8.dp, end = 2.dp, top = 6.dp, bottom = 6.dp),
+            .padding(start = 6.dp, end = 2.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (isCurrent) {
-            Box(
-                Modifier
-                    .padding(end = 8.dp)
-                    .width(3.dp)
-                    .height(28.dp)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(MaterialTheme.colorScheme.primary)
-            )
-        }
         if (number != null) {
             Text(
                 text = number.toString(),
-                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.width(24.dp)
+                fontSize = 13.sp,
+                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                color = if (isCurrent) tokens.accent else tokens.textTertiary,
+                modifier = Modifier.width(26.dp)
             )
         }
-        Box {
-            Artwork(track = track, size = artSize, cornerRadius = 9.dp)
-            Box(
-                Modifier
-                    .matchParentSize()
-                    .border(0.5.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(9.dp))
-            )
+        Box(
+            modifier = Modifier.size(artSize),
+            contentAlignment = Alignment.Center
+        ) {
+            Artwork(track = track, size = artSize, cornerRadius = 7.dp)
+            if (isCurrent && !isSelected) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(Color.Black.copy(alpha = 0.52f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    LiveEqualizerBars(
+                        playing = isPlaying,
+                        color = Color.White,
+                        height = 13.dp
+                    )
+                }
+            }
             if (isSelected) {
                 Box(
                     Modifier
                         .matchParentSize()
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.80f)),
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(tokens.accent.copy(alpha = 0.85f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Check,
+                        imageVector = Icons.Rounded.Check,
                         contentDescription = "Selected",
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(24.dp)
+                        tint = Color.White,
+                        modifier = Modifier.size(22.dp)
                     )
                 }
             }
         }
-        Spacer(Modifier.width(13.dp))
+
+        Spacer(Modifier.width(12.dp))
 
         Column(Modifier.weight(1f)) {
             Text(
                 text = track.title,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Medium,
-                color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+                color = if (isCurrent) tokens.accent else tokens.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -201,7 +192,7 @@ fun TrackRow(
                         val lead = if (subtitleAlbum && !track.album.isNullOrBlank()) {
                             track.album
                         } else {
-                            track.artist?.takeIf { it.isNotBlank() } ?: "Unknown artist"
+                            track.artist?.takeIf { it.isNotBlank() } ?: "Unknown Artist"
                         }
                         append(lead)
                         if (track.durationMs > 0) {
@@ -212,54 +203,46 @@ fun TrackRow(
                 }
                 Text(
                     text = secondary,
-                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.82f),
+                    fontSize = 13.sp,
+                    color = tokens.textTertiary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)
                 )
                 if (track.rating > 0) {
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(6.dp))
                     Icon(
-                        Icons.Default.Star,
+                        Icons.Rounded.Star,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = tokens.accent,
                         modifier = Modifier.size(12.dp)
                     )
                     Text(
                         text = track.rating.toString(),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        fontSize = 11.5.sp,
+                        color = tokens.textTertiary
                     )
                 }
             }
         }
 
-        if (isCurrent) {
-            LiveEqualizerBars(
-                playing = isPlaying,
-                color = MaterialTheme.colorScheme.primary,
-                height = 13.dp,
-                modifier = Modifier.padding(start = 6.dp)
-            )
-        }
         if (track.isFavorite) {
             Icon(
-                imageVector = Icons.Default.Favorite,
+                imageVector = Icons.Rounded.Favorite,
                 contentDescription = "Favourite",
-                tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.90f),
+                tint = tokens.accent.copy(alpha = 0.90f),
                 modifier = Modifier
                     .padding(start = 6.dp)
                     .size(15.dp)
             )
         }
 
-        IconButton(onClick = { sheetOpen = true }, modifier = Modifier.size(44.dp)) {
+        IconButton(onClick = { sheetOpen = true }, modifier = Modifier.size(40.dp)) {
             Icon(
-                Icons.Default.MoreVert,
+                Icons.Rounded.MoreVert,
                 contentDescription = "More for ${track.title}",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
-                modifier = Modifier.size(20.dp)
+                tint = tokens.textTertiary,
+                modifier = Modifier.size(19.dp)
             )
         }
     }
@@ -284,142 +267,122 @@ fun TrackActionSheet(
     removeLabel: String = "Remove from playlist",
     onDismiss: () -> Unit
 ) {
+    val tokens = LocalUiTokens.current
     val artists = remember(track.artist) { GroupKeys.splitArtists(track.artist) }
     val hasAlbum = !track.album.isNullOrBlank()
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = tokens.sheetBg,
+        contentColor = tokens.textPrimary,
+        shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
     ) {
         LazyColumn(Modifier.padding(bottom = 24.dp)) {
             item {
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 8.dp),
+                        .padding(horizontal = 20.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Artwork(track = track, size = 48.dp)
+                    Artwork(track = track, size = 48.dp, cornerRadius = 8.dp)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
                             track.title,
-                            style = MaterialTheme.typography.titleMedium,
+                            fontSize = 16.sp,
                             fontWeight = FontWeight.SemiBold,
+                            color = tokens.textPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             listOfNotNull(track.artist?.takeIf(String::isNotBlank), track.album?.takeIf(String::isNotBlank))
-                                .ifEmpty { listOf("Unknown artist") }
-                                .joinToString("  ·  "),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                .ifEmpty { listOf("Unknown Artist") }
+                                .joinToString(" · "),
+                            fontSize = 13.sp,
+                            color = tokens.textSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
-                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                RefSettingDivider(Modifier.padding(vertical = 4.dp))
             }
 
             if (onRemove != null) {
                 item {
-                    SheetActionRow(removeLabel, null, Icons.Default.PlaylistRemove) { onDismiss(); onRemove() }
-                    HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                    SheetActionRow(removeLabel, null, Icons.Rounded.PlaylistRemove) { onDismiss(); onRemove() }
+                    RefSettingDivider(Modifier.padding(vertical = 4.dp))
                 }
             }
 
             item {
-                SheetActionRow(
-                    "Play next",
-                    "Plays right after the song that's on now.",
-                    Icons.Default.QueuePlayNext
-                ) { onDismiss(); actions.playNext(track) }
-                SheetActionRow(
-                    "Add to queue",
-                    "Puts the song at the end of what's coming up.",
-                    Icons.AutoMirrored.Filled.QueueMusic
-                ) { onDismiss(); actions.addToQueue(track) }
-                SheetActionRow(
-                    "Add to playlist",
-                    "Pick a playlist to put the song in.",
-                    Icons.AutoMirrored.Filled.PlaylistAdd
-                ) { onDismiss(); actions.addToPlaylist(track) }
+                SheetActionRow("Play next", "Plays right after the current song", Icons.Rounded.QueuePlayNext) {
+                    onDismiss(); actions.playNext(track)
+                }
+                SheetActionRow("Add to queue", "Appends to the end of your queue", Icons.AutoMirrored.Rounded.QueueMusic) {
+                    onDismiss(); actions.addToQueue(track)
+                }
+                SheetActionRow("Add to playlist", null, Icons.AutoMirrored.Rounded.PlaylistAdd) {
+                    onDismiss(); actions.addToPlaylist(track)
+                }
                 SheetActionRow(
                     if (track.isFavorite) "Remove from favourites" else "Add to favourites",
-                    "Adds the song to your favourites, or takes it out.",
-                    if (track.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder
+                    null,
+                    if (track.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder
                 ) { onDismiss(); actions.toggleFavorite(track) }
                 SheetActionRow(
-                    if (track.rating > 0) "Rated ${track.rating} of 5" else "Rate",
-                    "Give this song a star rating.",
-                    if (track.rating > 0) Icons.Default.Star else Icons.Default.StarBorder
+                    if (track.rating > 0) "Rated ${track.rating} of 5" else "Rate song",
+                    null,
+                    if (track.rating > 0) Icons.Rounded.Star else Icons.Rounded.StarBorder
                 ) { onDismiss(); actions.rate(track) }
             }
 
             if (hasAlbum || artists.isNotEmpty()) {
                 item {
-                    HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                    RefSettingDivider(Modifier.padding(vertical = 4.dp))
                     if (hasAlbum) {
-                        SheetActionRow("Go to album", track.album, Icons.Default.Album) {
+                        SheetActionRow("Go to album", track.album, Icons.Rounded.Album) {
                             onDismiss()
                             actions.goToAlbum(track)
                         }
                     }
-                    if (artists.size == 1) {
-                        SheetActionRow("Go to artist", artists.first(), Icons.Default.Person) {
+                    artists.forEach { artistName ->
+                        SheetActionRow("Go to artist", artistName, Icons.Rounded.Person) {
                             onDismiss()
-                            actions.openArtistKey(GroupKeys.artistGroupKey(artists.first()))
-                        }
-                    } else if (artists.size > 1) {
-                        artists.forEach { artistName ->
-                            SheetActionRow("Go to artist", artistName, Icons.Default.Person) {
-                                onDismiss()
-                                actions.openArtistKey(GroupKeys.artistGroupKey(artistName))
-                            }
+                            actions.openArtistKey(GroupKeys.artistGroupKey(artistName))
                         }
                     }
                 }
             }
 
             item {
-                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                RefSettingDivider(Modifier.padding(vertical = 4.dp))
+                SheetActionRow("Fix tags & cover", "Look up metadata, artwork and lyrics", Icons.Rounded.AutoFixHigh) {
+                    onDismiss(); actions.fix(track)
+                }
+                SheetActionRow("Identify by sound", null, Icons.Rounded.Fingerprint) {
+                    onDismiss(); actions.identify(track)
+                }
+                SheetActionRow("Edit details", null, Icons.Rounded.Edit) {
+                    onDismiss(); actions.edit(track)
+                }
+                SheetActionRow("Trim audio", null, Icons.Rounded.ContentCut) {
+                    onDismiss(); actions.trim(track)
+                }
+                SheetActionRow("Revert to file tags", null, Icons.Rounded.Undo) {
+                    onDismiss(); actions.revert(track)
+                }
+                RefSettingDivider(Modifier.padding(vertical = 4.dp))
+                SheetActionRow("Share", null, Icons.Rounded.Share) {
+                    onDismiss(); actions.share(track)
+                }
                 SheetActionRow(
-                    "Fix…",
-                    "Looks up the right title, artist, cover and lyrics for this song.",
-                    Icons.Default.AutoFixHigh
-                ) { onDismiss(); actions.fix(track) }
-                SheetActionRow(
-                    "Identify by listening…",
-                    "Find the real name and details of this song by its name or sound.",
-                    Icons.Default.Fingerprint
-                ) { onDismiss(); actions.identify(track) }
-                SheetActionRow(
-                    "Edit details…",
-                    "Change the title, artist, album, year or genre.",
-                    Icons.Default.Edit
-                ) { onDismiss(); actions.edit(track) }
-                SheetActionRow(
-                    "Trim…",
-                    "Cut the song down and save the cut as a new song.",
-                    Icons.Default.ContentCut
-                ) { onDismiss(); actions.trim(track) }
-                SheetActionRow(
-                    "Revert to the file's own details",
-                    "Undo what Lucense changed and use what the file said.",
-                    Icons.Default.Undo
-                ) { onDismiss(); actions.revert(track) }
-                HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                SheetActionRow(
-                    "Share",
-                    "Send this audio file to another app.",
-                    Icons.Default.Share
-                ) { onDismiss(); actions.share(track) }
-                SheetActionRow(
-                    "Remove or delete…",
-                    "Remove from Lucense or permanently delete the audio file from storage.",
-                    Icons.Default.Delete,
+                    "Remove or delete",
+                    null,
+                    Icons.Rounded.Delete,
                     tint = MaterialTheme.colorScheme.error
                 ) { onDismiss(); actions.delete(track) }
                 Spacer(Modifier.height(8.dp))
@@ -433,27 +396,33 @@ private fun SheetActionRow(
     label: String,
     note: String?,
     icon: ImageVector,
-    tint: Color = MaterialTheme.colorScheme.onSurface,
+    tint: Color = LocalUiTokens.current.textPrimary,
     onClick: () -> Unit
 ) {
+    val tokens = LocalUiTokens.current
     Row(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = 52.dp)
+            .heightIn(min = 48.dp)
             .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 10.dp),
+            .padding(horizontal = 20.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
-        Spacer(Modifier.width(16.dp))
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(21.dp))
+        Spacer(Modifier.width(15.dp))
         Column(Modifier.weight(1f)) {
-            Text(label, style = MaterialTheme.typography.bodyLarge, color = tint)
+            Text(
+                label,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+                color = tint
+            )
             if (!note.isNullOrBlank()) {
                 Text(
                     note,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
+                    fontSize = 12.5.sp,
+                    color = tokens.textTertiary,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }

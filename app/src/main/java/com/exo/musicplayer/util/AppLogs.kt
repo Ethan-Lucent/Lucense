@@ -1,5 +1,7 @@
 package com.exo.musicplayer.util
 
+import android.app.Activity
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.os.Build
@@ -44,11 +46,16 @@ object AppLogs {
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.shared", file)
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
+            clipData = ClipData.newRawUri(file.name, uri)
             putExtra(Intent.EXTRA_SUBJECT, "Lucense ${BuildConfig.VERSION_NAME} log")
             putExtra(Intent.EXTRA_STREAM, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        context.startActivity(Intent.createChooser(intent, "Share log file"))
+        val chooser = Intent.createChooser(intent, "Share log file").apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(chooser)
         true
     }.getOrDefault(false)
 }

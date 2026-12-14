@@ -5,6 +5,8 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,28 +14,22 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.SystemUpdate
-import androidx.compose.material3.Button
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.exo.musicplayer.BuildConfig
+import com.exo.musicplayer.ui.theme.LocalUiTokens
+import com.exo.musicplayer.ui.theme.RefPrimaryButton
 
-/**
- * Slim update banner shown on the main screen when a newer release is available
- * and the user has not skipped that version or turned off update notices.
- */
 @Composable
 fun UpdateNoticeCard(
     version: String?,
@@ -42,6 +38,7 @@ fun UpdateNoticeCard(
     onSkip: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val tokens = LocalUiTokens.current
     AnimatedVisibility(
         visible = version != null,
         enter = expandVertically() + fadeIn(),
@@ -49,40 +46,41 @@ fun UpdateNoticeCard(
         modifier = modifier
     ) {
         if (version == null) return@AnimatedVisibility
-        Surface(
-            color = MaterialTheme.colorScheme.secondaryContainer,
-            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-            shape = RoundedCornerShape(16.dp),
-            tonalElevation = 4.dp,
+        val shape = RoundedCornerShape(14.dp)
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 6.dp)
+                .padding(horizontal = 8.dp, vertical = 4.dp)
+                .clip(shape)
+                .background(tokens.panel, shape)
+                .border(0.75.dp, tokens.hairlineStrong, shape)
+                .padding(horizontal = 14.dp, vertical = 12.dp)
         ) {
-            Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
-                Text(
-                    text = "Lucense $version is ready",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold
+            Text(
+                text = "Lucense $version is available",
+                fontSize = 14.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = tokens.textPrimary
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = "Installed: ${BuildConfig.VERSION_NAME}",
+                fontSize = 12.5.sp,
+                color = tokens.textTertiary
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                RefPrimaryButton(
+                    label = "Get update",
+                    icon = Icons.Rounded.SystemUpdate,
+                    onClick = onGetIt,
+                    height = 36.dp
                 )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = "You're on ${BuildConfig.VERSION_NAME}. New versions are published on GitHub.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
-                )
-                Spacer(Modifier.height(8.dp))
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Button(onClick = onGetIt) {
-                        Icon(Icons.Default.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Get it")
-                    }
-                    TextButton(onClick = onLater) { Text("Later") }
-                    TextButton(onClick = onSkip) { Text("Skip this version") }
-                }
+                TextButton(onClick = onLater) { Text("Later", color = tokens.textSecondary) }
+                TextButton(onClick = onSkip) { Text("Skip", color = tokens.textTertiary) }
             }
         }
     }

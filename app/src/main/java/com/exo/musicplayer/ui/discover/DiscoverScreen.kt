@@ -1,5 +1,7 @@
 package com.exo.musicplayer.ui.discover
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,13 +20,10 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Leaderboard
@@ -37,19 +36,12 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import com.exo.musicplayer.ui.theme.FrostedFieldBox
-import com.exo.musicplayer.ui.theme.glassTextFieldColors
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -66,9 +58,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.exo.musicplayer.ui.theme.LocalUiTokens
+import com.exo.musicplayer.ui.theme.RefIconCircle
+import com.exo.musicplayer.ui.theme.RefPillChip
+import com.exo.musicplayer.ui.theme.RefPrimaryButton
+import com.exo.musicplayer.ui.theme.RefSearchField
+import com.exo.musicplayer.ui.theme.RefSecondaryButton
+import com.exo.musicplayer.ui.theme.refCard
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.exo.musicplayer.data.discover.DiscoverArtist
 import com.exo.musicplayer.data.discover.DiscoverBrowser
@@ -177,38 +175,42 @@ fun DiscoverScreen(
 
     Column(modifier.fillMaxSize()) {
         if (page == DiscoverPage.Home) {
+            val tokens = LocalUiTokens.current
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 4.dp)
-                    .height(48.dp),
+                    .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     "Discover",
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = tokens.textPrimary,
                     modifier = Modifier.weight(1f)
                 )
-                IconButton(onClick = { if (showForYou) forYou.refresh() else viewModel.refresh() }) {
-                    Icon(Icons.Default.Refresh, "Look again")
-                }
+                RefIconCircle(
+                    icon = Icons.Default.Refresh,
+                    contentDescription = "Look again",
+                    onClick = { if (showForYou) forYou.refresh() else viewModel.refresh() },
+                    size = 34.dp
+                )
             }
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 2.dp),
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                FilterChip(
+                RefPillChip(
+                    label = "Explore",
                     selected = !showForYou,
-                    onClick = { showForYou = false },
-                    label = { Text("Explore") }
+                    onClick = { showForYou = false }
                 )
-                FilterChip(
+                RefPillChip(
+                    label = "Your YouTube",
                     selected = showForYou,
-                    onClick = { showForYou = true },
-                    label = { Text("Your YouTube") }
+                    onClick = { showForYou = true }
                 )
             }
         }
@@ -251,30 +253,15 @@ private fun HomePage(viewModel: DiscoverBrowser, genres: List<String>, shared: D
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 20.dp)) {
         item(key = "search") {
-            FrostedFieldBox(
+            RefSearchField(
+                value = search.query,
+                onValueChange = viewModel::setQuery,
+                placeholder = "A genre or an artist",
+                onSearch = { focus.clearFocus() },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-                shape = MaterialTheme.shapes.large
-            ) {
-                OutlinedTextField(
-                    value = search.query,
-                    onValueChange = viewModel::setQuery,
-                    placeholder = { Text("A genre or an artist") },
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                    trailingIcon = {
-                        if (search.query.isNotEmpty()) {
-                            IconButton(onClick = { viewModel.setQuery("") }) { Icon(Icons.Default.Close, "Clear") }
-                        }
-                    },
-                    singleLine = true,
-                    shape = MaterialTheme.shapes.large,
-                    colors = glassTextFieldColors(),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+            )
         }
 
         if (query.isNotEmpty()) {
@@ -420,26 +407,30 @@ private fun HomePage(viewModel: DiscoverBrowser, genres: List<String>, shared: D
 /** One of the three large buttons at the top of Discover. */
 @Composable
 private fun WayIn(icon: ImageVector, label: String, note: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Surface(
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-        shape = RoundedCornerShape(16.dp),
-        modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
+    val tokens = LocalUiTokens.current
+    Column(
+        modifier
+            .refCard(shape = RoundedCornerShape(14.dp), bg = tokens.elevated, border = tokens.hairline)
             .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 12.dp)
     ) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 12.dp)) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp))
-            Spacer(Modifier.height(8.dp))
-            Text(
-                label,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(note, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
+        Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = tokens.accent)
+        Spacer(Modifier.height(10.dp))
+        Text(
+            label,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = tokens.textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            note,
+            style = MaterialTheme.typography.labelSmall,
+            color = tokens.textTertiary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -462,39 +453,24 @@ private fun GenresPage(page: DiscoverPage.Genres, genres: List<String>, shared: 
             },
             shared = shared
         )
-        FrostedFieldBox(
+        RefSearchField(
+            value = filter,
+            onValueChange = { filter = it },
+            placeholder = "Filter: metal, wave, core…",
+            onSearch = { focus.clearFocus() },
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp),
-            shape = MaterialTheme.shapes.large
-        ) {
-            OutlinedTextField(
-                value = filter,
-                onValueChange = { filter = it },
-                placeholder = { Text("Filter: metal, wave, core…") },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                trailingIcon = {
-                    if (filter.isNotEmpty()) {
-                        IconButton(onClick = { filter = "" }) { Icon(Icons.Default.Close, "Clear") }
-                    }
-                },
-                singleLine = true,
-                shape = MaterialTheme.shapes.large,
-                colors = glassTextFieldColors(),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
+                .padding(horizontal = 16.dp, vertical = 6.dp)
+        )
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             items(families, key = { it }) { word ->
-                FilterChip(
+                RefPillChip(
+                    label = word,
                     selected = filter.trim().equals(word, ignoreCase = true),
-                    onClick = { filter = if (filter.trim().equals(word, ignoreCase = true)) "" else word },
-                    label = { Text(word) }
+                    onClick = { filter = if (filter.trim().equals(word, ignoreCase = true)) "" else word }
                 )
             }
         }
@@ -536,14 +512,12 @@ private fun GenrePage(name: String, viewModel: DiscoverBrowser, shared: Discover
                 Hint("Nobody on MusicBrainz has been filed under this genre yet, so there is no one to list.")
             }
             item(key = "nobody-youtube") {
-                FilledTonalButton(
+                RefSecondaryButton(
+                    label = "Search for it on YouTube",
+                    icon = Icons.Default.Search,
                     onClick = { shared.actions.onYouTube("$name music") },
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                ) {
-                    Icon(Icons.Default.Search, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Search for it on YouTube")
-                }
+                )
             }
         }
 
@@ -560,14 +534,12 @@ private fun GenrePage(name: String, viewModel: DiscoverBrowser, shared: Discover
             val fresh = state.fresh
             if (fresh == null) {
                 item(key = "fresh-ask") {
-                    OutlinedButton(
+                    RefSecondaryButton(
+                        label = "What's new in $name",
+                        icon = Icons.Default.NewReleases,
                         onClick = { viewModel.loadFreshIn(name) },
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
-                    ) {
-                        Icon(Icons.Default.NewReleases, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("What's new in $name", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
+                    )
                 }
             } else {
                 item(key = "fresh-title") { SectionTitle("New in $name", "The last year, from the artists below") }
@@ -661,14 +633,12 @@ private fun ArtistPage(artist: DiscoverArtist, viewModel: DiscoverBrowser, share
             }
         }
         item(key = "youtube") {
-            FilledTonalButton(
+            RefSecondaryButton(
+                label = "Search on YouTube",
+                icon = Icons.Default.Search,
                 onClick = { shared.actions.onYouTube(shown.name) },
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-            ) {
-                Icon(Icons.Default.Search, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Search on YouTube")
-            }
+            )
         }
 
         if (state.loading) item(key = "busy") { Busy("Looking up ${shown.name}…") }
@@ -776,15 +746,13 @@ private fun ReleasePage(release: DiscoverRelease, viewModel: DiscoverBrowser, sh
 
         if (state.tracks.isNotEmpty()) {
             item(key = "all") {
-                Button(
-                    onClick = { wanted.forEach(shared.actions.onDownload) },
+                RefPrimaryButton(
+                    label = DiscoverWords.downloadAll(wanted.size, state.tracks.size),
+                    icon = Icons.Default.Download,
                     enabled = wanted.isNotEmpty(),
+                    onClick = { wanted.forEach(shared.actions.onDownload) },
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
-                ) {
-                    Icon(Icons.Default.Download, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(DiscoverWords.downloadAll(wanted.size, state.tracks.size))
-                }
+                )
             }
             itemsIndexed(state.tracks, key = { index, track -> "track-$index-${track.id}" }) { index, track ->
                 SongRow(track, shared, showArtist = track.artist != release.artist, number = index + 1)
@@ -806,14 +774,14 @@ private fun ChartsPage(viewModel: DiscoverBrowser, shared: DiscoverShared) {
         if (chart.genres.isNotEmpty()) {
             item(key = "genres") {
                 LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(chart.genres, key = { it.first }) { (id, name) ->
-                        FilterChip(
+                        RefPillChip(
+                            label = name,
                             selected = id == chart.genreId,
-                            onClick = { if (id != chart.genreId) viewModel.loadChart(id) },
-                            label = { Text(name) }
+                            onClick = { if (id != chart.genreId) viewModel.loadChart(id) }
                         )
                     }
                 }
@@ -842,110 +810,110 @@ private fun ForYouPage(forYou: YouTubeForYou, shared: DiscoverShared) {
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 20.dp)) {
         item(key = "fy-head") {
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier
+            val tokens = LocalUiTokens.current
+            Column(
+                Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .refCard(shape = RoundedCornerShape(16.dp), bg = tokens.elevated, border = tokens.hairline)
+                    .padding(16.dp)
             ) {
-                Column(Modifier.padding(16.dp)) {
-                    Text(
-                        "From your YouTube",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "The songs among what YouTube suggests to the account you signed in with. " +
-                            "Each time it is read YouTube suggests something new.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    if (songs.isNotEmpty() || !state.signedOut) {
-                        Spacer(Modifier.height(10.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (songs.isNotEmpty()) {
-                                FilledTonalButton(
-                                    onClick = { shared.actions.onStreamYouTube("Your YouTube", songs.map { it.video }) }
-                                ) {
-                                    Icon(Icons.Default.PlayCircle, null, Modifier.size(18.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Stream all ${songs.size}")
-                                }
-                            }
-                            OutlinedButton(
-                                onClick = forYou::refresh,
-                                enabled = !state.busy && !state.signedOut
-                            ) {
-                                Icon(Icons.Default.Refresh, null, Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(if (state.busy) "Reading…" else "Look again")
-                            }
-                        }
-                    }
-                    when (state.stage) {
-                        ForYouStage.READING -> {
-                            Spacer(Modifier.height(8.dp))
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                                Spacer(Modifier.width(10.dp))
-                                Text(
-                                    "Reading your YouTube home page…",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                        ForYouStage.CHECKING -> {
-                            Spacer(Modifier.height(8.dp))
-                            val total = state.items.size
-                            Text(
-                                "Telling songs from the other videos… ${total - state.checking} of $total",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                Text(
+                    "From your YouTube",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = tokens.textPrimary
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "The songs among what YouTube suggests to the account you signed in with. " +
+                        "Each time it is read YouTube suggests something new.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.textTertiary
+                )
+                if (songs.isNotEmpty() || !state.signedOut) {
+                    Spacer(Modifier.height(12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (songs.isNotEmpty()) {
+                            RefPrimaryButton(
+                                label = "Stream all ${songs.size}",
+                                icon = Icons.Default.PlayCircle,
+                                onClick = { shared.actions.onStreamYouTube("Your YouTube", songs.map { it.video }) }
                             )
-                            Spacer(Modifier.height(6.dp))
-                            if (total > 0) {
-                                LinearProgressIndicator(
-                                    progress = { (total - state.checking).toFloat() / total },
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            } else {
-                                LinearProgressIndicator(Modifier.fillMaxWidth())
-                            }
                         }
-                        else -> Unit
-                    }
-                    if (state.signedOut) {
-                        Spacer(Modifier.height(10.dp))
-                        Text(
-                            YouTubeForYou.SIGNED_OUT,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        RefSecondaryButton(
+                            label = if (state.busy) "Reading…" else "Look again",
+                            icon = Icons.Default.Refresh,
+                            enabled = !state.busy && !state.signedOut,
+                            onClick = forYou::refresh
                         )
-                        Spacer(Modifier.height(10.dp))
-                        Button(onClick = shared.actions.onOpenYouTubeSignIn) {
-                            Icon(Icons.Default.Login, null, Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Sign in to YouTube")
-                        }
                     }
-                    state.problem?.let { problem ->
-                        Spacer(Modifier.height(10.dp))
-                        Text(
-                            problem,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error
-                        )
+                }
+                when (state.stage) {
+                    ForYouStage.READING -> {
                         Spacer(Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = forYou::refresh, enabled = !state.busy) {
-                                Text("Try again")
-                            }
-                            TextButton(onClick = shared.actions.onOpenYouTubeSignIn) {
-                                Text("YouTube sign-in…")
-                            }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = tokens.accent)
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                "Reading your YouTube home page…",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = tokens.textSecondary
+                            )
+                        }
+                    }
+                    ForYouStage.CHECKING -> {
+                        Spacer(Modifier.height(8.dp))
+                        val total = state.items.size
+                        Text(
+                            "Telling songs from the other videos… ${total - state.checking} of $total",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = tokens.textSecondary
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        if (total > 0) {
+                            LinearProgressIndicator(
+                                progress = { (total - state.checking).toFloat() / total },
+                                modifier = Modifier.fillMaxWidth(),
+                                color = tokens.accent,
+                                trackColor = tokens.panel
+                            )
+                        } else {
+                            LinearProgressIndicator(
+                                modifier = Modifier.fillMaxWidth(),
+                                color = tokens.accent,
+                                trackColor = tokens.panel
+                            )
+                        }
+                    }
+                    else -> Unit
+                }
+                if (state.signedOut) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        YouTubeForYou.SIGNED_OUT,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = tokens.textSecondary
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    RefPrimaryButton(
+                        label = "Sign in to YouTube",
+                        icon = Icons.Default.Login,
+                        onClick = shared.actions.onOpenYouTubeSignIn
+                    )
+                }
+                state.problem?.let { problem ->
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        problem,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        RefSecondaryButton(label = "Try again", enabled = !state.busy, onClick = forYou::refresh)
+                        TextButton(onClick = shared.actions.onOpenYouTubeSignIn) {
+                            Text("YouTube sign-in…", color = tokens.accent)
                         }
                     }
                 }
@@ -1014,65 +982,62 @@ private fun MixRow(
     forYou: YouTubeForYou,
     shared: DiscoverShared
 ) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = RoundedCornerShape(14.dp),
-        modifier = Modifier
+    val tokens = LocalUiTokens.current
+    Row(
+        Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 4.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .refCard(shape = RoundedCornerShape(14.dp), bg = tokens.elevated, border = tokens.hairline)
             .clickable { if (opened == null) forYou.openMix(mix) else forYou.closeMix(mix) }
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
+        Box(
+            Modifier
+                .size(44.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(tokens.panel),
+            contentAlignment = Alignment.Center
         ) {
-            Surface(
-                color = MaterialTheme.colorScheme.secondaryContainer,
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.size(44.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        Icons.Default.Radio,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    mix.title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    when {
-                        opened == null -> "Tap to see its songs"
-                        opened.loading -> "Reading the mix…"
-                        opened.problem != null -> opened.problem!!
-                        else -> "${opened.songs.size} songs · tap to fold away"
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            val songs = opened?.songs.orEmpty()
-            if (songs.isNotEmpty()) {
-                FilledTonalButton(
-                    onClick = { shared.actions.onStreamYouTube(mix.title, songs.map { it.video }) }
-                ) {
-                    Text("Stream it")
-                }
-            } else if (opened?.loading == true) {
-                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-            }
+            Icon(
+                Icons.Default.Radio,
+                contentDescription = null,
+                tint = tokens.accent,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                mix.title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = tokens.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                when {
+                    opened == null -> "Tap to see its songs"
+                    opened.loading -> "Reading the mix…"
+                    opened.problem != null -> opened.problem!!
+                    else -> "${opened.songs.size} songs · tap to fold away"
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = tokens.textTertiary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        val songs = opened?.songs.orEmpty()
+        if (songs.isNotEmpty()) {
+            RefSecondaryButton(
+                label = "Stream",
+                height = 34.dp,
+                onClick = { shared.actions.onStreamYouTube(mix.title, songs.map { it.video }) }
+            )
+        } else if (opened?.loading == true) {
+            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = tokens.accent)
         }
     }
 }
@@ -1084,6 +1049,7 @@ private fun ForYouVideoRow(
     note: String? = null,
     indented: Boolean = false
 ) {
+    val tokens = LocalUiTokens.current
     val video = item.video
     val key = "yt:${video.id}"
     val queued = shared.queued[key]
@@ -1100,7 +1066,7 @@ private fun ForYouVideoRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { shared.actions.onPreviewYouTube(video) }
-            .padding(start = if (indented) 32.dp else 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+            .padding(start = if (indented) 32.dp else 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Picture(thumb, item.title, 48.dp, round = false)
@@ -1109,8 +1075,8 @@ private fun ForYouVideoRow(
             Text(
                 item.title.ifBlank { video.title },
                 style = MaterialTheme.typography.bodyMedium,
-                fontWeight = if (playing) FontWeight.SemiBold else FontWeight.Normal,
-                color = if (playing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                fontWeight = if (playing) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (playing) tokens.accent else tokens.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -1118,7 +1084,7 @@ private fun ForYouVideoRow(
                 Text(
                     subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = tokens.textTertiary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1127,7 +1093,7 @@ private fun ForYouVideoRow(
                 Text(
                     note,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = tokens.textTertiary,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1135,9 +1101,9 @@ private fun ForYouVideoRow(
         }
         IconButton(onClick = { shared.actions.onPreviewYouTube(video) }) {
             when {
-                loading -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                playing -> Icon(Icons.Default.Stop, "Stop preview", tint = MaterialTheme.colorScheme.primary)
-                else -> Icon(Icons.Default.PlayArrow, "Preview")
+                loading -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = tokens.accent)
+                playing -> Icon(Icons.Default.Stop, "Stop preview", tint = tokens.accent)
+                else -> Icon(Icons.Default.PlayArrow, "Preview", tint = tokens.textSecondary)
             }
         }
         IconButton(
@@ -1145,13 +1111,13 @@ private fun ForYouVideoRow(
             enabled = queued == null || queued == QueuedDownload.FAILED
         ) {
             when (queued) {
-                QueuedDownload.WAITING -> Icon(Icons.Default.Schedule, "Queued for download")
-                QueuedDownload.DOWNLOADING -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                QueuedDownload.WAITING -> Icon(Icons.Default.Schedule, "Queued for download", tint = tokens.textTertiary)
+                QueuedDownload.DOWNLOADING -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = tokens.accent)
                 QueuedDownload.DONE, QueuedDownload.ALREADY_SAVED ->
-                    Icon(Icons.Default.CheckCircle, "In library", tint = MaterialTheme.colorScheme.primary)
+                    Icon(Icons.Default.CheckCircle, "In library", tint = tokens.accent)
                 QueuedDownload.FAILED ->
                     Icon(Icons.Default.ErrorOutline, "Retry download", tint = MaterialTheme.colorScheme.error)
-                null -> Icon(Icons.Default.Download, "Download")
+                null -> Icon(Icons.Default.Download, "Download", tint = tokens.textSecondary)
             }
         }
     }
@@ -1169,46 +1135,49 @@ private fun DownloadStrip(download: DownloadUiState, queued: Map<String, QueuedD
     val running = queued.values.any { it == QueuedDownload.DOWNLOADING }
     if (!running && waiting == 0) return
 
-    Surface(
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-        modifier = Modifier
+    val tokens = LocalUiTokens.current
+    Column(
+        Modifier
             .fillMaxWidth()
+            .background(tokens.elevated)
             .clickable(onClick = onOpen)
     ) {
-        Column {
-            Row(
-                Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(Icons.Default.Download, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        download.title ?: download.stage.ifBlank { "Downloading…" },
-                        style = MaterialTheme.typography.labelLarge,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        buildString {
-                            append(download.stage.ifBlank { "Downloading…" })
-                            if (waiting > 0) append(" · $waiting waiting")
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-            if (download.percent > 0f) {
-                LinearProgressIndicator(
-                    progress = { download.percent / 100f },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(2.dp)
+        HorizontalDivider(color = tokens.hairline)
+        Row(
+            Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Icons.Default.Download, null, Modifier.size(18.dp), tint = tokens.accent)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    download.title ?: download.stage.ifBlank { "Downloading…" },
+                    style = MaterialTheme.typography.labelLarge,
+                    color = tokens.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    buildString {
+                        append(download.stage.ifBlank { "Downloading…" })
+                        if (waiting > 0) append(" · $waiting waiting")
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = tokens.textTertiary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
+        }
+        if (download.percent > 0f) {
+            LinearProgressIndicator(
+                progress = { download.percent / 100f },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(2.dp),
+                color = tokens.accent,
+                trackColor = tokens.panel
+            )
         }
     }
 }

@@ -1,12 +1,21 @@
 package com.exo.musicplayer.data.youtube
 
+import androidx.media3.common.C
 import androidx.media3.common.MimeTypes
 import android.content.Context
+import android.net.Uri
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -57,6 +66,9 @@ class YouTubePreviewPlayer(
     private var job: Job? = null
     private var ticker: Job? = null
     private var activeClipDurationSec: Int = 0
+    private var activeClip: LongRange? = null
+    private var activeFallback: (suspend (String) -> String?)? = null
+    private var retriedKey: String? = null
 
     /**
      * Starts previewing what [key] names, or acts on it if it is already the
@@ -71,6 +83,8 @@ class YouTubePreviewPlayer(
         found: () -> PreviewLabel? = { null },
         /** Only this stretch, in milliseconds: the trimmer's preview of a cut. */
         clip: LongRange? = null,
+        /** Optional one-shot recovery when ExoPlayer receives HTTP 4xx/5xx from a cached/fast-path stream. */
+        onBadHttpStatus: (suspend (String) -> String?)? = null,
         resolve: suspend (String) -> String?
     ) {
         val current = _state.value
@@ -78,7 +92,7 @@ class YouTubePreviewPlayer(
             if (current.paused) pauseOrResume() else stop()
             return
         }
-        start(key, label, found, clip, resolve)
+        start(key, label, found, clip, onBadHttpStatus, resolve)
     }
 
     /** How far into what is playing it is, in milliseconds; from the start of the clip when there is one. */
@@ -89,11 +103,15 @@ class YouTubePreviewPlayer(
         label: PreviewLabel?,
         found: () -> PreviewLabel?,
         clip: LongRange?,
+        onBadHttpStatus: (suspend (String) -> String?)?,
         resolve: suspend (String) -> String?
     ) {
         job?.cancel()
         stopTicker()
         releasePlayback()
+        retriedKey = null
+        activeClip = clip
+        activeFallback = onBadHttpStatus
         activeClipDurationSec = clip?.let { ((it.last - it.first) / 1000L).toInt().coerceAtLeast(1) } ?: 0
 
         _state.value = PreviewState(
@@ -124,7 +142,14 @@ class YouTubePreviewPlayer(
             // so the timer never sits frozen at 0:00 before audio is actually ready.
             _state.value = _state.value.copy(label = named)
 
+            val httpFactory = DefaultHttpDataSource.Factory()
+                .setAllowCrossProtocolRedirects(true)
+                .setConnectTimeoutMs(10_000)
+                .setReadTimeoutMs(12_000)
+            val dataFactory = CappedRangeDataSource.Factory(DefaultDataSource.Factory(context, httpFactory))
+
             val active = player ?: ExoPlayer.Builder(context)
+                .setMediaSourceFactory(DefaultMediaSourceFactory(dataFactory))
                 .setLoadControl(
                     // Snappy preview startup: begin playback after 250 ms buffered (500 ms after rebuffer).
                     DefaultLoadControl.Builder()
@@ -194,11 +219,37 @@ class YouTubePreviewPlayer(
                         }
                     }
 
-                    override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                    override fun onPlayerError(error: PlaybackException) {
                         stopTicker()
                         val now = _state.value
+                        val id = now.videoId
+                        val fallback = activeFallback
+                        if (error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS &&
+                            id != null &&
+                            retriedKey != id &&
+                            fallback != null
+                        ) {
+                            retriedKey = id
+                            _state.value = now.copy(loading = true, playing = false, error = null)
+                            val clipCopy = activeClip
+                            job?.cancel()
+                            job = scope.launch {
+                                val fresh = runCatching { fallback(id) }.getOrNull()
+                                if (_state.value.videoId != id) return@launch
+                                if (fresh != null) {
+                                    playUrl(built, fresh, clipCopy)
+                                } else {
+                                    _state.value = PreviewState(
+                                        videoId = id,
+                                        error = "Playback failed: ${error.errorCodeName}",
+                                        label = _state.value.label
+                                    )
+                                }
+                            }
+                            return
+                        }
                         _state.value = PreviewState(
-                            videoId = now.videoId,
+                            videoId = id,
                             // Signed URLs expire, and a stale one fails here
                             // rather than at resolution time.
                             error = "Playback failed: ${error.errorCodeName}",
@@ -209,26 +260,30 @@ class YouTubePreviewPlayer(
                 player = built
             }
 
-            active.setMediaItem(
-                MediaItem.Builder()
-                    .setUri(url)
-                    .apply {
-                        // SoundCloud hands out HLS playlists, which aren't always named for it.
-                        if (".m3u8" in url) setMimeType(MimeTypes.APPLICATION_M3U8)
-                        if (clip != null) {
-                            setClippingConfiguration(
-                                MediaItem.ClippingConfiguration.Builder()
-                                    .setStartPositionMs(clip.first)
-                                    .setEndPositionMs(clip.last)
-                                    .build()
-                            )
-                        }
-                    }
-                    .build()
-            )
-            active.prepare()
-            active.play()
+            playUrl(active, url, clip)
         }
+    }
+
+    private fun playUrl(active: ExoPlayer, url: String, clip: LongRange?) {
+        active.setMediaItem(
+            MediaItem.Builder()
+                .setUri(url)
+                .apply {
+                    // SoundCloud hands out HLS playlists, which aren't always named for it.
+                    if (".m3u8" in url) setMimeType(MimeTypes.APPLICATION_M3U8)
+                    if (clip != null) {
+                        setClippingConfiguration(
+                            MediaItem.ClippingConfiguration.Builder()
+                                .setStartPositionMs(clip.first)
+                                .setEndPositionMs(clip.last)
+                                .build()
+                        )
+                    }
+                }
+                .build()
+        )
+        active.prepare()
+        active.play()
     }
 
     private fun resolveDurationSeconds(built: ExoPlayer): Int {
@@ -285,6 +340,9 @@ class YouTubePreviewPlayer(
         job = null
         stopTicker()
         activeClipDurationSec = 0
+        activeClip = null
+        activeFallback = null
+        retriedKey = null
         releasePlayback()
         _state.value = PreviewState()
     }
@@ -305,5 +363,78 @@ class YouTubePreviewPlayer(
         stop()
         runCatching { player?.release() }
         player = null
+    }
+}
+
+/**
+ * Strips [YouTubeInnertube.CAP_FRAGMENT_PREFIX] from preview URLs and clamps HTTP byte reads to
+ * that verified byte boundary so YouTube `IOS` preview streams never ask past the PO-token-free window.
+ */
+@androidx.annotation.OptIn(UnstableApi::class)
+private class CappedRangeDataSource(private val upstream: DataSource) : DataSource {
+
+    class Factory(private val upstreamFactory: DataSource.Factory) : DataSource.Factory {
+        override fun createDataSource(): DataSource = CappedRangeDataSource(upstreamFactory.createDataSource())
+    }
+
+    private var endedAtCap = false
+    private var openedUpstream = false
+    private var currentUri: Uri? = null
+
+    override fun addTransferListener(transferListener: TransferListener) {
+        upstream.addTransferListener(transferListener)
+    }
+
+    override fun open(dataSpec: DataSpec): Long {
+        val raw = dataSpec.uri.toString()
+        val markerIdx = raw.indexOf(YouTubeInnertube.CAP_FRAGMENT_PREFIX)
+        if (markerIdx < 0) {
+            endedAtCap = false
+            openedUpstream = true
+            currentUri = dataSpec.uri
+            return upstream.open(dataSpec)
+        }
+        val cap = raw.substring(markerIdx + YouTubeInnertube.CAP_FRAGMENT_PREFIX.length).toLongOrNull()
+        val cleanUri = Uri.parse(raw.substring(0, markerIdx))
+        currentUri = cleanUri
+        if (cap == null || cap <= 0L) {
+            endedAtCap = false
+            openedUpstream = true
+            return upstream.open(dataSpec.buildUpon().setUri(cleanUri).build())
+        }
+        if (dataSpec.position >= cap) {
+            endedAtCap = true
+            openedUpstream = false
+            return 0L
+        }
+        val remaining = cap - dataSpec.position
+        val clampedLength = if (dataSpec.length == C.LENGTH_UNSET.toLong()) {
+            remaining
+        } else {
+            minOf(dataSpec.length, remaining)
+        }
+        endedAtCap = false
+        openedUpstream = true
+        return upstream.open(
+            dataSpec.buildUpon()
+                .setUri(cleanUri)
+                .setLength(clampedLength)
+                .build()
+        )
+    }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
+        if (endedAtCap) C.RESULT_END_OF_INPUT else upstream.read(buffer, offset, length)
+
+    override fun getUri(): Uri? = currentUri ?: upstream.uri
+
+    override fun getResponseHeaders(): Map<String, List<String>> = upstream.responseHeaders
+
+    override fun close() {
+        val hadUpstream = openedUpstream
+        endedAtCap = false
+        openedUpstream = false
+        currentUri = null
+        if (hadUpstream) upstream.close()
     }
 }

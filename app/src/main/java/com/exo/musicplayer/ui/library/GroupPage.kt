@@ -20,10 +20,10 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -32,18 +32,14 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
-import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
-import androidx.compose.material.icons.automirrored.filled.QueueMusic
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -56,15 +52,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.exo.musicplayer.data.art.CoverColour
 import com.exo.musicplayer.data.db.Track
 import com.exo.musicplayer.data.library.GroupKeys
@@ -73,13 +71,15 @@ import com.exo.musicplayer.ui.TrackGroup
 import com.exo.musicplayer.ui.common.ArtworkLarge
 import com.exo.musicplayer.ui.common.FastScrollThumb
 import com.exo.musicplayer.ui.common.TrackRow
+import com.exo.musicplayer.ui.theme.LocalUiTokens
+import com.exo.musicplayer.ui.theme.RefIconCircle
+import com.exo.musicplayer.ui.theme.RefPrimaryButton
+import com.exo.musicplayer.ui.theme.RefSecondaryButton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private val BAR_HEIGHT = 56.dp
-private val NEUTRAL_BANNER = Color(0xFF44444E)
-
-private fun shade(colour: Color): Color = lerp(colour, Color.Black, 0.35f)
+private val BAR_HEIGHT = 54.dp
+private val NEUTRAL_BANNER = Color(0xFF282830)
 
 private val bannerCache = object : LinkedHashMap<String, Color>(64, 0.75f, true) {
     override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Color>?) = size > 200
@@ -122,10 +122,9 @@ private fun rememberBannerColour(group: TrackGroup): Color {
 }
 
 /**
- * Full album or artist page matching desktop's GroupPage: cover-tinted banner,
- * circular cover for artists / rounded for albums, tappable artist credits,
- * Play/Pause + Shuffle + queue/playlist actions, artist's albums carousel,
- * and track list with tappable artist/album links.
+ * Album / Artist detail hero page matching the reference entity layout:
+ * large centered artwork over ambient gradient, bold title, credits, Play & Shuffle
+ * pill CTA row, optional albums carousel, and borderless track list.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -146,6 +145,7 @@ fun GroupPage(
     onToggleSelect: (Track) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val tokens = LocalUiTokens.current
     val group = page.group
     val isAlbum = page.isAlbum
     val songs = group.tracks
@@ -170,134 +170,152 @@ fun GroupPage(
         }
     }
 
-    Box(modifier.fillMaxSize()) {
+    Box(modifier.fillMaxSize().background(tokens.canvas)) {
         LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
             item(key = "hero") {
-                val coverShape = if (isAlbum) RoundedCornerShape(12.dp) else CircleShape
+                val coverShape = if (isAlbum) RoundedCornerShape(14.dp) else CircleShape
                 Column(
-                    Modifier
+                    modifier = Modifier
                         .fillMaxWidth()
                         .onSizeChanged { heroHeight = it.height }
-                        .background(Brush.verticalGradient(listOf(banner, shade(banner))))
-                        .padding(start = 20.dp, end = 20.dp, top = BAR_HEIGHT + 8.dp, bottom = 20.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        ArtworkLarge(
-                            track = group.cover,
-                            modifier = Modifier
-                                .size(132.dp)
-                                .clip(coverShape)
+                        .background(
+                            Brush.verticalGradient(
+                                0f to banner.copy(alpha = if (tokens.isDark) 0.55f else 0.28f),
+                                1f to tokens.canvas
+                            )
                         )
-                        Spacer(Modifier.width(16.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                text = if (isAlbum) GroupKeys.releaseKind(group.name) else "Artist",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color.White.copy(alpha = 0.88f)
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                text = group.name,
-                                style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = Color.White,
-                                maxLines = 3,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Spacer(Modifier.height(6.dp))
-                            if (isAlbum) {
-                                val credits = page.credits.ifEmpty { listOf("Unknown artist" to null) }
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                    verticalArrangement = Arrangement.Center
-                                ) {
-                                    credits.forEachIndexed { idx, (name, key) ->
-                                        if (idx > 0) {
-                                            Text(", ", style = MaterialTheme.typography.bodyMedium, color = Color.White)
-                                        }
-                                        Text(
-                                            text = name,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color.White,
-                                            textDecoration = if (key != null) TextDecoration.Underline else null,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = if (key != null) {
-                                                Modifier
-                                                    .clip(RoundedCornerShape(4.dp))
-                                                    .clickable { onOpenArtist(key) }
-                                                    .padding(vertical = 2.dp)
-                                            } else {
-                                                Modifier
-                                            }
-                                        )
+                        .padding(start = 16.dp, end = 16.dp, top = BAR_HEIGHT + 8.dp, bottom = 14.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    ArtworkLarge(
+                        track = group.cover,
+                        shape = coverShape,
+                        elevated = false,
+                        modifier = Modifier
+                            .widthIn(max = 240.dp)
+                            .fillMaxWidth(0.64f)
+                            .aspectRatio(1f)
+                            .shadow(20.dp, coverShape, ambientColor = Color.Black.copy(alpha = 0.55f))
+                    )
+                    Spacer(Modifier.height(18.dp))
+                    Text(
+                        text = if (isAlbum) GroupKeys.releaseKind(group.name).uppercase() else "ARTIST",
+                        color = tokens.textTertiary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.2.sp
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = group.name,
+                        color = tokens.textPrimary,
+                        fontSize = 24.sp,
+                        lineHeight = 29.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = (-0.5).sp,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (isAlbum) {
+                        Spacer(Modifier.height(4.dp))
+                        val credits = page.credits.ifEmpty { listOf("Unknown Artist" to null) }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally),
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            credits.forEachIndexed { idx, (name, key) ->
+                                if (idx > 0) {
+                                    Text(", ", fontSize = 14.sp, color = tokens.textSecondary)
+                                }
+                                Text(
+                                    text = name,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (key != null) tokens.accent else tokens.textSecondary,
+                                    textDecoration = if (key != null) TextDecoration.Underline else null,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = if (key != null) {
+                                        Modifier
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .clickable { onOpenArtist(key) }
+                                            .padding(horizontal = 2.dp, vertical = 2.dp)
+                                    } else {
+                                        Modifier
                                     }
-                                }
+                                )
                             }
-                            val totalMs = songs.sumOf { it.durationMs }
-                            val counts = buildList {
-                                if (isAlbum) {
-                                    group.year?.let { add(it.toString()) }
-                                } else if (page.albums.isNotEmpty()) {
-                                    add(count(page.albums.size, "album"))
-                                }
-                                add(count(songs.size, "song"))
-                                if (totalMs > 0L) add(GroupKeys.lengthInWords(totalMs))
-                            }.joinToString("  •  ")
-                            Text(
-                                text = counts,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color.White.copy(alpha = 0.78f),
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
                         }
                     }
+                    Spacer(Modifier.height(4.dp))
+                    val totalMs = songs.sumOf { it.durationMs }
+                    val counts = buildList {
+                        if (isAlbum) {
+                            group.year?.let { add(it.toString()) }
+                        } else if (page.albums.isNotEmpty()) {
+                            add(count(page.albums.size, "album"))
+                        }
+                        add(count(songs.size, "song"))
+                        if (totalMs > 0L) add(GroupKeys.lengthInWords(totalMs))
+                    }.joinToString(" · ")
+                    Text(
+                        text = counts,
+                        fontSize = 13.sp,
+                        color = tokens.textTertiary,
+                        textAlign = TextAlign.Center
+                    )
                 }
             }
 
             item(key = "actions") {
-                Row(
-                    Modifier
+                Column(
+                    modifier = Modifier
                         .fillMaxWidth()
-                        .background(Brush.verticalGradient(listOf(shade(banner).copy(alpha = 0.45f), Color.Transparent)))
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Button(
-                        onClick = onBigPlay,
-                        contentPadding = PaddingValues(horizontal = 18.dp),
-                        modifier = Modifier.heightIn(min = 48.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Icon(
-                            if (playingHere && isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp)
+                        RefPrimaryButton(
+                            label = if (playingHere && isPlaying) "Pause" else "Play",
+                            icon = if (playingHere && isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            onClick = onBigPlay,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
                         )
-                        Spacer(Modifier.width(6.dp))
-                        Text(if (playingHere && isPlaying) "Pause" else "Play")
+                        RefSecondaryButton(
+                            label = "Shuffle",
+                            icon = Icons.Rounded.Shuffle,
+                            onClick = { onShuffle(songs) },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        )
                     }
-                    Spacer(Modifier.width(8.dp))
-                    OutlinedButton(
-                        onClick = { onShuffle(songs) },
-                        contentPadding = PaddingValues(horizontal = 14.dp),
-                        modifier = Modifier.heightIn(min = 48.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
                     ) {
-                        Icon(Icons.Default.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Shuffle")
-                    }
-                    Spacer(Modifier.weight(1f))
-                    IconButton(onClick = { onPlayNext(songs) }, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.AutoMirrored.Filled.PlaylistPlay, contentDescription = "Play next")
-                    }
-                    IconButton(onClick = { onAddToQueue(songs) }, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = "Add to queue")
-                    }
-                    IconButton(onClick = { onAddToPlaylist(songs) }, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.AutoMirrored.Filled.PlaylistAdd, contentDescription = "Add to playlist")
+                        RefIconCircle(
+                            icon = Icons.AutoMirrored.Rounded.PlaylistPlay,
+                            contentDescription = "Play next",
+                            onClick = { onPlayNext(songs) },
+                            size = 36.dp
+                        )
+                        RefIconCircle(
+                            icon = Icons.AutoMirrored.Rounded.QueueMusic,
+                            contentDescription = "Add to queue",
+                            onClick = { onAddToQueue(songs) },
+                            size = 36.dp
+                        )
+                        RefIconCircle(
+                            icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                            contentDescription = "Add to playlist",
+                            onClick = { onAddToPlaylist(songs) },
+                            size = 36.dp
+                        )
                     }
                 }
             }
@@ -306,9 +324,10 @@ fun GroupPage(
                 item(key = "albums-heading") {
                     Text(
                         text = "Albums",
-                        style = MaterialTheme.typography.titleMedium,
+                        color = tokens.textPrimary,
+                        fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 8.dp)
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp)
                     )
                 }
                 item(key = "albums-row") {
@@ -319,25 +338,29 @@ fun GroupPage(
                         items(page.albums, key = { it.key }) { album ->
                             Column(
                                 Modifier
-                                    .width(136.dp)
+                                    .width(132.dp)
                                     .clip(RoundedCornerShape(10.dp))
                                     .clickable { onOpenAlbum(album.key) }
-                                    .padding(4.dp)
                             ) {
-                                ArtworkLarge(track = album.cover, modifier = Modifier.aspectRatio(1f))
+                                ArtworkLarge(
+                                    track = album.cover,
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.aspectRatio(1f)
+                                )
                                 Spacer(Modifier.height(6.dp))
                                 Text(
                                     text = album.name,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = tokens.textPrimary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = listOfNotNull(album.year?.toString(), count(album.tracks.size, "song"))
-                                        .joinToString(" • "),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        .joinToString(" · "),
+                                    fontSize = 12.5.sp,
+                                    color = tokens.textTertiary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -348,9 +371,10 @@ fun GroupPage(
                 item(key = "songs-heading") {
                     Text(
                         text = "Songs",
-                        style = MaterialTheme.typography.titleMedium,
+                        color = tokens.textPrimary,
+                        fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 4.dp)
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 6.dp)
                     )
                 }
             }
@@ -364,7 +388,7 @@ fun GroupPage(
                     isSelected = track.id in selectedIds,
                     onLongPress = { onToggleSelect(track) },
                     number = if (isAlbum) track.trackNumber ?: (index + 1) else null,
-                    artSize = 44.dp,
+                    artSize = 46.dp,
                     subtitleAlbum = !isAlbum
                 )
             }
@@ -378,9 +402,8 @@ fun GroupPage(
                 .padding(top = BAR_HEIGHT)
         )
 
-        // Floating / sticky top bar matching desktop GroupPage.TopBar
         val topFill by animateColorAsState(
-            if (barSolid) shade(banner) else Color.Transparent,
+            if (barSolid) tokens.surface.copy(alpha = 0.94f) else Color.Transparent,
             tween(180),
             label = "groupTopBar"
         )
@@ -389,25 +412,25 @@ fun GroupPage(
                 .fillMaxWidth()
                 .height(BAR_HEIGHT)
                 .background(topFill)
-                .padding(horizontal = 4.dp),
+                .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
-                Box(
-                    Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = if (barSolid) 0f else 0.35f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back",
-                        tint = Color.White,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(if (barSolid) tokens.glassCircleBg else Color.Black.copy(alpha = 0.45f))
+                    .clickable(onClick = onBack),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = "Back",
+                    tint = if (barSolid) tokens.textPrimary else Color.White,
+                    modifier = Modifier.size(19.dp)
+                )
             }
+            Spacer(Modifier.width(10.dp))
             AnimatedVisibility(
                 visible = barSolid,
                 enter = fadeIn(tween(150)),
@@ -417,20 +440,19 @@ fun GroupPage(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = group.name,
-                        style = MaterialTheme.typography.titleMedium,
+                        fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White,
+                        color = tokens.textPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
-                    IconButton(onClick = onBigPlay, modifier = Modifier.size(48.dp)) {
-                        Icon(
-                            if (playingHere && isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            contentDescription = if (playingHere && isPlaying) "Pause" else "Play",
-                            tint = Color.White
-                        )
-                    }
+                    RefIconCircle(
+                        icon = if (playingHere && isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = if (playingHere && isPlaying) "Pause" else "Play",
+                        onClick = onBigPlay,
+                        size = 34.dp
+                    )
                 }
             }
         }

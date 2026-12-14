@@ -8,12 +8,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
 
 data class ThemeState(
-    val palette: AppPalette = AppPalette.MIDNIGHT,
-    val mode: ThemeMode = ThemeMode.SYSTEM,
+    val palette: AppPalette = AppPalette.OBSIDIAN,
+    val mode: ThemeMode = ThemeMode.DARK,
     val dynamicColor: Boolean = false,
-    val stars: Boolean = true,
-    /** The moving background, as on Windows. */
-    val backdrop: BackdropStyle = BackdropStyle.STARS,
+    val stars: Boolean = false,
+    /** The moving background, off by default in the obsidian UI. */
+    val backdrop: BackdropStyle = BackdropStyle.NONE,
     val reactiveMode: ReactiveMode = ReactiveMode.BALL,
     val reactiveIntensity: ReactiveIntensity = ReactiveIntensity.BALANCED,
     /** When the wallpaper was last set, so a new picture reloads; 0 for none. */
@@ -59,7 +59,24 @@ class ThemeSettings(context: Context) {
     private val appContext = context.applicationContext
 
     private val prefs =
-        appContext.getSharedPreferences("appearance", Context.MODE_PRIVATE)
+        appContext.getSharedPreferences("appearance", Context.MODE_PRIVATE).also { p ->
+            if (!p.getBoolean(KEY_UI_V2_MIGRATED, false)) {
+                val savedPalette = p.getString(KEY_PALETTE, null)
+                val savedBackdrop = p.getString(KEY_BACKDROP, null)
+                val isLegacyDefault = savedPalette == null || savedPalette == AppPalette.MIDNIGHT.name
+                p.edit().apply {
+                    putBoolean(KEY_UI_V2_MIGRATED, true)
+                    if (isLegacyDefault) {
+                        putString(KEY_PALETTE, AppPalette.OBSIDIAN.name)
+                        if (!p.contains(KEY_MODE)) putString(KEY_MODE, ThemeMode.DARK.name)
+                        if (savedBackdrop == null || savedBackdrop == BackdropStyle.STARS.name) {
+                            putString(KEY_BACKDROP, BackdropStyle.NONE.name)
+                            putBoolean(KEY_STARS, false)
+                        }
+                    }
+                }.apply()
+            }
+        }
 
     /** Lucense's own copy of the wallpaper, so moving or deleting the original doesn't lose it. */
     val wallpaperFile: File get() = File(appContext.filesDir, "wallpaper.img")
@@ -67,7 +84,7 @@ class ThemeSettings(context: Context) {
     private val _state = MutableStateFlow(
         ThemeState(
             palette = AppPalette.fromName(prefs.getString(KEY_PALETTE, null)),
-            mode = ThemeMode.fromName(prefs.getString(KEY_MODE, null)),
+            mode = prefs.getString(KEY_MODE, null)?.let { ThemeMode.fromName(it) } ?: ThemeMode.DARK,
             dynamicColor = prefs.getBoolean(KEY_DYNAMIC, false),
             stars = prefs.getBoolean(
                 KEY_STARS,
@@ -217,5 +234,6 @@ class ThemeSettings(context: Context) {
         const val KEY_CUSTOM_TERTIARY = "custom_tertiary"
         const val KEY_CUSTOM_BUTTON = "custom_button"
         const val KEY_BACKDROP_COLOR = "backdrop_color"
+        const val KEY_UI_V2_MIGRATED = "ui_v2_obsidian_migrated"
     }
 }

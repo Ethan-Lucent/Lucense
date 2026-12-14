@@ -1,10 +1,8 @@
 package com.exo.musicplayer.ui.settings
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,27 +12,25 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.exo.musicplayer.compat.AudioDeviceConnectAction
 import com.exo.musicplayer.compat.AudioDeviceDisconnectAction
 import com.exo.musicplayer.playback.InterruptionBehavior
 import com.exo.musicplayer.playback.InterruptionState
+import com.exo.musicplayer.ui.theme.LocalUiTokens
+import com.exo.musicplayer.ui.theme.RefGroupedSection
+import com.exo.musicplayer.ui.theme.RefIconCircle
+import com.exo.musicplayer.ui.theme.RefPillChip
 
 @Composable
 fun SoundScreen(
@@ -46,194 +42,108 @@ fun SoundScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val tokens = LocalUiTokens.current
     Column(
         modifier
             .fillMaxSize()
+            .background(tokens.canvas)
             .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp)
     ) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(start = 8.dp, end = 20.dp, top = 8.dp),
+                .padding(top = 12.dp, bottom = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-            }
+            RefIconCircle(
+                icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                contentDescription = "Back",
+                onClick = onBack,
+                size = 36.dp
+            )
+            Spacer(Modifier.width(12.dp))
             Text(
                 text = "Sound",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.SemiBold
+                color = tokens.textPrimary,
+                fontSize = 26.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = (-0.5).sp
             )
         }
 
-        Text(
-            text = "When something else needs the speaker",
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 10.dp)
-        )
-
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            InterruptionBehavior.entries.forEach { behavior ->
-                Chip(
-                    label = behavior.label,
-                    selected = interruption.behavior == behavior,
-                    onClick = { onInterruption(behavior) },
-                    modifier = Modifier.weight(1f)
-                )
+        RefGroupedSection(label = "When other audio plays") {
+            Column(Modifier.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    InterruptionBehavior.entries.forEach { behavior ->
+                        RefPillChip(
+                            label = behavior.label,
+                            selected = interruption.behavior == behavior,
+                            onClick = { onInterruption(behavior) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+                Text(interruption.behavior.description, fontSize = 13.sp, color = tokens.textTertiary)
             }
         }
 
-        Text(
-            text = interruption.behavior.description,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
-        )
-
-        Text(
-            text = "Calls",
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 6.dp)
-        )
-
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clickable { onPlayDuringCalls(!interruption.playDuringCalls) }
-                .padding(horizontal = 20.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("Play during calls", style = MaterialTheme.typography.bodyLarge)
-                Text(
-                    "A call starting always silences the music. This only controls " +
-                        "whether you can start a song while already on a call, which " +
-                        "plays quietly in the background.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Spacer(Modifier.width(12.dp))
-            Switch(
-                checked = interruption.playDuringCalls,
-                onCheckedChange = onPlayDuringCalls
-            )
-        }
-
-        Text(
-            text = "When a new audio device connects",
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 10.dp)
-        )
-
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            AudioDeviceConnectAction.entries.forEach { action ->
-                Chip(
-                    label = action.label,
-                    selected = interruption.deviceConnect == action,
-                    onClick = { onDeviceConnect(action) },
-                    modifier = Modifier.weight(1f)
-                )
+        Spacer(Modifier.height(18.dp))
+        RefGroupedSection(label = "Calls") {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable { onPlayDuringCalls(!interruption.playDuringCalls) }
+                    .padding(vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Play during calls", fontSize = 15.5.sp, fontWeight = FontWeight.Medium, color = tokens.textPrimary)
+                    Text(
+                        "Allows resuming quietly while already in a call.",
+                        fontSize = 13.sp,
+                        color = tokens.textTertiary
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Switch(checked = interruption.playDuringCalls, onCheckedChange = onPlayDuringCalls)
             }
         }
 
-        Text(
-            text = interruption.deviceConnect.description,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
-        )
-
-        Text(
-            text = "When an audio device disconnects",
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 10.dp)
-        )
-
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            AudioDeviceDisconnectAction.entries.forEach { action ->
-                Chip(
-                    label = action.label,
-                    selected = interruption.deviceDisconnect == action,
-                    onClick = { onDeviceDisconnect(action) },
-                    modifier = Modifier.weight(1f)
-                )
+        Spacer(Modifier.height(18.dp))
+        RefGroupedSection(label = "When a device connects") {
+            Column(Modifier.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AudioDeviceConnectAction.entries.forEach { action ->
+                        RefPillChip(
+                            label = action.label,
+                            selected = interruption.deviceConnect == action,
+                            onClick = { onDeviceConnect(action) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+                Text(interruption.deviceConnect.description, fontSize = 13.sp, color = tokens.textTertiary)
             }
         }
 
-        Text(
-            text = interruption.deviceDisconnect.description,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
-        )
-
-        Text(
-            text = "Speed, pitch, reverb and output device live in the player — open a " +
-                "song and tap the equaliser icon.",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 20.dp)
-        )
-        Spacer(Modifier.height(20.dp))
-    }
-}
-
-@Composable
-private fun Chip(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val background by animateColorAsState(
-        if (selected) MaterialTheme.colorScheme.primary
-        else MaterialTheme.colorScheme.surfaceVariant,
-        label = "chip"
-    )
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(background)
-            .clickable(onClick = onClick)
-            .padding(vertical = 12.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
-            color = if (selected) {
-                MaterialTheme.colorScheme.onPrimary
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
+        Spacer(Modifier.height(18.dp))
+        RefGroupedSection(label = "When a device disconnects") {
+            Column(Modifier.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AudioDeviceDisconnectAction.entries.forEach { action ->
+                        RefPillChip(
+                            label = action.label,
+                            selected = interruption.deviceDisconnect == action,
+                            onClick = { onDeviceDisconnect(action) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+                Text(interruption.deviceDisconnect.description, fontSize = 13.sp, color = tokens.textTertiary)
             }
-        )
+        }
+
+        Spacer(Modifier.height(28.dp))
     }
 }

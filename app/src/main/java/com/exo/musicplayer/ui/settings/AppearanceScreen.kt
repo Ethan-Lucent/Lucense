@@ -4,7 +4,6 @@ import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,6 +11,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,40 +27,40 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.exo.musicplayer.ui.common.LineSlider
 import com.exo.musicplayer.ui.common.launchOrExplain
 import com.exo.musicplayer.ui.theme.AppPalette
 import com.exo.musicplayer.ui.theme.BackdropStyle
+import com.exo.musicplayer.ui.theme.LocalUiTokens
 import com.exo.musicplayer.ui.theme.ReactiveIntensity
 import com.exo.musicplayer.ui.theme.ReactiveMode
-import com.exo.musicplayer.ui.theme.Starfield
+import com.exo.musicplayer.ui.theme.RefGroupedSection
+import com.exo.musicplayer.ui.theme.RefIconCircle
+import com.exo.musicplayer.ui.theme.RefPillChip
+import com.exo.musicplayer.ui.theme.RefPrimaryButton
+import com.exo.musicplayer.ui.theme.RefSecondaryButton
+import com.exo.musicplayer.ui.theme.RefSettingDivider
 import com.exo.musicplayer.ui.theme.ThemeMode
 import com.exo.musicplayer.ui.theme.ThemeState
 import kotlin.math.roundToInt
 
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AppearanceScreen(
     theme: ThemeState,
@@ -80,39 +81,50 @@ fun AppearanceScreen(
     advancedMode: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    val tokens = LocalUiTokens.current
     val context = LocalContext.current
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         uri?.let(onWallpaper)
     }
-    LazyColumn(modifier.fillMaxSize()) {
+    LazyColumn(
+        modifier
+            .fillMaxSize()
+            .background(tokens.canvas)
+    ) {
         item {
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .padding(start = 8.dp, end = 20.dp, top = 8.dp),
+                    .padding(start = 12.dp, end = 16.dp, top = 12.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                }
+                RefIconCircle(
+                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = "Back",
+                    onClick = onBack,
+                    size = 36.dp
+                )
+                Spacer(Modifier.width(12.dp))
                 Text(
                     text = "Appearance",
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.SemiBold
+                    color = tokens.textPrimary,
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.5).sp
                 )
             }
         }
 
-        item { SectionLabel("Theme") }
+        item { SectionLabel("Theme mode") }
         item {
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp),
+                    .padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 ThemeMode.entries.forEach { mode ->
-                    SegmentChip(
+                    RefPillChip(
                         label = mode.label,
                         selected = theme.mode == mode,
                         onClick = { onMode(mode) },
@@ -121,24 +133,13 @@ fun AppearanceScreen(
                 }
             }
         }
-        if (theme.palette.fixedDark != null && !theme.dynamicColor) {
-            item {
-                Text(
-                    "${theme.palette.credit ?: theme.palette.label} is a ${if (theme.palette.fixedDark == true) "dark" else "light"} " +
-                        "scheme by design, so this applies to Lucense's own palettes and Material You.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
-                )
-            }
-        }
 
         item { SectionLabel("Lucense palettes") }
         items(AppPalette.entries.filter { it.showInPicker && !it.publishedFamily }.chunked(2)) { pair ->
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 5.dp),
+                    .padding(horizontal = 16.dp, vertical = 5.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 pair.forEach { palette ->
@@ -155,19 +156,11 @@ fun AppearanceScreen(
         }
 
         item { SectionLabel("Published schemes") }
-        item {
-            Text(
-                "The same paired dark and light schemes, with the same colours, as the desktop app.",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 20.dp)
-            )
-        }
         items(AppPalette.entries.filter { it.showInPicker && it.publishedFamily }.chunked(2)) { pair ->
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 5.dp),
+                    .padding(horizontal = 16.dp, vertical = 5.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 pair.forEach { palette ->
@@ -188,139 +181,115 @@ fun AppearanceScreen(
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 10.dp),
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    OutlinedButton(onClick = onEditColours) {
-                        Text("Edit colours")
-                    }
+                    RefSecondaryButton(label = "Edit colours", onClick = onEditColours, height = 38.dp)
                     if (theme.palette == AppPalette.CUSTOM && !theme.dynamicColor) {
                         Text(
                             "Custom theme active",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = tokens.accent
                         )
                     }
                 }
             }
         }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            item {
+        item {
+            Spacer(Modifier.height(12.dp))
+            RefGroupedSection(label = null, modifier = Modifier.padding(horizontal = 16.dp)) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    ToggleRow(
+                        title = "Use wallpaper colours",
+                        subtitle = "Material You dynamic palette",
+                        checked = theme.dynamicColor,
+                        onCheckedChange = onDynamic
+                    )
+                    RefSettingDivider()
+                }
                 ToggleRow(
-                    title = "Use wallpaper colours",
-                    subtitle = "Material You — overrides the palette above",
-                    checked = theme.dynamicColor,
-                    onCheckedChange = onDynamic
+                    title = "Colours from the cover",
+                    subtitle = "Follows the artwork of the playing song",
+                    checked = theme.coverColours,
+                    onCheckedChange = onCoverColours
                 )
             }
-        }
-
-        item {
-            ToggleRow(
-                title = "Colours from the cover",
-                subtitle = "The accent follows the artwork of the song playing",
-                checked = theme.coverColours,
-                onCheckedChange = onCoverColours
-            )
         }
 
         item { SectionLabel("Background") }
         item {
-            Text(
-                theme.backdrop.note + if (theme.backdrop == BackdropStyle.STARS) " Shown with dark themes." else "",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 20.dp)
-            )
-        }
-        item {
-            androidx.compose.foundation.layout.FlowRow(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                BackdropStyle.entries.forEach { style ->
-                    androidx.compose.material3.FilterChip(
-                        selected = theme.backdrop == style,
-                        onClick = { onBackdrop(style) },
-                        label = { Text(style.label) }
-                    )
-                }
-            }
-        }
-        if (theme.backdrop == BackdropStyle.REACTIVE) {
-            item {
-                androidx.compose.foundation.layout.FlowRow(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp),
+            Column(Modifier.padding(horizontal = 16.dp)) {
+                Text(
+                    theme.backdrop.note,
+                    fontSize = 13.sp,
+                    color = tokens.textTertiary
+                )
+                Spacer(Modifier.height(10.dp))
+                FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    ReactiveMode.entries.forEach { mode ->
-                        androidx.compose.material3.FilterChip(
-                            selected = theme.reactiveMode == mode,
-                            onClick = { onReactiveMode(mode) },
-                            label = { Text(mode.label) }
+                    BackdropStyle.entries.forEach { style ->
+                        RefPillChip(
+                            label = style.label,
+                            selected = theme.backdrop == style,
+                            onClick = { onBackdrop(style) }
                         )
                     }
                 }
-                Text(
-                    theme.reactiveMode.note,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
-                )
-                androidx.compose.foundation.layout.FlowRow(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    ReactiveIntensity.entries.forEach { level ->
-                        androidx.compose.material3.FilterChip(
-                            selected = theme.reactiveIntensity == level,
-                            onClick = { onReactiveIntensity(level) },
-                            label = { Text(level.label) }
-                        )
+                if (theme.backdrop == BackdropStyle.REACTIVE) {
+                    Spacer(Modifier.height(10.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        ReactiveMode.entries.forEach { mode ->
+                            RefPillChip(
+                                label = mode.label,
+                                selected = theme.reactiveMode == mode,
+                                onClick = { onReactiveMode(mode) }
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        ReactiveIntensity.entries.forEach { level ->
+                            RefPillChip(
+                                label = level.label,
+                                selected = theme.reactiveIntensity == level,
+                                onClick = { onReactiveIntensity(level) }
+                            )
+                        }
                     }
                 }
-                Text(
-                    theme.reactiveIntensity.note,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
-                )
             }
         }
 
         item { SectionLabel("Wallpaper") }
         item {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
-                Text(
-                    "A picture of your own behind the app. The background, when on, is drawn over it.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(12.dp))
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button(onClick = { picker.launchOrExplain("image/*", context) }) {
-                        Text(if (theme.wallpaper == 0L) "Choose picture" else "Change picture")
-                    }
+                    RefPrimaryButton(
+                        label = if (theme.wallpaper == 0L) "Choose picture" else "Change picture",
+                        onClick = { picker.launchOrExplain("image/*", context) },
+                        height = 38.dp
+                    )
                     if (theme.wallpaper != 0L) {
-                        OutlinedButton(onClick = onClearWallpaper) { Text("Remove") }
+                        RefSecondaryButton(label = "Remove", onClick = onClearWallpaper, height = 38.dp)
                     }
                 }
                 if (theme.wallpaper != 0L && advancedRowShown(advancedMode, kotlin.math.abs(theme.wallpaperDim - 0.55f) > 0.01f)) {
-                    Spacer(Modifier.height(14.dp))
+                    Spacer(Modifier.height(12.dp))
                     Text(
                         "Dim ${(theme.wallpaperDim * 100).roundToInt()}%",
-                        style = MaterialTheme.typography.bodyMedium
+                        fontSize = 14.sp,
+                        color = tokens.textPrimary
                     )
                     LineSlider(
                         value = theme.wallpaperDim,
@@ -337,15 +306,13 @@ fun AppearanceScreen(
             ColourChoiceRow(
                 title = "Current line",
                 selected = theme.lyricsActive,
-                themeColour = MaterialTheme.colorScheme.primary,
+                themeColour = tokens.accent,
                 onPick = onLyricsActive
             )
-        }
-        item {
             ColourChoiceRow(
                 title = "Other lines",
                 selected = theme.lyricsInactive,
-                themeColour = MaterialTheme.colorScheme.onSurfaceVariant,
+                themeColour = tokens.textTertiary,
                 onPick = onLyricsInactive
             )
         }
@@ -359,12 +326,12 @@ private val LYRIC_COLOURS = listOf(
     0xFFFF8FC7, 0xFFB99BFF, 0xFF7ACBFF, 0xFF7EE8B5
 ).map { it.toInt() }
 
-/** The theme's own colour first, then a row of presets. */
 @Composable
 private fun ColourChoiceRow(title: String, selected: Int?, themeColour: Color, onPick: (Int?) -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
-        Text(title, style = MaterialTheme.typography.bodyLarge)
-        Spacer(Modifier.height(10.dp))
+    val tokens = LocalUiTokens.current
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+        Text(title, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = tokens.textPrimary)
+        Spacer(Modifier.height(8.dp))
         Row(
             Modifier.horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -377,6 +344,7 @@ private fun ColourChoiceRow(title: String, selected: Int?, themeColour: Color, o
 
 @Composable
 private fun ColourDot(colour: Color, selected: Boolean, label: String?, onClick: () -> Unit) {
+    val tokens = LocalUiTokens.current
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             Modifier
@@ -384,74 +352,41 @@ private fun ColourDot(colour: Color, selected: Boolean, label: String?, onClick:
                 .clip(CircleShape)
                 .background(colour)
                 .border(
-                    2.dp,
-                    if (selected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.outlineVariant,
-                    CircleShape
+                    width = if (selected) 2.dp else 0.75.dp,
+                    color = if (selected) tokens.textPrimary else tokens.hairlineStrong,
+                    shape = CircleShape
                 )
                 .clickable(onClick = onClick),
             contentAlignment = Alignment.Center
         ) {
             if (selected) {
                 Icon(
-                    Icons.Default.Check,
+                    Icons.Rounded.Check,
                     contentDescription = "Selected",
                     tint = if (colour.luminance() > 0.5f) Color.Black else Color.White,
                     modifier = Modifier.size(18.dp)
                 )
             }
         }
-        Spacer(Modifier.height(4.dp))
-        Text(label ?: "", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (label != null) {
+            Spacer(Modifier.height(4.dp))
+            Text(label, fontSize = 11.sp, color = tokens.textTertiary)
+        }
     }
 }
 
 @Composable
 private fun SectionLabel(text: String) {
+    val tokens = LocalUiTokens.current
     Text(
         text = text,
-        style = MaterialTheme.typography.titleSmall,
+        fontSize = 14.sp,
         fontWeight = FontWeight.SemiBold,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 10.dp)
+        color = tokens.textPrimary,
+        modifier = Modifier.padding(start = 18.dp, end = 16.dp, top = 22.dp, bottom = 8.dp)
     )
 }
 
-@Composable
-private fun SegmentChip(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val background by animateColorAsState(
-        if (selected) MaterialTheme.colorScheme.primary
-        else MaterialTheme.colorScheme.surfaceVariant,
-        label = "chip"
-    )
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(background)
-            .clickable(onClick = onClick)
-            .padding(vertical = 12.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
-            color = if (selected) {
-                MaterialTheme.colorScheme.onPrimary
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            }
-        )
-    }
-}
-
-/** Shows the palette's real colours, in whichever mode is currently active. */
 @Composable
 private fun PaletteCard(
     palette: AppPalette,
@@ -460,75 +395,40 @@ private fun PaletteCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val tokens = LocalUiTokens.current
     val scheme = if (dark) palette.dark else palette.light
-    val borderColor = if (selected) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        Color.Transparent
-    }
-
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = scheme.background,
+    val shape = RoundedCornerShape(16.dp)
+    Column(
         modifier = modifier
-            .clip(RoundedCornerShape(18.dp))
-            .border(2.dp, borderColor, RoundedCornerShape(18.dp))
+            .clip(shape)
+            .background(scheme.background, shape)
+            .border(
+                width = if (selected) 2.dp else 0.75.dp,
+                color = if (selected) scheme.primary else tokens.hairline,
+                shape = shape
+            )
             .clickable(onClick = onClick)
+            .padding(14.dp)
     ) {
-        Column(Modifier.padding(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Swatch(scheme.primary, 26.dp)
-                Spacer(Modifier.width(6.dp))
-                Swatch(scheme.primaryContainer, 18.dp)
-                Spacer(Modifier.width(6.dp))
-                Swatch(scheme.surfaceVariant, 14.dp)
-                Spacer(Modifier.weight(1f))
-                if (selected) {
-                    Icon(
-                        Icons.Default.Check,
-                        contentDescription = "Selected",
-                        tint = scheme.primary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(22.dp).clip(CircleShape).background(scheme.primary))
+            Spacer(Modifier.width(6.dp))
+            Box(Modifier.size(16.dp).clip(CircleShape).background(scheme.surfaceVariant))
+            Spacer(Modifier.weight(1f))
+            if (selected) {
+                Icon(Icons.Rounded.Check, contentDescription = "Selected", tint = scheme.primary, modifier = Modifier.size(18.dp))
             }
-            Spacer(Modifier.height(12.dp))
-            Text(
-                text = palette.label,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = scheme.onBackground
-            )
-            Spacer(Modifier.height(6.dp))
-            // A miniature of the mini-player, so the choice is judged on how the
-            // app will actually look rather than on three coloured dots.
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(8.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(scheme.primary.copy(alpha = 0.55f))
-            )
-            Spacer(Modifier.height(5.dp))
-            Box(
-                Modifier
-                    .fillMaxWidth(0.6f)
-                    .height(8.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(scheme.onSurfaceVariant.copy(alpha = 0.35f))
-            )
         }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = palette.label,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = scheme.onBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
-}
-
-@Composable
-private fun Swatch(color: Color, size: androidx.compose.ui.unit.Dp) {
-    Box(
-        Modifier
-            .size(size)
-            .clip(CircleShape)
-            .background(color)
-    )
 }
 
 @Composable
@@ -536,32 +436,19 @@ private fun ToggleRow(
     title: String,
     subtitle: String,
     checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-    icon: androidx.compose.ui.graphics.vector.ImageVector? = null
+    onCheckedChange: (Boolean) -> Unit
 ) {
+    val tokens = LocalUiTokens.current
     Row(
         Modifier
             .fillMaxWidth()
             .clickable { onCheckedChange(!checked) }
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+            .padding(vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (icon != null) {
-            Icon(
-                icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(22.dp)
-            )
-            Spacer(Modifier.width(14.dp))
-        }
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            Text(
-                subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Text(title, fontSize = 15.5.sp, fontWeight = FontWeight.Medium, color = tokens.textPrimary)
+            Text(subtitle, fontSize = 13.sp, color = tokens.textTertiary)
         }
         Spacer(Modifier.width(12.dp))
         Switch(checked = checked, onCheckedChange = onCheckedChange)

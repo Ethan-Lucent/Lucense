@@ -10,6 +10,7 @@ import com.exo.musicplayer.data.download.DownloadOutcome
 import com.exo.musicplayer.data.download.DownloadQuality
 import com.exo.musicplayer.data.download.LinkResolver
 import com.exo.musicplayer.data.download.ResolvedLink
+import com.exo.musicplayer.data.download.SoundCloudDirectDownloader
 import com.exo.musicplayer.data.download.YouTubeTrouble
 import com.exo.musicplayer.data.download.YtDlpDownloader
 import com.exo.musicplayer.data.ingest.ImportResult
@@ -743,11 +744,62 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
                 }
             }
         }
-        val downloadResult = try {
+        val primaryResult = try {
             downloader.downloadAudio(picked.link, _quality.value, progress)
         } finally {
             peekJob?.cancel()
         }
+
+        // If enabled and YouTube refused a VPN/bot-checked IP, try resolving & downloading from SoundCloud.
+        var fallbackNote: String? = null
+        val downloadResult: DownloadOutcome = if (
+            prefs.soundCloudFallbackForYouTube.value &&
+            primaryResult is DownloadOutcome.Failed &&
+            primaryResult.refusedByYouTube &&
+            LinkResolver.isYouTube(picked.link)
+        ) {
+            val query = wanted?.query?.takeIf { it.isNotBlank() }
+                ?: picked.title?.takeIf { it.isNotBlank() && !it.startsWith("http", ignoreCase = true) }
+                ?: _entries.value.firstOrNull { it.id == entryId }?.title
+                    ?.takeIf { it.isNotBlank() && !it.startsWith("http", ignoreCase = true) }
+                ?: withContext(Dispatchers.IO) { downloader.peekTitle(picked.link) }
+
+            if (!query.isNullOrBlank()) {
+                _state.value = _state.value.copy(
+                    stage = "YouTube refused — trying SoundCloud…",
+                    title = _state.value.title ?: query,
+                    percent = 0f,
+                    etaLabel = null
+                )
+                updateEntry(entryId) {
+                    it.copy(
+                        title = if (it.title.startsWith("http", ignoreCase = true)) query else it.title,
+                        status = "YouTube refused — trying SoundCloud…",
+                        percent = 0f,
+                        etaLabel = null
+                    )
+                }
+                val scUrl = withContext(Dispatchers.IO) {
+                    SoundCloudDirectDownloader.searchTrack(query, wanted?.durationMs, downloader.lookupProxy)
+                }
+                if (scUrl != null) {
+                    val scOutcome = downloader.downloadAudio(scUrl, _quality.value, progress)
+                    if (scOutcome is DownloadOutcome.Done) {
+                        fallbackNote = "Downloaded from SoundCloud (YouTube refused VPN)"
+                        scOutcome
+                    } else {
+                        primaryResult
+                    }
+                } else {
+                    primaryResult
+                }
+            } else {
+                primaryResult
+            }
+        } else {
+            primaryResult
+        }
+
         return when (val outcome = downloadResult) {
             is DownloadOutcome.Done -> {
                 _state.value = _state.value.copy(
@@ -788,15 +840,15 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
                         }
                         val bestArtHint = outcome.artworkUrl?.takeIf { it.isNotBlank() } ?: resolvedCoverHint
                         val coverNote = when {
-                            !prefs.downloadEmbedArt.value -> null
-                            importedTrack.artPath != null -> "Cover added"
+                            !prefs.downloadEmbedArt.value -> fallbackNote
+                            importedTrack.artPath != null -> listOfNotNull(fallbackNote, "Cover added").joinToString(" · ")
                             else -> {
                                 // Run cover lookup in the background so the downloaded track
                                 // finishes immediately (using SoundCloud's official artwork first).
                                 viewModelScope.launch(Dispatchers.IO) {
                                     autoCoverIfMissing(importedTrack, wanted?.query, bestArtHint)
                                 }
-                                null
+                                fallbackNote
                             }
                         }
                         ItemOutcome.Added(importedTrack.title, importedTrack.id, coverNote)

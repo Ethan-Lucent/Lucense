@@ -54,26 +54,41 @@ class AndroidYouTubeBackend(
                 .getOrDefault(emptyList())
         }
 
+    /** Drops any cached preview URL for [videoId] (e.g. after ExoPlayer receives an expired/403 URL). */
+    fun invalidate(videoId: String) {
+        if (videoId.isNotBlank()) urlCache.remove("yt:$videoId")
+    }
+
+    /** Drops any cached preview URL for a watch page [page]. */
+    fun invalidateUrl(page: String) {
+        urlCache.remove(page)
+        extractYouTubeId(page)?.let { urlCache.remove("yt:$it") }
+    }
+
     /**
      * Resolves a direct, playable audio URL for YouTube [videoId].
      */
     suspend fun audioStreamUrl(
         videoId: String,
-        quality: DownloadQuality = DownloadQuality.LOW
+        quality: DownloadQuality = DownloadQuality.LOW,
+        skipFastPath: Boolean = false
     ): String? {
         if (videoId.isBlank()) return null
         val cacheKey = "yt:$videoId"
-        cachedUrl(cacheKey)?.let { return it }
-
-        val existing = inFlight[cacheKey]
-        if (existing != null) return existing.await()
+        if (!skipFastPath) {
+            cachedUrl(cacheKey)?.let { return it }
+            val existing = inFlight[cacheKey]
+            if (existing != null) return existing.await()
+        } else {
+            urlCache.remove(cacheKey)
+        }
 
         val deferred = CompletableDeferred<String?>()
-        val raced = inFlight.putIfAbsent(cacheKey, deferred)
+        val raced = if (skipFastPath) null else inFlight.putIfAbsent(cacheKey, deferred)
         if (raced != null) return raced.await()
 
         return try {
-            val resolved = resolveYouTubeStream(videoId)
+            val resolved = resolveYouTubeStream(videoId, skipFastPath)
             if (resolved != null) {
                 urlCache[cacheKey] = CachedUrl(resolved, System.currentTimeMillis())
             }
@@ -90,12 +105,13 @@ class AndroidYouTubeBackend(
     /** The audio's own address on any page yt-dlp reads: a YouTube video, a SoundCloud track. */
     suspend fun audioUrl(
         page: String,
-        quality: DownloadQuality = DownloadQuality.LOW
+        quality: DownloadQuality = DownloadQuality.LOW,
+        skipFastPath: Boolean = false
     ): String? {
         val ytId = extractYouTubeId(page)
-        if (ytId != null) return audioStreamUrl(ytId, quality)
+        if (ytId != null) return audioStreamUrl(ytId, quality, skipFastPath)
 
-        cachedUrl(page)?.let { return it }
+        if (!skipFastPath) cachedUrl(page)?.let { return it } else urlCache.remove(page)
         val resolved = withContext(Dispatchers.IO) {
             if (!downloader.ensureReady()) return@withContext null
             runCatching {
@@ -119,14 +135,19 @@ class AndroidYouTubeBackend(
         return resolved
     }
 
-    private suspend fun resolveYouTubeStream(videoId: String): String? = withContext(Dispatchers.IO) {
+    private suspend fun resolveYouTubeStream(
+        videoId: String,
+        skipFastPath: Boolean = false
+    ): String? = withContext(Dispatchers.IO) {
         val proxy = downloader.lookupProxy
         // Fast path: race direct YouTube Innertube HTTPS + Piped in parallel (~200–400 ms,
-        // zero Python subprocess startup). First non-null stream wins and cancels the other.
-        val fastUrl: String? = run {
+        // zero Python subprocess startup). First non-null verified stream wins and cancels the other.
+        val fastUrl: String? = if (skipFastPath) null else run {
             val sources = buildList<suspend () -> String?> {
                 add { innertube.audioStreamUrl(videoId, proxy) }
-                if (piped != null) add { piped.audioStreamUrl(videoId, proxy) }
+                if (piped != null) {
+                    add { piped.audioStreamUrl(videoId, proxy)?.takeIf { YouTubeInnertube.probeStream(it, proxy) } }
+                }
             }
             if (sources.size == 1) {
                 runCatching { sources.first().invoke() }.getOrNull()
@@ -165,6 +186,19 @@ class AndroidYouTubeBackend(
         }
         if (fastUrl != null) return@withContext fastUrl
 
+        if (downloader.hasYouTubeCookies || skipFastPath) {
+            resolveViaYtDlp(videoId)?.let { return@withContext it }
+            if (!skipFastPath) return@withContext innertube.iosPreviewStreamUrl(videoId, proxy)
+            return@withContext null
+        } else {
+            // Anonymous/VPN IPs often get LOGIN_REQUIRED from ANDROID_VR and yt-dlp alike; try
+            // the capped fragmented-MP4 IOS preview stream (~300 ms) before spawning Python yt-dlp.
+            innertube.iosPreviewStreamUrl(videoId, proxy)?.let { return@withContext it }
+            return@withContext resolveViaYtDlp(videoId)
+        }
+    }
+
+    private suspend fun resolveViaYtDlp(videoId: String): String? = withContext(Dispatchers.IO) {
         if (!downloader.ensureReady()) return@withContext null
 
         val watchUrl = "https://www.youtube.com/watch?v=$videoId"
@@ -195,6 +229,8 @@ class AndroidYouTubeBackend(
                 }
             }
             null
+        }.onFailure {
+            android.util.Log.w("YouTubePreview", "yt-dlp preview failed for $videoId", it)
         }.getOrNull()
     }
 

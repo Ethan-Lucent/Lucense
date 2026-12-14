@@ -21,15 +21,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Button
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import com.exo.musicplayer.ui.theme.FrostedFieldBox
+import com.exo.musicplayer.ui.theme.LocalUiTokens
+import com.exo.musicplayer.ui.theme.RefIconCircle
+import com.exo.musicplayer.ui.theme.RefPrimaryButton
+import com.exo.musicplayer.ui.theme.RefSecondaryButton
 import com.exo.musicplayer.ui.theme.glassTextFieldColors
-import androidx.compose.material3.Surface
+import com.exo.musicplayer.ui.theme.refCard
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -130,35 +130,42 @@ fun ThemeEditorScreen(
         onCustomTheme(draftPrimary, draftSecondary, draftTertiary, draftButton)
     }
 
+    val tokens = LocalUiTokens.current
     Column(
         modifier
             .fillMaxSize()
+            .background(tokens.canvas)
             .verticalScroll(rememberScrollState())
             .padding(bottom = 28.dp)
     ) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(start = 8.dp, end = 16.dp, top = 8.dp),
+                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = onDone) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-            }
+            RefIconCircle(
+                icon = Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = "Back",
+                onClick = onDone,
+                size = 34.dp
+            )
+            Spacer(Modifier.width(12.dp))
             Text(
                 text = "Colours",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = tokens.textPrimary,
                 modifier = Modifier.weight(1f)
             )
-            Button(onClick = onDone) { Text("Done") }
+            RefPrimaryButton(label = "Done", height = 36.dp, onClick = onDone)
         }
 
         Text(
             text = "Changing any of the first four switches to the Custom theme, and it shows at once. " +
                 "The background effect and lyric colours work with every theme.",
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = tokens.textTertiary,
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
         )
 
@@ -182,38 +189,38 @@ fun ThemeEditorScreen(
             ColourField.entries.forEach { f ->
                 val selected = f == field
                 val swatch = Color(colourOf(f))
-                Surface(
-                    color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
+                Row(
+                    Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable { field = f }
-                ) {
-                    Row(
-                        Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            Modifier
-                                .size(28.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(swatch)
-                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp))
+                        .refCard(
+                            shape = RoundedCornerShape(14.dp),
+                            bg = if (selected) tokens.accentSoft else tokens.elevated,
+                            border = if (selected) tokens.accent else tokens.hairline
                         )
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                text = f.label,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
-                            )
-                            Text(
-                                text = f.note,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        .clickable { field = f }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        Modifier
+                            .size(28.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(swatch)
+                            .border(1.dp, tokens.hairlineStrong, RoundedCornerShape(8.dp))
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = f.label,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            color = tokens.textPrimary
+                        )
+                        Text(
+                            text = f.note,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = tokens.textTertiary
+                        )
                     }
                 }
             }
@@ -228,21 +235,19 @@ fun ThemeEditorScreen(
                 .padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            OutlinedButton(
+            RefSecondaryButton(
+                label = "Reset background",
                 onClick = { onBackdropColor(null) },
                 modifier = Modifier.weight(1f)
-            ) {
-                Text("Background follows theme", maxLines = 1)
-            }
-            OutlinedButton(
+            )
+            RefSecondaryButton(
+                label = "Reset lyrics",
                 onClick = {
                     onLyricsActive(null)
                     onLyricsInactive(null)
                 },
                 modifier = Modifier.weight(1f)
-            ) {
-                Text("Lyrics follow theme", maxLines = 1)
-            }
+            )
         }
     }
 }

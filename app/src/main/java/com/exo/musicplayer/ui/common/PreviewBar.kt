@@ -1,6 +1,7 @@
 package com.exo.musicplayer.ui.common
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,16 +12,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Headphones
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Replay
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Replay
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -31,48 +33,39 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.exo.musicplayer.data.youtube.PreviewState
 import com.exo.musicplayer.data.youtube.StreamQueue
-import com.exo.musicplayer.ui.theme.liquidGlassSurface
+import com.exo.musicplayer.ui.theme.LocalUiTokens
 
-/**
- * The small player for whatever is being previewed: a YouTube result from
- * Identify, a song's clip from Discover, or the song an artist or a genre is
- * heard by.
- *
- * It sits above the tabs on every page, because a preview used to be stoppable
- * only from the row that started it, and that row is gone the moment you
- * scroll or change page. It says what is playing, pauses it, and the X closes
- * it. Nothing is drawn when nothing is being previewed.
- */
 @Composable
 fun PreviewBar(
     state: PreviewState,
     onPauseResume: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
-    /** The list being streamed, when this is one of its songs: adds previous, next and download. */
     stream: StreamQueue? = null,
     onPrevious: () -> Unit = {},
     onNext: () -> Unit = {},
     onKeep: () -> Unit = {}
 ) {
     if (!state.active) return
+    val tokens = LocalUiTokens.current
     val label = state.label
-    val scheme = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(14.dp)
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 8.dp, vertical = 4.dp)
-            .liquidGlassSurface(shape = shape, highlighted = true)
+            .clip(shape)
+            .background(tokens.elevated, shape)
+            .border(0.75.dp, tokens.hairlineStrong, shape)
     ) {
         Column(Modifier.fillMaxWidth()) {
             Row(
@@ -83,13 +76,13 @@ fun PreviewBar(
                     Modifier
                         .size(40.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(scheme.surfaceVariant),
+                        .background(tokens.panel),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        Icons.Default.Headphones,
+                        Icons.Rounded.Headphones,
                         contentDescription = null,
-                        tint = scheme.onSurfaceVariant,
+                        tint = tokens.textTertiary,
                         modifier = Modifier.size(18.dp)
                     )
                     label?.artworkUrl?.let {
@@ -105,57 +98,53 @@ fun PreviewBar(
                 Column(Modifier.weight(1f)) {
                     Text(
                         label?.title ?: "Preview",
-                        style = MaterialTheme.typography.labelLarge,
+                        fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = scheme.onSurface,
+                        color = tokens.textPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         "${if (stream != null) "Streaming" else "Preview"} · ${state.status}",
-                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                        color = if (state.error != null) scheme.error else scheme.onSurfaceVariant,
+                        fontSize = 12.sp,
+                        color = if (state.error != null) MaterialTheme.colorScheme.error else tokens.textSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
                 if (stream != null) {
-                    IconButton(onClick = onKeep, modifier = Modifier.size(40.dp)) {
-                        Icon(Icons.Default.Download, "Download this one", Modifier.size(20.dp))
+                    IconButton(onClick = onKeep, modifier = Modifier.size(38.dp)) {
+                        Icon(Icons.Rounded.Download, "Download", tint = tokens.textPrimary, modifier = Modifier.size(19.dp))
                     }
-                    IconButton(onClick = onPrevious, enabled = stream.hasPrevious, modifier = Modifier.size(40.dp)) {
-                        Icon(Icons.Default.SkipPrevious, "Previous", Modifier.size(20.dp))
+                    IconButton(onClick = onPrevious, enabled = stream.hasPrevious, modifier = Modifier.size(38.dp)) {
+                        Icon(Icons.Rounded.SkipPrevious, "Previous", tint = tokens.textPrimary, modifier = Modifier.size(20.dp))
                     }
                 }
                 when {
-                    state.loading -> Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = scheme.primary)
+                    state.loading -> Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = tokens.accent)
                     }
                     state.error != null -> Unit
-                    else -> IconButton(onClick = onPauseResume, modifier = Modifier.size(42.dp)) {
+                    else -> IconButton(onClick = onPauseResume, modifier = Modifier.size(40.dp)) {
                         Icon(
                             imageVector = when {
-                                state.ended -> Icons.Default.Replay
-                                state.paused -> Icons.Default.PlayArrow
-                                else -> Icons.Default.Pause
+                                state.ended -> Icons.Rounded.Replay
+                                state.paused -> Icons.Rounded.PlayArrow
+                                else -> Icons.Rounded.Pause
                             },
-                            contentDescription = when {
-                                state.ended -> "Play it again"
-                                state.paused -> "Carry on"
-                                else -> "Pause the preview"
-                            },
-                            tint = scheme.primary,
+                            contentDescription = "Play/Pause preview",
+                            tint = tokens.textPrimary,
                             modifier = Modifier.size(22.dp)
                         )
                     }
                 }
                 if (stream != null) {
-                    IconButton(onClick = onNext, enabled = stream.hasNext, modifier = Modifier.size(40.dp)) {
-                        Icon(Icons.Default.SkipNext, "Next", Modifier.size(20.dp))
+                    IconButton(onClick = onNext, enabled = stream.hasNext, modifier = Modifier.size(38.dp)) {
+                        Icon(Icons.Rounded.SkipNext, "Next", tint = tokens.textPrimary, modifier = Modifier.size(20.dp))
                     }
                 }
-                IconButton(onClick = onClose, modifier = Modifier.size(40.dp)) {
-                    Icon(Icons.Default.Close, "Close the preview", Modifier.size(18.dp))
+                IconButton(onClick = onClose, modifier = Modifier.size(38.dp)) {
+                    Icon(Icons.Rounded.Close, "Close preview", tint = tokens.textSecondary, modifier = Modifier.size(18.dp))
                 }
             }
             if (state.loading) {
@@ -163,27 +152,30 @@ fun PreviewBar(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp)
-                        .padding(bottom = 4.dp)
-                        .height(2.dp)
-                        .clip(RoundedCornerShape(999.dp)),
-                    color = scheme.primary,
-                    trackColor = scheme.onSurface.copy(alpha = 0.12f)
+                        .padding(bottom = 3.dp)
+                        .height(2.5.dp)
+                        .clip(CircleShape),
+                    color = tokens.accent,
+                    trackColor = tokens.textPrimary.copy(alpha = 0.14f)
                 )
             } else if (state.durationSeconds > 0 && state.error == null) {
-                LinearProgressIndicator(
-                    progress = { state.progress },
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp)
-                        .padding(bottom = 4.dp)
-                        .height(2.dp)
-                        .clip(RoundedCornerShape(999.dp)),
-                    color = scheme.primary,
-                    trackColor = scheme.onSurface.copy(alpha = 0.12f),
-                    strokeCap = StrokeCap.Round,
-                    gapSize = 0.dp,
-                    drawStopIndicator = {}
-                )
+                        .padding(bottom = 3.dp)
+                        .height(2.5.dp)
+                        .clip(CircleShape)
+                        .background(tokens.textPrimary.copy(alpha = 0.14f))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(state.progress.coerceIn(0f, 1f))
+                            .height(2.5.dp)
+                            .clip(CircleShape)
+                            .background(tokens.accent)
+                    )
+                }
             }
         }
     }

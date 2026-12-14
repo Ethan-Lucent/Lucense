@@ -42,6 +42,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -58,14 +59,19 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.QueueMusic
-import androidx.compose.material.icons.filled.BarChart
-import androidx.compose.material.icons.filled.Cloud
-import androidx.compose.material.icons.filled.Explore
-import androidx.compose.material.icons.filled.LibraryMusic
-import androidx.compose.material.icons.filled.Sensors
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -133,7 +139,12 @@ import com.exo.musicplayer.ui.discover.DiscoverViewModel
 import com.exo.musicplayer.ui.download.DownloadRequest
 import com.exo.musicplayer.ui.download.DownloadScreen
 import com.exo.musicplayer.ui.download.DownloadViewModel
+import com.exo.musicplayer.ui.home.HomeScreen
+import com.exo.musicplayer.ui.home.HomeShortcut
 import com.exo.musicplayer.ui.library.LibraryScreen
+import com.exo.musicplayer.ui.theme.LocalUiTokens
+import com.exo.musicplayer.ui.theme.RefIconCircle
+import com.exo.musicplayer.ui.theme.RefPillChip
 import com.exo.musicplayer.ui.library.SelectionActions
 import com.exo.musicplayer.ui.moods.MoodsScreen
 import com.exo.musicplayer.ui.player.FxControls
@@ -173,13 +184,22 @@ private fun openUrl(context: Context, url: String) {
         .onFailure { Toast.makeText(context, "Couldn't open $url", Toast.LENGTH_SHORT).show() }
 }
 
-private enum class Tab(val label: String, val icon: ImageVector) {
-    LIBRARY("Library", Icons.Default.LibraryMusic),
-    PLAYLISTS("Playlists", Icons.AutoMirrored.Filled.QueueMusic),
-    DISCOVER("Discover", Icons.Default.Explore),
-    IDENTIFY("Identify", Icons.Default.Sensors),
-    MOODS("Moods", Icons.Default.Cloud),
-    STATS("Stats", Icons.Default.BarChart)
+private enum class BottomTab(val label: String, val icon: ImageVector) {
+    HOME("Home", Icons.Rounded.Home),
+    SEARCH("Search", Icons.Rounded.Search),
+    LIBRARY("Library", Icons.Rounded.LibraryMusic),
+    DOWNLOADS("Downloads", Icons.Rounded.Download)
+}
+
+private enum class LibrarySection(val label: String) {
+    SONGS("Songs"),
+    PLAYLISTS("Playlists"),
+    ALBUMS("Albums"),
+    ARTISTS("Artists"),
+    DISCOVER("Discover"),
+    IDENTIFY("Identify"),
+    MOODS("Moods"),
+    STATS("Stats")
 }
 
 private sealed interface LaunchCommand {
@@ -343,19 +363,18 @@ private fun AppScaffold(
 ) {
     val context = LocalContext.current
     var settingsRoute by rememberSaveable { mutableStateOf<SettingsRoute?>(null) }
-    var showDownload by rememberSaveable { mutableStateOf(false) }
     // With stars painted behind everything, opaque containers would hide them.
     val starry = LocalStarfieldActive.current
-    val containerColor = if (starry) Color.Transparent else MaterialTheme.colorScheme.background
-    // Material derives content colour from the container, and there is no "on"
-    // colour for Transparent - it resolves to unspecified and falls back to
-    // black. With the starfield on, that turned every header dark-on-dark, so
-    // the content colour is stated explicitly.
+    val uiTokens = LocalUiTokens.current
+    val containerColor = if (starry) Color.Transparent else uiTokens.canvas
     val onContainerColor = MaterialTheme.colorScheme.onBackground
 
-    // The tab comes back as it was left, like the PC's page does.
+    // Default to Home; remember active bottom tab and inner Library section cleanly.
     val savedTab by viewModel.savedTab.collectAsStateWithLifecycle()
-    var tab by rememberSaveable { mutableStateOf(Tab.entries.firstOrNull { it.name == savedTab } ?: Tab.LIBRARY) }
+    var tab by rememberSaveable {
+        mutableStateOf(BottomTab.entries.firstOrNull { it.name == savedTab } ?: BottomTab.HOME)
+    }
+    var librarySection by rememberSaveable { mutableStateOf(LibrarySection.SONGS) }
     LaunchedEffect(tab) { viewModel.rememberTab(tab.name) }
 
     // Set when Discover's "Search on YouTube" opened Identify, so Back goes
@@ -378,6 +397,7 @@ private fun AppScaffold(
     var partyScanning by remember { mutableStateOf(false) }
     var signingInToYouTube by remember { mutableStateOf(false) }
     val youtubeSignedIn by context.musicApp.youtubeCookies.signedIn.collectAsStateWithLifecycle()
+    val dlScFallback by context.musicApp.prefs.soundCloudFallbackForYouTube.collectAsStateWithLifecycle()
     val watchedFolders by context.musicApp.watchedFolders.folders.collectAsStateWithLifecycle()
     var watchedScanBusy by remember { mutableStateOf(false) }
     val watchFolderLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -530,7 +550,6 @@ private fun AppScaffold(
     }
     var showTools by remember { mutableStateOf(false) }
     var showDuplicates by remember { mutableStateOf(false) }
-    var searchEverythingOpen by rememberSaveable { mutableStateOf(false) }
     var openAuto by rememberSaveable { mutableStateOf<AutoPlaylist?>(null) }
 
     val tracks by viewModel.tracks.collectAsStateWithLifecycle()
@@ -550,16 +569,16 @@ private fun AppScaffold(
             }
             LaunchCommand.OpenIdentify -> {
                 settingsRoute = null
-                showDownload = false
                 playerOpen = false
-                tab = Tab.IDENTIFY
+                tab = BottomTab.LIBRARY
+                librarySection = LibrarySection.IDENTIFY
                 onLaunchCommandHandled()
             }
             is LaunchCommand.OpenDownload -> {
                 settingsRoute = null
                 playerOpen = false
                 cmd.url?.let { download.setUrl(it) }
-                showDownload = true
+                tab = BottomTab.DOWNLOADS
                 onLaunchCommandHandled()
             }
         }
@@ -772,7 +791,19 @@ private fun AppScaffold(
         ActivityResultContracts.RequestPermission()
     ) { granted -> if (granted) viewModel.refreshMood(force = true) }
 
-    LaunchedEffect(tab) { if (tab == Tab.MOODS) viewModel.refreshMood() }
+    val topTracks by viewModel.topTracks.collectAsStateWithLifecycle()
+    val totalMs by viewModel.totalListenedMs.collectAsStateWithLifecycle()
+    val totalPlays by viewModel.totalPlays.collectAsStateWithLifecycle()
+    val distinctPlayed by viewModel.distinctTracksPlayed.collectAsStateWithLifecycle()
+    val topThisWeek by viewModel.topThisWeek.collectAsStateWithLifecycle()
+    val byHour by viewModel.listeningByHour.collectAsStateWithLifecycle()
+    val byWeather by viewModel.listeningByWeather.collectAsStateWithLifecycle()
+
+    LaunchedEffect(tab, librarySection) {
+        if (tab == BottomTab.LIBRARY && librarySection == LibrarySection.MOODS) {
+            viewModel.refreshMood()
+        }
+    }
 
     LaunchedEffect(notice) {
         notice?.let {
@@ -831,32 +862,32 @@ private fun AppScaffold(
             goToAlbum = { track ->
                 if (viewModel.openAlbumFor(track)) {
                     playerOpen = false
-                    showDownload = false
                     settingsRoute = null
-                    tab = Tab.LIBRARY
+                    tab = BottomTab.LIBRARY
+                    librarySection = LibrarySection.ALBUMS
                 }
             },
             goToArtist = { track ->
                 if (viewModel.openArtistFor(track)) {
                     playerOpen = false
-                    showDownload = false
                     settingsRoute = null
-                    tab = Tab.LIBRARY
+                    tab = BottomTab.LIBRARY
+                    librarySection = LibrarySection.ARTISTS
                 }
             },
             openArtistKey = { key ->
                 viewModel.openArtist(key)
                 playerOpen = false
-                showDownload = false
                 settingsRoute = null
-                tab = Tab.LIBRARY
+                tab = BottomTab.LIBRARY
+                librarySection = LibrarySection.ARTISTS
             },
             openAlbumKey = { key ->
                 viewModel.openAlbum(key)
                 playerOpen = false
-                showDownload = false
                 settingsRoute = null
-                tab = Tab.LIBRARY
+                tab = BottomTab.LIBRARY
+                librarySection = LibrarySection.ALBUMS
             }
         )
     }
@@ -919,14 +950,17 @@ private fun AppScaffold(
                         activeTab = tab,
                         translucent = starry,
                         onSelect = { entry ->
-                            // Tapping the tab you're on goes back to its top.
                             if (tab == entry) {
-                                if (entry == Tab.PLAYLISTS) {
-                                    viewModel.showPlaylist(null)
-                                    openAuto = null
+                                if (entry == BottomTab.LIBRARY) {
+                                    when (librarySection) {
+                                        LibrarySection.PLAYLISTS -> {
+                                            viewModel.showPlaylist(null)
+                                            openAuto = null
+                                        }
+                                        LibrarySection.DISCOVER -> discover.browser.home()
+                                        else -> viewModel.clearGroups()
+                                    }
                                 }
-                                if (entry == Tab.LIBRARY) viewModel.clearGroups()
-                                if (entry == Tab.DISCOVER) discover.browser.home()
                             }
                             returnToDiscover = false
                             tab = entry
@@ -942,352 +976,687 @@ private fun AppScaffold(
                     .fillMaxSize()
                     .padding(padding)
             ) {
+                val darkNow = theme.palette.fixedDark?.takeUnless { theme.dynamicColor } ?: when (theme.mode) {
+                    com.exo.musicplayer.ui.theme.ThemeMode.SYSTEM -> androidx.compose.foundation.isSystemInDarkTheme()
+                    com.exo.musicplayer.ui.theme.ThemeMode.LIGHT -> false
+                    com.exo.musicplayer.ui.theme.ThemeMode.DARK -> true
+                }
+                val navigateToLibrarySection: (LibrarySection) -> Unit = { sec ->
+                    returnToDiscover = false
+                    tab = BottomTab.LIBRARY
+                    librarySection = sec
+                    when (sec) {
+                        LibrarySection.SONGS -> {
+                            viewModel.clearGroups()
+                            viewModel.setView(LibraryView.SONGS)
+                        }
+                        LibrarySection.ALBUMS -> {
+                            viewModel.clearGroups()
+                            viewModel.setView(LibraryView.ALBUMS)
+                        }
+                        LibrarySection.ARTISTS -> {
+                            viewModel.clearGroups()
+                            viewModel.setView(LibraryView.ARTISTS)
+                        }
+                        LibrarySection.PLAYLISTS -> {
+                            viewModel.showPlaylist(null)
+                            openAuto = null
+                        }
+                        else -> Unit
+                    }
+                }
+
                 when (tab) {
-                    Tab.LIBRARY -> LibraryScreen(
-                        view = view,
-                        onViewChange = viewModel::setView,
+                    BottomTab.HOME -> HomeScreen(
+                        currentTrack = currentTrack,
+                        isPlaying = isPlaying,
                         tracks = tracks,
-                        searchResults = results,
-                        query = query,
-                        recentSearches = recentSearches,
-                        sort = sort,
+                        favorites = favorites,
+                        topTracks = topTracks,
                         albums = albums,
                         artists = artists,
-                        albumSort = albumSort,
-                        artistSort = artistSort,
-                        openGroupPage = openGroupPage,
-                        currentTrackId = currentTrackId,
-                        isPlaying = isPlaying,
-                        selectedIds = selectedIds,
-                        onQueryChange = viewModel::setQuery,
-                        onRememberSearch = viewModel::rememberSearch,
-                        onForgetSearches = viewModel::forgetSearches,
-                        onSortChange = viewModel::setSort,
-                        onAlbumSortChange = viewModel::setAlbumSort,
-                        onArtistSortChange = viewModel::setArtistSort,
-                        onOpenAlbum = viewModel::openAlbum,
-                        onOpenArtist = viewModel::openArtist,
-                        onCloseGroup = viewModel::popGroup,
-                        onTogglePlayPause = viewModel::togglePlayPause,
-                        onPlayNext = { viewModel.playNext(it) },
-                        onAddToQueue = { viewModel.addToQueue(it) },
-                        onAddToPlaylist = { addingToPlaylist = it },
-                        onMergeGroups = viewModel::mergeGroups,
-                        onClearDuplicates = { scopeTracks ->
-                            showDuplicates = true
-                            viewModel.scanDuplicates(scopeTracks)
-                        },
-                        onAddFiles = { audioImportLauncher.launchOrExplain(AUDIO_MIME_TYPES, context) },
-                        onAddFolder = { folderImportLauncher.launchOrExplain(null, context) },
-                        onScanDownloads = { triggerDeviceScan(true) },
-                        onScanAllAudio = { triggerDeviceScan(false) },
-                        onOpenSearchEverything = { searchEverythingOpen = true },
-                        onOpenDownload = { showDownload = true },
-                        onOpenTools = { showTools = true },
-                        onOpenSettings = { settingsRoute = SettingsRoute.HOME },
+                        playlists = playlists,
+                        autoLists = autoLists,
                         partyActive = partyState.connected,
-                        onOpenListeningParty = { showPartyDialog = true },
-                        onPlayFrom = { list, index -> viewModel.playFrom(list, index) },
-                        onShuffle = { list -> if (list.isNotEmpty()) viewModel.playFrom(list.shuffled(), 0) },
-                        onToggleSelect = { viewModel.toggleSelected(it.id) },
-                        onClearSelection = viewModel::clearSelection,
-                        onSelectAll = { viewModel.selectAll(it) },
-                        selection = SelectionActions(
-                            play = { viewModel.playSelected(visibleTracks) },
-                            playNext = { viewModel.playNextSelected(visibleTracks) },
-                            queue = { viewModel.queueSelected(visibleTracks) },
-                            favourite = { viewModel.favoriteSelected(visibleTracks) },
-                            playlist = { addingToPlaylist = viewModel.selectedTracks(visibleTracks) },
-                            edit = { viewModel.editSelection(visibleTracks) },
-                            fix = { viewModel.fixSelection(visibleTracks) },
-                            revert = { viewModel.revertSelected(visibleTracks) },
-                            share = {
-                                share(viewModel.selectedTracks(visibleTracks))
-                                viewModel.clearSelection()
-                            },
-                            zip = { viewModel.zipSelected(visibleTracks) },
-                            delete = {
-                                pendingDelete = viewModel.selectedTracks(visibleTracks)
-                                deleteSelection = true
+                        onOpenPlayer = { playerOpen = true },
+                        onTogglePlayPause = viewModel::togglePlayPause,
+                        onPlayTrack = { list, index -> viewModel.playFrom(list, index) },
+                        onOpenAlbum = { key ->
+                            viewModel.openAlbum(key)
+                            librarySection = LibrarySection.ALBUMS
+                            tab = BottomTab.LIBRARY
+                        },
+                        onOpenArtist = { key ->
+                            viewModel.openArtist(key)
+                            librarySection = LibrarySection.ARTISTS
+                            tab = BottomTab.LIBRARY
+                        },
+                        onOpenPlaylist = { id ->
+                            openAuto = null
+                            viewModel.showPlaylist(id)
+                            librarySection = LibrarySection.PLAYLISTS
+                            tab = BottomTab.LIBRARY
+                        },
+                        onOpenFavorites = {
+                            viewModel.showPlaylist(null)
+                            openAuto = AutoPlaylist.FAVOURITES
+                            librarySection = LibrarySection.PLAYLISTS
+                            tab = BottomTab.LIBRARY
+                        },
+                        onOpenSection = { shortcut ->
+                            val target = when (shortcut) {
+                                HomeShortcut.DISCOVER -> LibrarySection.DISCOVER
+                                HomeShortcut.IDENTIFY -> LibrarySection.IDENTIFY
+                                HomeShortcut.MOODS -> LibrarySection.MOODS
+                                HomeShortcut.STATS -> LibrarySection.STATS
+                                HomeShortcut.PLAYLISTS -> LibrarySection.PLAYLISTS
                             }
-                        )
+                            navigateToLibrarySection(target)
+                        },
+                        onOpenSettings = { settingsRoute = SettingsRoute.HOME },
+                        onOpenParty = { showPartyDialog = true },
+                        onImportFiles = { audioImportLauncher.launchOrExplain(AUDIO_MIME_TYPES, context) },
+                        onScanDownloads = { triggerDeviceScan(true) }
                     )
 
-                    Tab.PLAYLISTS -> {
-                        val open = openPlaylist
-                        val auto = openAuto
-                        when {
-                            open != null -> PlaylistDetailScreen(
-                                name = open.name,
-                                note = null,
-                                tracks = openPlaylistTracks,
-                                currentTrackId = currentTrackId,
-                                isPlaying = isPlaying,
-                                onBack = { viewModel.showPlaylist(null) },
-                                onPlayFrom = { index -> viewModel.playFrom(openPlaylistTracks, index) },
-                                onShuffle = { viewModel.playFrom(openPlaylistTracks.shuffled(), 0) },
-                                onRemove = { viewModel.removeFromPlaylist(open.id, it.id) }
-                            )
-                            auto != null -> {
-                                val songs = autoLists[auto].orEmpty()
-                                PlaylistDetailScreen(
-                                    name = auto.label,
-                                    note = auto.note,
-                                    tracks = songs,
-                                    currentTrackId = currentTrackId,
-                                    isPlaying = isPlaying,
-                                    onBack = { openAuto = null },
-                                    onPlayFrom = { index -> viewModel.playFrom(songs, index) },
-                                    onShuffle = { viewModel.playAuto(auto, shuffled = true) },
-                                    onRemove = null
+                    BottomTab.SEARCH -> SearchEverythingScreen(
+                        tracks = tracks,
+                        albums = albums,
+                        artists = artists,
+                        playlists = playlists,
+                        smartPlaylists = smartLists,
+                        recentSearches = recentSearches,
+                        shuffleEnabled = state.shuffleEnabled,
+                        isDark = darkNow,
+                        actions = SearchEverythingActions(
+                            onTogglePlayPause = viewModel::togglePlayPause,
+                            onNext = { viewModel.next() },
+                            onPrevious = { viewModel.previous() },
+                            onToggleShuffle = viewModel::toggleShuffle,
+                            onCycleRepeat = viewModel::cycleRepeat,
+                            onCycleAbLoop = viewModel::cycleAbLoop,
+                            onSleepMinutes = viewModel::sleepIn,
+                            onSleepEndOfSong = viewModel::sleepAtEndOfSong,
+                            onCancelSleep = viewModel::cancelSleep,
+                            onOpenLibrary = { navigateToLibrarySection(LibrarySection.SONGS) },
+                            onOpenPlaylists = { navigateToLibrarySection(LibrarySection.PLAYLISTS) },
+                            onOpenMoods = { navigateToLibrarySection(LibrarySection.MOODS) },
+                            onOpenIdentify = { navigateToLibrarySection(LibrarySection.IDENTIFY) },
+                            onOpenDiscover = { navigateToLibrarySection(LibrarySection.DISCOVER) },
+                            onOpenStats = { navigateToLibrarySection(LibrarySection.STATS) },
+                            onOpenDownload = { tab = BottomTab.DOWNLOADS },
+                            onOpenSettings = { settingsRoute = SettingsRoute.HOME },
+                            onOpenTools = { showTools = true },
+                            onFindDuplicates = { showDuplicates = true; viewModel.scanDuplicates() },
+                            onToggleDarkLight = {
+                                themeSettings.setMode(
+                                    if (darkNow) com.exo.musicplayer.ui.theme.ThemeMode.LIGHT
+                                    else com.exo.musicplayer.ui.theme.ThemeMode.DARK
                                 )
-                            }
-                            else -> PlaylistsScreen(
-                                playlists = playlists,
-                                autoLists = autoLists,
-                                smartLists = smartLists,
-                                smartCounts = smartCounts,
-                                prompt = genrePrompt,
-                                promptCount = promptCount,
-                                genres = genres,
-                                actions = PlaylistActions(
-                                    openPlaylist = { viewModel.showPlaylist(it.id) },
-                                    openAuto = { openAuto = it },
-                                    playPlaylist = { viewModel.playPlaylist(it.id) },
-                                    playAuto = { viewModel.playAuto(it) },
-                                    create = { viewModel.createPlaylist(it) },
-                                    rename = { playlist, name -> viewModel.renamePlaylist(playlist.id, name) },
-                                    delete = { viewModel.deletePlaylist(it.id) },
-                                    export = { playlist ->
-                                        viewModel.exportPlaylist(playlist) { name, text ->
-                                            pendingText = text
-                                            textExportLauncher.launchOrExplain("$name.txt", context)
-                                            true
-                                        }
-                                    },
-                                    zip = { viewModel.zipPlaylist(it) },
-                                    import = { playlistImportLauncher.launchOrExplain(arrayOf("text/*"), context) },
-                                    importLink = { linkingPlaylist = true },
-                                    setPrompt = viewModel::setGenrePrompt,
-                                    playPrompt = viewModel::playPrompt,
-                                    savePrompt = viewModel::savePromptAsPlaylist,
-                                    keepAsRule = { name, rule -> viewModel.createSmartPlaylist(name, rule) },
-                                    countRule = viewModel::countRule,
-                                    playSmart = { viewModel.playSmartPlaylist(it) },
-                                    deleteSmart = { viewModel.deleteSmartPlaylist(it.id) }
-                                )
-                            )
-                        }
-                    }
-
-                    Tab.DISCOVER -> {
-                        val preview by recognition.preview.state.collectAsStateWithLifecycle()
-                        val queued by download.queued.collectAsStateWithLifecycle()
-                        val dlState by download.state.collectAsStateWithLifecycle()
-
-                        // The clip is the thing to hear, so the library's music
-                        // makes way for it. It carries on over other pages: the
-                        // small player above the tabs is where it is stopped.
-                        fun hear(
-                            key: String,
-                            label: PreviewLabel,
-                            found: () -> PreviewLabel? = { null },
-                            address: suspend (String) -> String?
-                        ) {
-                            if (recognition.preview.state.value.videoId != key && isPlaying) viewModel.togglePlayPause()
-                            recognition.preview.toggle(key, label, found, resolve = address)
-                        }
-
-                        DiscoverScreen(
-                            viewModel = discover.browser,
-                            forYou = discover.forYou,
-                            preview = preview,
-                            queued = queued,
-                            download = dlState,
-                            actions = DiscoverActions(
-                                onPreview = { track ->
-                                    hear(
-                                        DiscoverBrowser.previewKey(track),
-                                        PreviewLabel(track.title, track.artist, track.coverUrl)
-                                    ) { track.previewUrl }
-                                },
-                                // Which song an artist or a genre is heard by
-                                // isn't known until it has been found.
-                                onSample = { artist ->
-                                    val key = DiscoverBrowser.sampleKey(artist)
-                                    hear(
-                                        key,
-                                        PreviewLabel(artist.name, "Finding a song…", artist.pictureUrl),
-                                        found = {
-                                            discover.browser.samples.value[key]?.let {
-                                                PreviewLabel(it.title, it.artist, it.coverUrl ?: artist.pictureUrl)
-                                            }
-                                        }
-                                    ) { discover.browser.sample(artist) }
-                                },
-                                onSampleGenre = { genre ->
-                                    val key = DiscoverBrowser.genreSampleKey(genre)
-                                    hear(
-                                        key,
-                                        PreviewLabel(genre, "Finding a song…"),
-                                        found = {
-                                            discover.browser.samples.value[key]?.let {
-                                                PreviewLabel(it.title, "${it.artist} · $genre", it.coverUrl)
-                                            }
-                                        }
-                                    ) { discover.browser.sampleGenre(genre) }
-                                },
-                                onDownload = { track ->
-                                    // By name, so the finder picks the real upload
-                                    // and checks it against the song's length.
-                                    download.enqueue(
-                                        DiscoverBrowser.previewKey(track),
-                                        DownloadRequest(null, track.artist, track.title, track.durationMs)
-                                    )
-                                },
-                                onPreviewYouTube = { video ->
-                                    if (recognition.preview.state.value.videoId != video.id && isPlaying) {
-                                        viewModel.togglePlayPause()
-                                    }
-                                    recognition.previewYouTube(video)
-                                },
-                                onDownloadYouTube = { video ->
-                                    download.enqueue(
-                                        "yt:${video.id}",
-                                        DownloadRequest(video.watchUrl, null, video.title, null)
-                                    )
-                                },
-                                onStreamYouTube = { title, videos ->
-                                    recognition.stream(
-                                        StreamQueue.ofVideos(title, videos),
-                                        pauseLibrary = { if (isPlaying) viewModel.togglePlayPause() }
-                                    )
-                                },
-                                onOpenYouTubeSignIn = { signingInToYouTube = true },
-                                onYouTube = { text ->
-                                    recognition.setMode(SearchMode.YOUTUBE)
-                                    recognition.setQuery(text)
-                                    recognition.searchYouTube()
-                                    returnToDiscover = true
-                                    tab = Tab.IDENTIFY
-                                },
-                                onOpenDownloads = { showDownload = true }
-                            )
-                        )
-                    }
-
-                    Tab.IDENTIFY -> {
-                        val rmode by recognition.mode.collectAsStateWithLifecycle()
-                        // The open tab's own box, result and progress; each tab keeps its own.
-                        val openTab = recognition.tab(rmode)
-                        val stage by openTab.stage.collectAsStateWithLifecycle()
-                        val result by openTab.result.collectAsStateWithLifecycle()
-                        val rquery by openTab.query.collectAsStateWithLifecycle()
-                        val label by openTab.sourceLabel.collectAsStateWithLifecycle()
-                        val rartist by recognition.artist.collectAsStateWithLifecycle()
-                        val rtitle by recognition.title.collectAsStateWithLifecycle()
-                        val youtubeResults by recognition.youtubeResults.collectAsStateWithLifecycle()
-                        val youtubeStatus by recognition.youtubeStatus.collectAsStateWithLifecycle()
-                        val preview by recognition.preview.state.collectAsStateWithLifecycle()
-
-                        RecognitionScreen(
-                            stage = stage,
-                            result = result,
-                            query = rquery,
-                            sourceLabel = label,
-                            onQueryChange = recognition::setQuery,
-                            artist = rartist,
-                            onArtistChange = recognition::setArtist,
-                            title = rtitle,
-                            onTitleChange = recognition::setTitle,
-                            onSearch = recognition::runSearch,
-                            mode = rmode,
-                            onModeChange = recognition::setMode,
-                            onPickVideo = { identifyVideoLauncher.launchOrExplain(VIDEO_MIME_TYPES, context) },
-                            onPickAudio = { identifyAudioLauncher.launchOrExplain(AUDIO_MIME_TYPES, context) },
-                            onFindInLibrary = { match ->
-                                viewModel.setQuery(match.title)
+                            },
+                            onPlayAuto = { kind -> viewModel.playAuto(kind) },
+                            onOpenPlaylist = { id ->
+                                openAuto = null
+                                viewModel.showPlaylist(id)
+                                librarySection = LibrarySection.PLAYLISTS
+                                tab = BottomTab.LIBRARY
+                            },
+                            onPlaySmart = { smart -> viewModel.playSmartPlaylist(smart) },
+                            onOpenAlbum = { key ->
+                                viewModel.openAlbum(key)
+                                librarySection = LibrarySection.ALBUMS
+                                tab = BottomTab.LIBRARY
+                            },
+                            onOpenArtist = { key ->
+                                viewModel.openArtist(key)
+                                librarySection = LibrarySection.ARTISTS
+                                tab = BottomTab.LIBRARY
+                            },
+                            onPlayTrack = { track ->
+                                val idx = tracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+                                viewModel.playFrom(tracks, idx)
+                            },
+                            onDownloadUrl = { url ->
+                                download.setUrl(url)
+                                download.download()
+                                tab = BottomTab.DOWNLOADS
+                            },
+                            onDownloadPlaylistUrl = { url ->
+                                download.setUrl(url)
+                                download.download(forceWholePlaylist = true)
+                                tab = BottomTab.DOWNLOADS
+                            },
+                            onImportPlaylistUrl = { url ->
+                                viewModel.showPlaylist(null)
+                                librarySection = LibrarySection.PLAYLISTS
+                                tab = BottomTab.LIBRARY
+                                viewModel.importPlaylistLink(url, download::readPlaylistLink)
+                            },
+                            onIdentifyUrl = { url ->
+                                recognition.setMode(SearchMode.LINK)
+                                recognition.setQuery(url)
+                                recognition.identifyLink(url)
+                                librarySection = LibrarySection.IDENTIFY
+                                tab = BottomTab.LIBRARY
+                            },
+                            onFilterLibrary = { q ->
+                                viewModel.clearGroups()
                                 viewModel.setView(LibraryView.SONGS)
-                                tab = Tab.LIBRARY
+                                viewModel.setQuery(q)
+                                librarySection = LibrarySection.SONGS
+                                tab = BottomTab.LIBRARY
                             },
-                            onDownload = { match ->
-                                // The match's own fields rather than a joined-up
-                                // string, so the YouTube finder can check the title,
-                                // the artist and the length separately.
-                                download.downloadMatch(
-                                    downloadUrl = match.downloadUrl,
-                                    artist = match.artist,
-                                    title = match.title,
-                                    durationMs = match.durationMs
-                                )
-                                showDownload = true
+                            onIdentifyText = { q ->
+                                recognition.setMode(SearchMode.NAME)
+                                recognition.setArtist("")
+                                recognition.setTitle(q)
+                                recognition.searchByName()
+                                librarySection = LibrarySection.IDENTIFY
+                                tab = BottomTab.LIBRARY
                             },
-                            youtubeResults = youtubeResults,
-                            youtubeStatus = youtubeStatus,
-                            preview = preview,
-                            onPreviewYouTube = recognition::previewYouTube,
-                            onStreamAll = { recognition.streamResults { if (isPlaying) viewModel.togglePlayPause() } },
-                            onDownloadYouTube = { video ->
-                                // A real watch URL, so this takes the direct path
-                                // rather than the search-by-name fallback.
-                                download.downloadMatch(
-                                    downloadUrl = video.watchUrl,
-                                    artist = null,
-                                    title = video.title,
-                                    durationMs = null
-                                )
-                                // The preview would otherwise keep playing over the
-                                // download screen it just opened.
-                                recognition.stopPreview()
-                                showDownload = true
+                            onSearchYouTube = { q ->
+                                recognition.setMode(SearchMode.YOUTUBE)
+                                recognition.setQuery(q)
+                                recognition.searchYouTube()
+                                librarySection = LibrarySection.IDENTIFY
+                                tab = BottomTab.LIBRARY
                             },
-                            onDownloadMany = { matches, videos ->
-                                download.downloadAll(
-                                    matches.map { DownloadRequest(it.downloadUrl, it.artist, it.title, it.durationMs) } +
-                                        videos.map { DownloadRequest(it.watchUrl, null, it.title, null) }
-                                )
-                                recognition.stopPreview()
-                                showDownload = true
+                            onRememberSearch = { q ->
+                                viewModel.setQuery(q)
+                                viewModel.rememberSearch()
+                                viewModel.setQuery("")
                             },
-                            onCopy = { match ->
-                                copyToClipboard(context, match.display)
-                                Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
-                            }
-                        )
-                    }
-
-                    Tab.MOODS -> MoodsScreen(
-                        state = mood,
-                        currentTrackId = currentTrackId,
-                        isPlaying = isPlaying,
-                        onRequestPermission = { locationLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION) },
-                        onRefresh = { viewModel.refreshMood(force = true) },
-                        onPlayMix = viewModel::playMood,
-                        onPlayFrom = { index ->
-                            (mood as? MoodState.Ready)?.let { viewModel.playFrom(it.tracks, index) }
-                        }
+                            onForgetSearches = viewModel::forgetSearches
+                        ),
+                        onClose = { tab = BottomTab.HOME }
                     )
 
-                    Tab.STATS -> {
-                        val totalMs by viewModel.totalListenedMs.collectAsStateWithLifecycle()
-                        val plays by viewModel.totalPlays.collectAsStateWithLifecycle()
-                        val distinct by viewModel.distinctTracksPlayed.collectAsStateWithLifecycle()
-                        val top by viewModel.topTracks.collectAsStateWithLifecycle()
-                        val week by viewModel.topThisWeek.collectAsStateWithLifecycle()
-                        val hours by viewModel.listeningByHour.collectAsStateWithLifecycle()
-                        val weathers by viewModel.listeningByWeather.collectAsStateWithLifecycle()
+                    BottomTab.LIBRARY -> {
+                        val detailOpen = ((librarySection == LibrarySection.SONGS ||
+                            librarySection == LibrarySection.ALBUMS ||
+                            librarySection == LibrarySection.ARTISTS) && openGroupPage != null) ||
+                            (librarySection == LibrarySection.PLAYLISTS && (openPlaylist != null || openAuto != null))
+                        var showAddMenu by remember { mutableStateOf(false) }
 
-                        StatsScreen(
-                            totalListenedMs = totalMs,
-                            totalPlays = plays,
-                            distinctTracks = distinct,
-                            topTracks = top,
-                            topThisWeek = week,
-                            favorites = favorites,
-                            byHour = hours,
-                            byWeather = weathers,
-                            currentTrackId = currentTrackId,
-                            onPlayTrack = { list, index -> viewModel.playFrom(list, index) }
+                        Column(Modifier.fillMaxSize()) {
+                            if (!detailOpen) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(if (starry) Color.Transparent else uiTokens.surface.copy(alpha = 0.92f))
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Library",
+                                            color = uiTokens.textPrimary,
+                                            fontSize = 26.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = (-0.5).sp,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            RefIconCircle(
+                                                icon = Icons.Rounded.Build,
+                                                contentDescription = "Library tools",
+                                                onClick = { showTools = true },
+                                                size = 36.dp,
+                                                iconSize = 18.dp
+                                            )
+                                            Box {
+                                                RefIconCircle(
+                                                    icon = Icons.Rounded.Add,
+                                                    contentDescription = "Add music",
+                                                    onClick = { showAddMenu = true },
+                                                    size = 36.dp,
+                                                    iconSize = 20.dp
+                                                )
+                                                DropdownMenu(
+                                                    expanded = showAddMenu,
+                                                    onDismissRequest = { showAddMenu = false }
+                                                ) {
+                                                    DropdownMenuItem(
+                                                        text = { Text("Add audio files") },
+                                                        onClick = {
+                                                            showAddMenu = false
+                                                            audioImportLauncher.launchOrExplain(AUDIO_MIME_TYPES, context)
+                                                        }
+                                                    )
+                                                    DropdownMenuItem(
+                                                        text = { Text("Import folder") },
+                                                        onClick = {
+                                                            showAddMenu = false
+                                                            folderImportLauncher.launchOrExplain(null, context)
+                                                        }
+                                                    )
+                                                    DropdownMenuItem(
+                                                        text = { Text("Scan Downloads folder") },
+                                                        onClick = {
+                                                            showAddMenu = false
+                                                            triggerDeviceScan(true)
+                                                        }
+                                                    )
+                                                    DropdownMenuItem(
+                                                        text = { Text("Scan all device audio") },
+                                                        onClick = {
+                                                            showAddMenu = false
+                                                            triggerDeviceScan(false)
+                                                        }
+                                                    )
+                                                }
+                                            }
+                                            RefIconCircle(
+                                                icon = Icons.Rounded.Settings,
+                                                contentDescription = "Settings",
+                                                onClick = { settingsRoute = SettingsRoute.HOME },
+                                                size = 36.dp,
+                                                iconSize = 19.dp
+                                            )
+                                        }
+                                    }
+
+                                    LazyRow(
+                                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 10.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        items(LibrarySection.entries, key = { it.name }) { sec ->
+                                            RefPillChip(
+                                                label = sec.label,
+                                                selected = librarySection == sec,
+                                                onClick = { navigateToLibrarySection(sec) }
+                                            )
+                                        }
+                                    }
+                                    Box(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .height(0.6.dp)
+                                            .background(uiTokens.hairline)
+                                    )
+                                }
+                            }
+
+                            Box(Modifier.weight(1f).fillMaxWidth()) {
+                                when (librarySection) {
+                                    LibrarySection.SONGS, LibrarySection.ALBUMS, LibrarySection.ARTISTS -> LibraryScreen(
+                                        view = when (librarySection) {
+                                            LibrarySection.ALBUMS -> LibraryView.ALBUMS
+                                            LibrarySection.ARTISTS -> LibraryView.ARTISTS
+                                            else -> LibraryView.SONGS
+                                        },
+                                        onViewChange = { newView ->
+                                            viewModel.setView(newView)
+                                            librarySection = when (newView) {
+                                                LibraryView.SONGS -> LibrarySection.SONGS
+                                                LibraryView.ALBUMS -> LibrarySection.ALBUMS
+                                                LibraryView.ARTISTS -> LibrarySection.ARTISTS
+                                            }
+                                        },
+                                        tracks = tracks,
+                                        searchResults = results,
+                                        query = query,
+                                        recentSearches = recentSearches,
+                                        sort = sort,
+                                        albums = albums,
+                                        artists = artists,
+                                        albumSort = albumSort,
+                                        artistSort = artistSort,
+                                        openGroupPage = openGroupPage,
+                                        currentTrackId = currentTrackId,
+                                        isPlaying = isPlaying,
+                                        selectedIds = selectedIds,
+                                        onQueryChange = viewModel::setQuery,
+                                        onRememberSearch = viewModel::rememberSearch,
+                                        onForgetSearches = viewModel::forgetSearches,
+                                        onSortChange = viewModel::setSort,
+                                        onAlbumSortChange = viewModel::setAlbumSort,
+                                        onArtistSortChange = viewModel::setArtistSort,
+                                        onOpenAlbum = viewModel::openAlbum,
+                                        onOpenArtist = viewModel::openArtist,
+                                        onCloseGroup = viewModel::popGroup,
+                                        onTogglePlayPause = viewModel::togglePlayPause,
+                                        onPlayNext = { viewModel.playNext(it) },
+                                        onAddToQueue = { viewModel.addToQueue(it) },
+                                        onAddToPlaylist = { addingToPlaylist = it },
+                                        onMergeGroups = viewModel::mergeGroups,
+                                        onClearDuplicates = { scopeTracks ->
+                                            showDuplicates = true
+                                            viewModel.scanDuplicates(scopeTracks)
+                                        },
+                                        onAddFiles = { audioImportLauncher.launchOrExplain(AUDIO_MIME_TYPES, context) },
+                                        onAddFolder = { folderImportLauncher.launchOrExplain(null, context) },
+                                        onScanDownloads = { triggerDeviceScan(true) },
+                                        onScanAllAudio = { triggerDeviceScan(false) },
+                                        onOpenSearchEverything = { tab = BottomTab.SEARCH },
+                                        onOpenDownload = { tab = BottomTab.DOWNLOADS },
+                                        onOpenTools = { showTools = true },
+                                        onOpenSettings = { settingsRoute = SettingsRoute.HOME },
+                                        partyActive = partyState.connected,
+                                        onOpenListeningParty = { showPartyDialog = true },
+                                        onPlayFrom = { list, index -> viewModel.playFrom(list, index) },
+                                        onShuffle = { list -> if (list.isNotEmpty()) viewModel.playFrom(list.shuffled(), 0) },
+                                        onToggleSelect = { viewModel.toggleSelected(it.id) },
+                                        onClearSelection = viewModel::clearSelection,
+                                        onSelectAll = { viewModel.selectAll(it) },
+                                        selection = SelectionActions(
+                                            play = { viewModel.playSelected(visibleTracks) },
+                                            playNext = { viewModel.playNextSelected(visibleTracks) },
+                                            queue = { viewModel.queueSelected(visibleTracks) },
+                                            favourite = { viewModel.favoriteSelected(visibleTracks) },
+                                            playlist = { addingToPlaylist = viewModel.selectedTracks(visibleTracks) },
+                                            edit = { viewModel.editSelection(visibleTracks) },
+                                            fix = { viewModel.fixSelection(visibleTracks) },
+                                            revert = { viewModel.revertSelected(visibleTracks) },
+                                            share = {
+                                                share(viewModel.selectedTracks(visibleTracks))
+                                                viewModel.clearSelection()
+                                            },
+                                            zip = { viewModel.zipSelected(visibleTracks) },
+                                            delete = {
+                                                pendingDelete = viewModel.selectedTracks(visibleTracks)
+                                                deleteSelection = true
+                                            }
+                                        ),
+                                        showHeader = false
+                                    )
+
+                                    LibrarySection.PLAYLISTS -> {
+                                        val open = openPlaylist
+                                        val auto = openAuto
+                                        when {
+                                            open != null -> PlaylistDetailScreen(
+                                                name = open.name,
+                                                note = null,
+                                                tracks = openPlaylistTracks,
+                                                currentTrackId = currentTrackId,
+                                                isPlaying = isPlaying,
+                                                onBack = { viewModel.showPlaylist(null) },
+                                                onPlayFrom = { index -> viewModel.playFrom(openPlaylistTracks, index) },
+                                                onShuffle = { viewModel.playFrom(openPlaylistTracks.shuffled(), 0) },
+                                                onRemove = { viewModel.removeFromPlaylist(open.id, it.id) }
+                                            )
+                                            auto != null -> {
+                                                val songs = autoLists[auto].orEmpty()
+                                                PlaylistDetailScreen(
+                                                    name = auto.label,
+                                                    note = auto.note,
+                                                    tracks = songs,
+                                                    currentTrackId = currentTrackId,
+                                                    isPlaying = isPlaying,
+                                                    onBack = { openAuto = null },
+                                                    onPlayFrom = { index -> viewModel.playFrom(songs, index) },
+                                                    onShuffle = { viewModel.playAuto(auto, shuffled = true) },
+                                                    onRemove = null
+                                                )
+                                            }
+                                            else -> PlaylistsScreen(
+                                                playlists = playlists,
+                                                autoLists = autoLists,
+                                                smartLists = smartLists,
+                                                smartCounts = smartCounts,
+                                                prompt = genrePrompt,
+                                                promptCount = promptCount,
+                                                genres = genres,
+                                                actions = PlaylistActions(
+                                                    openPlaylist = { viewModel.showPlaylist(it.id) },
+                                                    openAuto = { openAuto = it },
+                                                    playPlaylist = { viewModel.playPlaylist(it.id) },
+                                                    playAuto = { viewModel.playAuto(it) },
+                                                    create = { viewModel.createPlaylist(it) },
+                                                    rename = { playlist, name -> viewModel.renamePlaylist(playlist.id, name) },
+                                                    delete = { viewModel.deletePlaylist(it.id) },
+                                                    export = { playlist ->
+                                                        viewModel.exportPlaylist(playlist) { name, text ->
+                                                            pendingText = text
+                                                            textExportLauncher.launchOrExplain("$name.txt", context)
+                                                            true
+                                                        }
+                                                    },
+                                                    zip = { viewModel.zipPlaylist(it) },
+                                                    import = { playlistImportLauncher.launchOrExplain(arrayOf("text/*"), context) },
+                                                    importLink = { linkingPlaylist = true },
+                                                    setPrompt = viewModel::setGenrePrompt,
+                                                    playPrompt = viewModel::playPrompt,
+                                                    savePrompt = viewModel::savePromptAsPlaylist,
+                                                    keepAsRule = { name, rule -> viewModel.createSmartPlaylist(name, rule) },
+                                                    countRule = viewModel::countRule,
+                                                    playSmart = { viewModel.playSmartPlaylist(it) },
+                                                    deleteSmart = { viewModel.deleteSmartPlaylist(it.id) }
+                                                )
+                                            )
+                                        }
+                                    }
+
+                                    LibrarySection.DISCOVER -> {
+                                        val preview by recognition.preview.state.collectAsStateWithLifecycle()
+                                        val queued by download.queued.collectAsStateWithLifecycle()
+                                        val dlState by download.state.collectAsStateWithLifecycle()
+
+                                        fun hear(
+                                            key: String,
+                                            label: PreviewLabel,
+                                            found: () -> PreviewLabel? = { null },
+                                            address: suspend (String) -> String?
+                                        ) {
+                                            if (recognition.preview.state.value.videoId != key && isPlaying) viewModel.togglePlayPause()
+                                            recognition.preview.toggle(key, label, found, resolve = address)
+                                        }
+
+                                        DiscoverScreen(
+                                            viewModel = discover.browser,
+                                            forYou = discover.forYou,
+                                            preview = preview,
+                                            queued = queued,
+                                            download = dlState,
+                                            actions = DiscoverActions(
+                                                onPreview = { track ->
+                                                    hear(
+                                                        DiscoverBrowser.previewKey(track),
+                                                        PreviewLabel(track.title, track.artist, track.coverUrl)
+                                                    ) { track.previewUrl }
+                                                },
+                                                onSample = { artist ->
+                                                    val key = DiscoverBrowser.sampleKey(artist)
+                                                    hear(
+                                                        key,
+                                                        PreviewLabel(artist.name, "Finding a song…", artist.pictureUrl),
+                                                        found = {
+                                                            discover.browser.samples.value[key]?.let {
+                                                                PreviewLabel(it.title, it.artist, it.coverUrl ?: artist.pictureUrl)
+                                                            }
+                                                        }
+                                                    ) { discover.browser.sample(artist) }
+                                                },
+                                                onSampleGenre = { genre ->
+                                                    val key = DiscoverBrowser.genreSampleKey(genre)
+                                                    hear(
+                                                        key,
+                                                        PreviewLabel(genre, "Finding a song…"),
+                                                        found = {
+                                                            discover.browser.samples.value[key]?.let {
+                                                                PreviewLabel(it.title, "${it.artist} · $genre", it.coverUrl)
+                                                            }
+                                                        }
+                                                    ) { discover.browser.sampleGenre(genre) }
+                                                },
+                                                onDownload = { track ->
+                                                    download.enqueue(
+                                                        DiscoverBrowser.previewKey(track),
+                                                        DownloadRequest(null, track.artist, track.title, track.durationMs)
+                                                    )
+                                                },
+                                                onPreviewYouTube = { video ->
+                                                    if (recognition.preview.state.value.videoId != video.id && isPlaying) {
+                                                        viewModel.togglePlayPause()
+                                                    }
+                                                    recognition.previewYouTube(video)
+                                                },
+                                                onDownloadYouTube = { video ->
+                                                    download.enqueue(
+                                                        "yt:${video.id}",
+                                                        DownloadRequest(video.watchUrl, null, video.title, null)
+                                                    )
+                                                },
+                                                onStreamYouTube = { title, videos ->
+                                                    recognition.stream(
+                                                        StreamQueue.ofVideos(title, videos),
+                                                        pauseLibrary = { if (isPlaying) viewModel.togglePlayPause() }
+                                                    )
+                                                },
+                                                onOpenYouTubeSignIn = { signingInToYouTube = true },
+                                                onYouTube = { text ->
+                                                    recognition.setMode(SearchMode.YOUTUBE)
+                                                    recognition.setQuery(text)
+                                                    recognition.searchYouTube()
+                                                    returnToDiscover = true
+                                                    librarySection = LibrarySection.IDENTIFY
+                                                },
+                                                onOpenDownloads = { tab = BottomTab.DOWNLOADS }
+                                            )
+                                        )
+                                    }
+
+                                    LibrarySection.IDENTIFY -> {
+                                        val rmode by recognition.mode.collectAsStateWithLifecycle()
+                                        val openTab = recognition.tab(rmode)
+                                        val stage by openTab.stage.collectAsStateWithLifecycle()
+                                        val result by openTab.result.collectAsStateWithLifecycle()
+                                        val rquery by openTab.query.collectAsStateWithLifecycle()
+                                        val label by openTab.sourceLabel.collectAsStateWithLifecycle()
+                                        val rartist by recognition.artist.collectAsStateWithLifecycle()
+                                        val rtitle by recognition.title.collectAsStateWithLifecycle()
+                                        val youtubeResults by recognition.youtubeResults.collectAsStateWithLifecycle()
+                                        val youtubeStatus by recognition.youtubeStatus.collectAsStateWithLifecycle()
+                                        val preview by recognition.preview.state.collectAsStateWithLifecycle()
+
+                                        RecognitionScreen(
+                                            stage = stage,
+                                            result = result,
+                                            query = rquery,
+                                            sourceLabel = label,
+                                            onQueryChange = recognition::setQuery,
+                                            artist = rartist,
+                                            onArtistChange = recognition::setArtist,
+                                            title = rtitle,
+                                            onTitleChange = recognition::setTitle,
+                                            onSearch = recognition::runSearch,
+                                            mode = rmode,
+                                            onModeChange = recognition::setMode,
+                                            onPickVideo = { identifyVideoLauncher.launchOrExplain(VIDEO_MIME_TYPES, context) },
+                                            onPickAudio = { identifyAudioLauncher.launchOrExplain(AUDIO_MIME_TYPES, context) },
+                                            onFindInLibrary = { match ->
+                                                viewModel.setQuery(match.title)
+                                                viewModel.setView(LibraryView.SONGS)
+                                                librarySection = LibrarySection.SONGS
+                                            },
+                                            onDownload = { match ->
+                                                download.downloadMatch(
+                                                    downloadUrl = match.downloadUrl,
+                                                    artist = match.artist,
+                                                    title = match.title,
+                                                    durationMs = match.durationMs
+                                                )
+                                                tab = BottomTab.DOWNLOADS
+                                            },
+                                            youtubeResults = youtubeResults,
+                                            youtubeStatus = youtubeStatus,
+                                            preview = preview,
+                                            onPreviewYouTube = recognition::previewYouTube,
+                                            onStreamAll = { recognition.streamResults { if (isPlaying) viewModel.togglePlayPause() } },
+                                            onDownloadYouTube = { video ->
+                                                download.downloadMatch(
+                                                    downloadUrl = video.watchUrl,
+                                                    artist = null,
+                                                    title = video.title,
+                                                    durationMs = null
+                                                )
+                                                recognition.stopPreview()
+                                                tab = BottomTab.DOWNLOADS
+                                            },
+                                            onDownloadMany = { matches, videos ->
+                                                download.downloadAll(
+                                                    matches.map { DownloadRequest(it.downloadUrl, it.artist, it.title, it.durationMs) } +
+                                                        videos.map { DownloadRequest(it.watchUrl, null, it.title, null) }
+                                                )
+                                                recognition.stopPreview()
+                                                tab = BottomTab.DOWNLOADS
+                                            },
+                                            onCopy = { match ->
+                                                copyToClipboard(context, match.display)
+                                                Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
+                                            }
+                                        )
+                                    }
+
+                                    LibrarySection.MOODS -> MoodsScreen(
+                                        state = mood,
+                                        currentTrackId = currentTrackId,
+                                        isPlaying = isPlaying,
+                                        onRequestPermission = { locationLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION) },
+                                        onRefresh = { viewModel.refreshMood(force = true) },
+                                        onPlayMix = viewModel::playMood,
+                                        onPlayFrom = { index ->
+                                            (mood as? MoodState.Ready)?.let { viewModel.playFrom(it.tracks, index) }
+                                        }
+                                    )
+
+                                    LibrarySection.STATS -> StatsScreen(
+                                        totalListenedMs = totalMs,
+                                        totalPlays = totalPlays,
+                                        distinctTracks = distinctPlayed,
+                                        topTracks = topTracks,
+                                        topThisWeek = topThisWeek,
+                                        favorites = favorites,
+                                        byHour = byHour,
+                                        byWeather = byWeather,
+                                        currentTrackId = currentTrackId,
+                                        onPlayTrack = { list, index -> viewModel.playFrom(list, index) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    BottomTab.DOWNLOADS -> {
+                        val dlState by download.state.collectAsStateWithLifecycle()
+                        val dlEntries by download.entries.collectAsStateWithLifecycle()
+                        val dlUrl by download.url.collectAsStateWithLifecycle()
+                        val dlQuality by download.quality.collectAsStateWithLifecycle()
+                        val dlFormat by context.musicApp.prefs.downloadFormat.collectAsStateWithLifecycle()
+                        val dlEmbedArt by context.musicApp.prefs.downloadEmbedArt.collectAsStateWithLifecycle()
+                        val dlCutNonMusic by context.musicApp.prefs.cutNonMusic.collectAsStateWithLifecycle()
+                        val dlPlaylist by context.musicApp.prefs.downloadPlaylist.collectAsStateWithLifecycle()
+
+                        DownloadScreen(
+                            state = dlState,
+                            entries = dlEntries,
+                            url = dlUrl,
+                            onUrlChange = download::setUrl,
+                            onDownload = { download.download() },
+                            quality = dlQuality,
+                            onQualityChange = download::setQuality,
+                            format = DownloadFormat.fromName(dlFormat),
+                            onFormatChange = { context.musicApp.prefs.setDownloadFormat(it.name) },
+                            embedArt = dlEmbedArt,
+                            onEmbedArtChange = context.musicApp.prefs::setDownloadEmbedArt,
+                            cutNonMusic = dlCutNonMusic,
+                            onCutNonMusicChange = context.musicApp.prefs::setCutNonMusic,
+                            downloadPlaylist = dlPlaylist,
+                            onDownloadPlaylistChange = context.musicApp.prefs::setDownloadPlaylist,
+                            onRetryEntry = download::retryEntry,
+                            onClearFinished = download::clearFinished,
+                            onCancel = download::cancel,
+                            onUpdate = download::update,
+                            onBack = { tab = BottomTab.HOME },
+                            showBack = false,
+                            soundCloudFallback = dlScFallback,
+                            onSoundCloudFallbackChange = context.musicApp.prefs::setSoundCloudFallbackForYouTube,
+                            youtubeSignedIn = youtubeSignedIn,
+                            onSignInToYouTube = { signingInToYouTube = true }
                         )
                     }
                 }
@@ -1373,168 +1742,7 @@ private fun AppScaffold(
             )
         }
 
-        AnimatedVisibility(
-            visible = searchEverythingOpen,
-            enter = fadeIn(),
-            exit = fadeOut()
-        ) {
-            val darkNow = theme.palette.fixedDark?.takeUnless { theme.dynamicColor } ?: when (theme.mode) {
-                com.exo.musicplayer.ui.theme.ThemeMode.SYSTEM -> androidx.compose.foundation.isSystemInDarkTheme()
-                com.exo.musicplayer.ui.theme.ThemeMode.LIGHT -> false
-                com.exo.musicplayer.ui.theme.ThemeMode.DARK -> true
-            }
-            SearchEverythingScreen(
-                tracks = tracks,
-                albums = albums,
-                artists = artists,
-                playlists = playlists,
-                smartPlaylists = smartLists,
-                recentSearches = recentSearches,
-                shuffleEnabled = state.shuffleEnabled,
-                isDark = darkNow,
-                actions = SearchEverythingActions(
-                    onTogglePlayPause = viewModel::togglePlayPause,
-                    onNext = { viewModel.next() },
-                    onPrevious = { viewModel.previous() },
-                    onToggleShuffle = viewModel::toggleShuffle,
-                    onCycleRepeat = viewModel::cycleRepeat,
-                    onCycleAbLoop = viewModel::cycleAbLoop,
-                    onSleepMinutes = viewModel::sleepIn,
-                    onSleepEndOfSong = viewModel::sleepAtEndOfSong,
-                    onCancelSleep = viewModel::cancelSleep,
-                    onOpenLibrary = { tab = Tab.LIBRARY; viewModel.clearGroups() },
-                    onOpenPlaylists = { tab = Tab.PLAYLISTS },
-                    onOpenMoods = { tab = Tab.MOODS },
-                    onOpenIdentify = { tab = Tab.IDENTIFY },
-                    onOpenDiscover = { tab = Tab.DISCOVER },
-                    onOpenStats = { tab = Tab.STATS },
-                    onOpenDownload = { showDownload = true },
-                    onOpenSettings = { settingsRoute = SettingsRoute.HOME },
-                    onOpenTools = { showTools = true },
-                    onFindDuplicates = { showDuplicates = true; viewModel.scanDuplicates() },
-                    onToggleDarkLight = {
-                        themeSettings.setMode(
-                            if (darkNow) com.exo.musicplayer.ui.theme.ThemeMode.LIGHT
-                            else com.exo.musicplayer.ui.theme.ThemeMode.DARK
-                        )
-                    },
-                    onPlayAuto = { kind -> viewModel.playAuto(kind) },
-                    onOpenPlaylist = { id ->
-                        openAuto = null
-                        viewModel.showPlaylist(id)
-                        tab = Tab.PLAYLISTS
-                    },
-                    onPlaySmart = { smart -> viewModel.playSmartPlaylist(smart) },
-                    onOpenAlbum = { key ->
-                        viewModel.openAlbum(key)
-                        tab = Tab.LIBRARY
-                    },
-                    onOpenArtist = { key ->
-                        viewModel.openArtist(key)
-                        tab = Tab.LIBRARY
-                    },
-                    onPlayTrack = { track ->
-                        val idx = tracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
-                        viewModel.playFrom(tracks, idx)
-                    },
-                    onDownloadUrl = { url ->
-                        download.setUrl(url)
-                        download.download()
-                        showDownload = true
-                    },
-                    onDownloadPlaylistUrl = { url ->
-                        download.setUrl(url)
-                        download.download(forceWholePlaylist = true)
-                        showDownload = true
-                    },
-                    onImportPlaylistUrl = { url ->
-                        viewModel.showPlaylist(null)
-                        tab = Tab.PLAYLISTS
-                        viewModel.importPlaylistLink(url, download::readPlaylistLink)
-                    },
-                    onIdentifyUrl = { url ->
-                        recognition.setMode(SearchMode.LINK)
-                        recognition.setQuery(url)
-                        recognition.identifyLink(url)
-                        tab = Tab.IDENTIFY
-                    },
-                    onFilterLibrary = { q ->
-                        viewModel.clearGroups()
-                        viewModel.setView(com.exo.musicplayer.data.prefs.LibraryView.SONGS)
-                        viewModel.setQuery(q)
-                        tab = Tab.LIBRARY
-                    },
-                    onIdentifyText = { q ->
-                        recognition.setMode(SearchMode.NAME)
-                        recognition.setArtist("")
-                        recognition.setTitle(q)
-                        recognition.searchByName()
-                        tab = Tab.IDENTIFY
-                    },
-                    onSearchYouTube = { q ->
-                        recognition.setMode(SearchMode.YOUTUBE)
-                        recognition.setQuery(q)
-                        recognition.searchYouTube()
-                        tab = Tab.IDENTIFY
-                    },
-                    onRememberSearch = { q ->
-                        viewModel.setQuery(q)
-                        viewModel.rememberSearch()
-                        viewModel.setQuery("")
-                    },
-                    onForgetSearches = viewModel::forgetSearches
-                ),
-                onClose = { searchEverythingOpen = false }
-            )
-        }
-
-        AnimatedVisibility(
-            visible = showDownload,
-            enter = slideInVertically { it } + fadeIn(),
-            exit = slideOutVertically { it } + fadeOut()
-        ) {
-            val dlState by download.state.collectAsStateWithLifecycle()
-            val dlEntries by download.entries.collectAsStateWithLifecycle()
-            val dlUrl by download.url.collectAsStateWithLifecycle()
-            val dlQuality by download.quality.collectAsStateWithLifecycle()
-            val dlFormat by context.musicApp.prefs.downloadFormat.collectAsStateWithLifecycle()
-            val dlEmbedArt by context.musicApp.prefs.downloadEmbedArt.collectAsStateWithLifecycle()
-            val dlCutNonMusic by context.musicApp.prefs.cutNonMusic.collectAsStateWithLifecycle()
-            val dlPlaylist by context.musicApp.prefs.downloadPlaylist.collectAsStateWithLifecycle()
-            Surface(
-                color = MaterialTheme.colorScheme.background,
-                contentColor = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.fillMaxSize()
-            ) {
-                Box(Modifier.fillMaxSize()) {
-                    if (starry) ScreenBackdrop()
-                    Box(Modifier.windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.ime))) {
-                        DownloadScreen(
-                            state = dlState,
-                            entries = dlEntries,
-                            url = dlUrl,
-                            onUrlChange = download::setUrl,
-                            onDownload = { download.download() },
-                            quality = dlQuality,
-                            onQualityChange = download::setQuality,
-                            format = DownloadFormat.fromName(dlFormat),
-                            onFormatChange = { context.musicApp.prefs.setDownloadFormat(it.name) },
-                            embedArt = dlEmbedArt,
-                            onEmbedArtChange = context.musicApp.prefs::setDownloadEmbedArt,
-                            cutNonMusic = dlCutNonMusic,
-                            onCutNonMusicChange = context.musicApp.prefs::setCutNonMusic,
-                            downloadPlaylist = dlPlaylist,
-                            onDownloadPlaylistChange = context.musicApp.prefs::setDownloadPlaylist,
-                            onRetryEntry = download::retryEntry,
-                            onClearFinished = download::clearFinished,
-                            onCancel = download::cancel,
-                            onUpdate = download::update,
-                            onBack = { showDownload = false }
-                        )
-                    }
-                }
-            }
-        }
+        // Settings overlay (full screen)
 
         AnimatedVisibility(
             visible = settingsRoute != null,
@@ -1602,6 +1810,7 @@ private fun AppScaffold(
                                     coverProvidersOff = coverProvidersOff,
                                     downloadProxy = downloadProxy,
                                     youtubeSignedIn = youtubeSignedIn,
+                                    soundCloudFallbackForYouTube = dlScFallback,
                                     update = update,
                                     backgroundAllowed = backgroundAllowed,
                                     oem = context.musicApp.compat.oem,
@@ -1619,7 +1828,7 @@ private fun AppScaffold(
                                     onSound = { settingsRoute = SettingsRoute.SOUND },
                                     onOpenDownloads = {
                                         settingsRoute = null
-                                        showDownload = true
+                                        tab = BottomTab.DOWNLOADS
                                     },
                                     onContact = { openTelegram(context) },
                                     onRiff = { openUrl(context, "https://github.com/rootscripts/riff") },
@@ -1637,6 +1846,7 @@ private fun AppScaffold(
                                     onYouTubeSignIn = { signingInToYouTube = true },
                                     onYouTubeCookieFile = { cookieFileLauncher.launchOrExplain(arrayOf("text/*", "*/*"), context) },
                                     onYouTubeSignOut = { context.musicApp.youtubeCookies.signOut() },
+                                    onSoundCloudFallbackForYouTube = context.musicApp.prefs::setSoundCloudFallbackForYouTube,
                                     onAllowBackground = { BackgroundPlay.ask(context) },
                                     onOpenOemBattery = { context.musicApp.compat.openOemBatterySettings(context) },
                                     onRefreshDiagnostics = {
@@ -2140,17 +2350,36 @@ private fun AppScaffold(
     }
 
     // Of the handlers that are enabled, the one declared last gets the press.
-    // So these run from the bottom of what is on screen to the top: the tab,
-    // then a page open inside it, then whatever is drawn over the tabs.
-    BackHandler(enabled = tab != Tab.LIBRARY) {
-        tab = if (returnToDiscover && tab == Tab.IDENTIFY) Tab.DISCOVER else Tab.LIBRARY
+    BackHandler(enabled = tab != BottomTab.HOME) {
+        if (returnToDiscover && tab == BottomTab.LIBRARY && librarySection == LibrarySection.IDENTIFY) {
+            librarySection = LibrarySection.DISCOVER
+            returnToDiscover = false
+        } else {
+            tab = BottomTab.HOME
+            returnToDiscover = false
+        }
+    }
+    BackHandler(enabled = tab == BottomTab.LIBRARY && librarySection != LibrarySection.SONGS) {
+        if (returnToDiscover && librarySection == LibrarySection.IDENTIFY) {
+            librarySection = LibrarySection.DISCOVER
+        } else {
+            librarySection = LibrarySection.SONGS
+        }
         returnToDiscover = false
     }
-    BackHandler(enabled = tab == Tab.PLAYLISTS && (openPlaylist != null || openAuto != null)) {
+    BackHandler(
+        enabled = tab == BottomTab.LIBRARY &&
+            librarySection == LibrarySection.PLAYLISTS &&
+            (openPlaylist != null || openAuto != null)
+    ) {
         viewModel.showPlaylist(null)
         openAuto = null
     }
-    BackHandler(enabled = tab == Tab.DISCOVER && discoverStack.size > 1) { discover.browser.back() }
+    BackHandler(
+        enabled = tab == BottomTab.LIBRARY &&
+            librarySection == LibrarySection.DISCOVER &&
+            discoverStack.size > 1
+    ) { discover.browser.back() }
     BackHandler(enabled = playerOpen) { playerOpen = false }
     BackHandler(enabled = settingsRoute != null) {
         settingsRoute = when (settingsRoute) {
@@ -2159,26 +2388,18 @@ private fun AppScaffold(
             else -> SettingsRoute.HOME
         }
     }
-    BackHandler(enabled = showDownload) { showDownload = false }
 }
 
 @Composable
 private fun LucenseBottomDock(
-    activeTab: Tab,
+    activeTab: BottomTab,
     translucent: Boolean,
-    onSelect: (Tab) -> Unit
+    onSelect: (BottomTab) -> Unit
 ) {
-    val scheme = MaterialTheme.colorScheme
-    val isDark = scheme.surface.luminance() < 0.5f
-    val container = scheme.surfaceContainerLowest.copy(
-        alpha = when {
-            translucent && isDark -> 0.90f
-            translucent -> 0.94f
-            isDark -> 0.96f
-            else -> 0.98f
-        }
+    val tokens = LocalUiTokens.current
+    val container = tokens.canvas.copy(
+        alpha = if (translucent) 0.88f else 0.94f
     )
-    val topHairline = if (isDark) Color.White.copy(alpha = 0.07f) else scheme.outlineVariant.copy(alpha = 0.35f)
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -2189,43 +2410,43 @@ private fun LucenseBottomDock(
             Modifier
                 .fillMaxWidth()
                 .height(0.6.dp)
-                .background(topHairline)
+                .background(tokens.hairline)
         )
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(56.dp)
+                .height(52.dp)
                 .padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Tab.entries.forEach { entry ->
+            BottomTab.entries.forEach { entry ->
                 val selected = activeTab == entry
                 val contentColor by animateColorAsState(
                     targetValue = if (selected) {
-                        scheme.primary
+                        tokens.accent
                     } else {
-                        scheme.onSurfaceVariant.copy(alpha = if (isDark) 0.55f else 0.65f)
+                        tokens.textPrimary.copy(alpha = 0.45f)
                     },
-                    animationSpec = tween(180),
+                    animationSpec = tween(160),
                     label = "dockFg"
                 )
                 val iconScale by animateFloatAsState(
-                    targetValue = if (selected) 1.08f else 0.94f,
-                    animationSpec = spring(dampingRatio = 0.55f, stiffness = 420f),
+                    targetValue = if (selected) 1.06f else 0.95f,
+                    animationSpec = spring(dampingRatio = 0.58f, stiffness = 440f),
                     label = "dockIconScale"
                 )
                 val interaction = remember { MutableInteractionSource() }
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .height(52.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .height(50.dp)
+                        .clip(RoundedCornerShape(10.dp))
                         .clickable(
                             interactionSource = interaction,
                             indication = null,
                             onClick = { onSelect(entry) }
                         )
-                        .padding(vertical = 4.dp),
+                        .padding(top = 2.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
@@ -2234,7 +2455,7 @@ private fun LucenseBottomDock(
                         contentDescription = entry.label,
                         tint = contentColor,
                         modifier = Modifier
-                            .size(21.dp)
+                            .size(23.dp)
                             .graphicsLayer {
                                 scaleX = iconScale
                                 scaleY = iconScale
@@ -2247,7 +2468,7 @@ private fun LucenseBottomDock(
                             fontSize = 10.5.sp,
                             lineHeight = 12.sp,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                            letterSpacing = 0.sp
+                            letterSpacing = 0.1.sp
                         ),
                         color = contentColor,
                         maxLines = 1,

@@ -3,6 +3,7 @@ package com.exo.musicplayer.ui.settings
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -23,32 +25,26 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Backup
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.Restore
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.SystemUpdate
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material.icons.rounded.Backup
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -69,6 +65,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.exo.musicplayer.BuildConfig
 import com.exo.musicplayer.compat.AndroidOem
 import com.exo.musicplayer.compat.HealthStatus
@@ -79,13 +76,18 @@ import com.exo.musicplayer.data.download.DownloadProxy
 import com.exo.musicplayer.data.ingest.WatchedFolder
 import com.exo.musicplayer.data.lyrics.LyricsTerm
 import com.exo.musicplayer.ui.UpdateState
-import com.exo.musicplayer.ui.theme.FrostedFieldBox
+import com.exo.musicplayer.ui.theme.LocalUiTokens
+import com.exo.musicplayer.ui.theme.RefGroupedSection
+import com.exo.musicplayer.ui.theme.RefIconCircle
+import com.exo.musicplayer.ui.theme.RefPillChip
+import com.exo.musicplayer.ui.theme.RefPrimaryButton
+import com.exo.musicplayer.ui.theme.RefSearchField
+import com.exo.musicplayer.ui.theme.RefSecondaryButton
+import com.exo.musicplayer.ui.theme.RefSettingDivider
 import com.exo.musicplayer.ui.theme.glassTextFieldColors
-import com.exo.musicplayer.ui.theme.liquidGlassSurface
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** The Settings page's tabs, matching desktop's grouping for mobile-applicable sections. */
 enum class SettingsTab(val label: String) {
     LIBRARY("Library"),
     PLAYBACK("Playback"),
@@ -94,10 +96,8 @@ enum class SettingsTab(val label: String) {
     ABOUT("About")
 }
 
-/** Whether a tuning setting is shown: when advanced options are on, or when it is already changed. */
 internal fun advancedRowShown(advanced: Boolean, nonDefault: Boolean): Boolean = advanced || nonDefault
 
-/** The values the settings page shows. */
 class SettingsValues(
     val crossfadeSeconds: Int,
     val levelling: Boolean,
@@ -113,7 +113,7 @@ class SettingsValues(
     val downloadProxy: String,
     val update: UpdateState,
     val youtubeSignedIn: Boolean = false,
-    /** Whether Android lets Lucense run in the background, off battery saving. */
+    val soundCloudFallbackForYouTube: Boolean = false,
     val backgroundAllowed: Boolean = true,
     val oem: AndroidOem = AndroidOem.GENERIC,
     val diagnostics: SystemDiagnosticsReport? = null,
@@ -121,9 +121,7 @@ class SettingsValues(
     val watchedScanBusy: Boolean = false,
     val hasAudioPermission: Boolean = false,
     val autoScanDownloads: Boolean = true,
-    /** Shows extra tuning options across Settings and Appearance. */
     val advancedMode: Boolean = false,
-    /** Shows the slim update card on the main screen when a newer version is available. */
     val updateNotice: Boolean = true
 ) {
     val lyricsOrCoversChanged: Boolean
@@ -137,16 +135,13 @@ class SettingsValues(
         get() = downloadProxy.isNotBlank()
 }
 
-/** What the settings page can change. */
 class SettingsActions(
     val onBack: () -> Unit,
     val onAppearance: () -> Unit,
     val onSound: () -> Unit,
     val onOpenDownloads: () -> Unit = {},
     val onContact: () -> Unit,
-    /** Opens Riff's page, credited for the features adapted from it. */
     val onRiff: () -> Unit,
-    /** Opens Lucent Audio's GitHub page, credited for its MIT-licensed colour themes. */
     val onLucentAudio: () -> Unit = {},
     val onCrossfade: (Int) -> Unit,
     val onLevelling: (Boolean) -> Unit,
@@ -177,6 +172,7 @@ class SettingsActions(
     val onYouTubeSignIn: () -> Unit = {},
     val onYouTubeCookieFile: () -> Unit = {},
     val onYouTubeSignOut: () -> Unit = {},
+    val onSoundCloudFallbackForYouTube: (Boolean) -> Unit = {},
     val onAllowBackground: () -> Unit = {},
     val onOpenOemBattery: () -> Unit = {},
     val onRefreshDiagnostics: () -> Unit = {},
@@ -221,82 +217,84 @@ private val ANDROID_SETTINGS_INDEX: List<SettingIndexEntry> = listOf(
 
 @Composable
 fun SettingsScreen(values: SettingsValues, actions: SettingsActions, modifier: Modifier = Modifier) {
+    val tokens = LocalUiTokens.current
     var tab by rememberSaveable { mutableStateOf(SettingsTab.LIBRARY) }
     var query by rememberSaveable { mutableStateOf("") }
     var pendingAdvanced by remember { mutableStateOf<SettingIndexEntry?>(null) }
     val tabStates = rememberSaveableStateHolder()
 
-    Column(modifier.fillMaxSize()) {
+    Column(
+        modifier
+            .fillMaxSize()
+            .background(tokens.canvas)
+    ) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(start = 8.dp, end = 20.dp, top = 8.dp),
+                .padding(start = 12.dp, end = 16.dp, top = 12.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = actions.onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-            }
-            Text(text = "Settings", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+            RefIconCircle(
+                icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                contentDescription = "Back",
+                onClick = actions.onBack,
+                size = 36.dp
+            )
+            Spacer(Modifier.width(12.dp))
+            Text(
+                text = "Settings",
+                color = tokens.textPrimary,
+                fontSize = 26.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = (-0.5).sp
+            )
         }
 
-        FrostedFieldBox(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 6.dp),
-            shape = MaterialTheme.shapes.large
-        ) {
-            OutlinedTextField(
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+            RefSearchField(
                 value = query,
                 onValueChange = {
                     query = it
                     pendingAdvanced = null
                 },
-                placeholder = { Text("Search settings") },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                trailingIcon = {
-                    if (query.isNotEmpty()) {
-                        IconButton(onClick = { query = ""; pendingAdvanced = null }) {
-                            Icon(Icons.Default.Close, contentDescription = "Clear search")
-                        }
-                    }
+                placeholder = "Search settings…",
+                onClear = {
+                    query = ""
+                    pendingAdvanced = null
                 },
-                singleLine = true,
-                shape = MaterialTheme.shapes.large,
-                colors = glassTextFieldColors(),
                 modifier = Modifier.fillMaxWidth()
             )
         }
 
         pendingAdvanced?.let { entry ->
-            Surface(
-                color = MaterialTheme.colorScheme.secondaryContainer,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier
+            Row(
+                Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(tokens.panel)
+                    .border(0.75.dp, tokens.hairline, RoundedCornerShape(14.dp))
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        "Turn on Show advanced options in Appearance to see this.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    TextButton(
-                        onClick = {
-                            actions.onAdvancedMode(true)
-                            tab = entry.tab
-                            query = ""
-                            pendingAdvanced = null
-                        }
-                    ) { Text("Turn on") }
-                }
+                Text(
+                    "Enable Show advanced options in Appearance to view this.",
+                    fontSize = 12.5.sp,
+                    color = tokens.textSecondary,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(Modifier.width(8.dp))
+                TextButton(
+                    onClick = {
+                        actions.onAdvancedMode(true)
+                        tab = entry.tab
+                        query = ""
+                        pendingAdvanced = null
+                    }
+                ) { Text("Turn on", color = tokens.accent) }
             }
         }
+
         if (query.isNotBlank()) {
             val found = remember(query) {
                 ANDROID_SETTINGS_INDEX
@@ -307,56 +305,59 @@ fun SettingsScreen(values: SettingsValues, actions: SettingsActions, modifier: M
                 Modifier
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (found.isEmpty()) {
                     Text(
-                        "No setting matches that. Try another word.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        "No matching settings found.",
+                        fontSize = 14.sp,
+                        color = tokens.textTertiary,
                         modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp)
                     )
-                }
-                found.forEach { entry ->
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable {
-                                if (entry.advanced && !values.advancedMode && entry.inUse?.invoke(values) != true) {
-                                    pendingAdvanced = entry
-                                } else {
-                                    tab = entry.tab
-                                    query = ""
-                                    pendingAdvanced = null
+                } else {
+                    RefGroupedSection(label = "Matches (${found.size})") {
+                        found.forEachIndexed { idx, entry ->
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        if (entry.advanced && !values.advancedMode && entry.inUse?.invoke(values) != true) {
+                                            pendingAdvanced = entry
+                                        } else {
+                                            tab = entry.tab
+                                            query = ""
+                                            pendingAdvanced = null
+                                        }
+                                    }
+                                    .padding(vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        entry.label,
+                                        fontSize = 15.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = tokens.textPrimary
+                                    )
+                                    Text(
+                                        entry.hint,
+                                        fontSize = 12.5.sp,
+                                        color = tokens.textTertiary
+                                    )
                                 }
-                            }
-                    ) {
-                        Row(
-                            Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(entry.label, style = MaterialTheme.typography.bodyLarge)
+                                Spacer(Modifier.width(10.dp))
                                 Text(
-                                    entry.hint,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    if (entry.advanced) "${entry.tab.label} · Advanced" else entry.tab.label,
+                                    fontSize = 11.5.sp,
+                                    color = tokens.textTertiary
                                 )
                             }
-                            Spacer(Modifier.width(10.dp))
-                            Text(
-                                if (entry.advanced) "${entry.tab.label} · Advanced" else entry.tab.label,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            if (idx < found.lastIndex) RefSettingDivider()
                         }
                     }
                 }
-                Spacer(Modifier.height(20.dp))
+                Spacer(Modifier.height(24.dp))
             }
             return@Column
         }
@@ -365,18 +366,18 @@ fun SettingsScreen(values: SettingsValues, actions: SettingsActions, modifier: M
             Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 4.dp),
+                .padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             SettingsTab.entries.forEach { entry ->
-                FilterChip(
+                RefPillChip(
+                    label = entry.label,
                     selected = tab == entry,
-                    onClick = { tab = entry },
-                    label = { Text(entry.label) }
+                    onClick = { tab = entry }
                 )
             }
         }
-        HorizontalDivider()
+        RefSettingDivider()
 
         Crossfade(targetState = tab, modifier = Modifier.weight(1f), label = "settings_tab") { shown ->
             tabStates.SaveableStateProvider(shown.name) {
@@ -384,6 +385,8 @@ fun SettingsScreen(values: SettingsValues, actions: SettingsActions, modifier: M
                     Modifier
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(20.dp)
                 ) {
                     when (shown) {
                         SettingsTab.LIBRARY -> LibrarySettingsTab(values, actions)
@@ -392,7 +395,7 @@ fun SettingsScreen(values: SettingsValues, actions: SettingsActions, modifier: M
                         SettingsTab.DOWNLOADS -> DownloadsSettingsTab(values, actions)
                         SettingsTab.ABOUT -> AboutSettingsTab(values, actions)
                     }
-                    Spacer(Modifier.height(28.dp))
+                    Spacer(Modifier.height(20.dp))
                 }
             }
         }
@@ -402,77 +405,83 @@ fun SettingsScreen(values: SettingsValues, actions: SettingsActions, modifier: M
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LibrarySettingsTab(values: SettingsValues, actions: SettingsActions) {
-    Section("Downloads folder & device music")
-    Setting(
-        "Access audio in Downloads",
-        if (values.hasAudioPermission) {
-            "Storage permission granted. Lucense can scan your Downloads folder and device music library."
-        } else {
-            "Android requires storage permission for apps to read audio saved in your Downloads folder."
-        }
-    ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (!values.hasAudioPermission) {
-                Button(onClick = actions.onRequestAudioPermission) {
-                    Icon(Icons.Default.Download, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Allow storage access")
-                }
+    val tokens = LocalUiTokens.current
+    RefGroupedSection(label = "Downloads folder & device music") {
+        GroupedSettingBlock(
+            title = "Access audio in Downloads",
+            note = if (values.hasAudioPermission) {
+                "Storage permission granted. Scan Downloads or all device audio."
             } else {
-                Button(onClick = actions.onScanDownloads) {
-                    Icon(Icons.Default.Download, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Scan Downloads")
-                }
-                OutlinedButton(onClick = actions.onScanAllAudio) {
-                    Text("Scan all music")
+                "Android requires audio permission to read songs saved in Downloads."
+            }
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!values.hasAudioPermission) {
+                    RefPrimaryButton(
+                        label = "Allow storage access",
+                        icon = Icons.Rounded.Download,
+                        onClick = actions.onRequestAudioPermission,
+                        height = 38.dp
+                    )
+                } else {
+                    RefPrimaryButton(
+                        label = "Scan Downloads",
+                        icon = Icons.Rounded.Download,
+                        onClick = actions.onScanDownloads,
+                        height = 38.dp
+                    )
+                    RefSecondaryButton(
+                        label = "Scan all music",
+                        onClick = actions.onScanAllAudio,
+                        height = 38.dp
+                    )
                 }
             }
         }
+        RefSettingDivider()
+        GroupedSwitchRow(
+            title = "Auto-scan Downloads on startup",
+            note = "Automatically imports newly downloaded files on launch",
+            checked = values.autoScanDownloads,
+            onChange = actions.onAutoScanDownloads
+        )
     }
-    SwitchSetting(
-        title = "Auto-scan Downloads on startup",
-        note = "Automatically import newly downloaded songs from your Downloads folder when permission is granted.",
-        checked = values.autoScanDownloads,
-        onChange = actions.onAutoScanDownloads
-    )
 
-    Section("Watched folders")
-    Setting(
-        "Auto-import new music from other folders",
-        "Pick any other folder via Android's folder picker. (Android blocks picking the root Downloads folder here — use Downloads access above instead.)"
-    ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = actions.onAddWatchedFolder) {
-                Icon(Icons.Default.FolderOpen, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Add folder…")
+    RefGroupedSection(label = "Watched folders") {
+        GroupedSettingBlock(
+            title = "Auto-import custom folders",
+            note = "Pick any folder outside the root Downloads folder."
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                RefPrimaryButton(
+                    label = "Add folder",
+                    icon = Icons.Rounded.FolderOpen,
+                    onClick = actions.onAddWatchedFolder,
+                    height = 38.dp
+                )
+                if (values.watchedFolders.isNotEmpty()) {
+                    RefSecondaryButton(
+                        label = if (values.watchedScanBusy) "Scanning…" else "Scan now",
+                        enabled = !values.watchedScanBusy,
+                        onClick = actions.onScanWatchedFolders,
+                        height = 38.dp
+                    )
+                }
             }
             if (values.watchedFolders.isNotEmpty()) {
-                OutlinedButton(
-                    onClick = actions.onScanWatchedFolders,
-                    enabled = !values.watchedScanBusy
-                ) {
-                    Text(if (values.watchedScanBusy) "Scanning…" else "Scan now")
-                }
-            }
-        }
-        if (values.watchedFolders.isNotEmpty()) {
-            Spacer(Modifier.height(8.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                values.watchedFolders.forEach { folder ->
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            folder.label,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f)
-                        )
-                        IconButton(onClick = { actions.onRemoveWatchedFolder(folder.uri) }) {
-                            Icon(Icons.Default.Close, contentDescription = "Remove folder", modifier = Modifier.size(18.dp))
+                Spacer(Modifier.height(10.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    values.watchedFolders.forEach { folder ->
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                folder.label,
+                                fontSize = 13.sp,
+                                color = tokens.textSecondary,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(onClick = { actions.onRemoveWatchedFolder(folder.uri) }, modifier = Modifier.size(34.dp)) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Remove", tint = tokens.textTertiary, modifier = Modifier.size(17.dp))
+                            }
                         }
                     }
                 }
@@ -482,123 +491,95 @@ private fun LibrarySettingsTab(values: SettingsValues, actions: SettingsActions)
 
     val showLyricsAndCovers = advancedRowShown(values.advancedMode, values.lyricsOrCoversChanged)
     if (showLyricsAndCovers) {
-        Section("Lyrics and artwork")
-        Setting("Lyrics search", values.lyricsTerm.note) {
-            Picker(
-                current = values.lyricsTerm.label,
-                options = LyricsTerm.entries.map { it.label to { actions.onLyricsTerm(it) } }
-            )
-            if (values.lyricsTerm == LyricsTerm.CUSTOM) {
-                Spacer(Modifier.height(8.dp))
-                var pattern by remember(values.lyricsPattern) { mutableStateOf(values.lyricsPattern) }
-                val bringIntoView = remember { BringIntoViewRequester() }
-                val scope = rememberCoroutineScope()
-                FrostedFieldBox(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .bringIntoViewRequester(bringIntoView),
-                    shape = MaterialTheme.shapes.medium
-                ) {
+        RefGroupedSection(label = "Lyrics & artwork") {
+            GroupedSettingBlock("Lyrics search", values.lyricsTerm.note) {
+                Picker(
+                    current = values.lyricsTerm.label,
+                    options = LyricsTerm.entries.map { it.label to { actions.onLyricsTerm(it) } }
+                )
+                if (values.lyricsTerm == LyricsTerm.CUSTOM) {
+                    Spacer(Modifier.height(8.dp))
+                    var pattern by remember(values.lyricsPattern) { mutableStateOf(values.lyricsPattern) }
+                    val bringIntoView = remember { BringIntoViewRequester() }
+                    val scope = rememberCoroutineScope()
                     OutlinedTextField(
                         value = pattern,
                         onValueChange = { pattern = it; actions.onLyricsPattern(it) },
                         label = { Text("Pattern") },
                         supportingText = { Text("{artist}  {title}  {album}  {file}") },
                         singleLine = true,
-                        shape = MaterialTheme.shapes.medium,
+                        shape = RoundedCornerShape(12.dp),
                         colors = glassTextFieldColors(),
                         modifier = Modifier
                             .fillMaxWidth()
+                            .bringIntoViewRequester(bringIntoView)
                             .onFocusChanged { state ->
-                                if (state.isFocused) {
-                                    scope.launch {
-                                        delay(220)
-                                        bringIntoView.bringIntoView()
-                                    }
-                                }
+                                if (state.isFocused) scope.launch { delay(220); bringIntoView.bringIntoView() }
                             }
                     )
                 }
             }
-        }
-        Setting(
-            "Lyrics services",
-            "Asked in this order until one has the song's words. One that's off is never asked."
-        ) {}
-        for (label in values.lyricsProviders) {
-            SwitchSetting(label, ProviderNotes.lyrics(label), label !in values.lyricsProvidersOff) {
-                actions.onLyricsProviderOn(label, it)
+            for (label in values.lyricsProviders) {
+                RefSettingDivider()
+                GroupedSwitchRow(label, ProviderNotes.lyrics(label), label !in values.lyricsProvidersOff) {
+                    actions.onLyricsProviderOn(label, it)
+                }
             }
-        }
-        Setting(
-            "Musixmatch user token",
-            "Optional. Musixmatch stays skipped until you paste your personal usertoken here " +
-                "(anonymous tokens return fake gibberish)."
-        ) {
-            val scope = rememberCoroutineScope()
-            val bringIntoView = remember { BringIntoViewRequester() }
-            var token by remember(values.musixmatchToken) { mutableStateOf(values.musixmatchToken) }
-            Column(Modifier.fillMaxWidth()) {
+            RefSettingDivider()
+            GroupedSettingBlock(
+                "Musixmatch user token",
+                "Optional personal usertoken (anonymous tokens return distorted text)."
+            ) {
+                val scope = rememberCoroutineScope()
+                val bringIntoView = remember { BringIntoViewRequester() }
+                var token by remember(values.musixmatchToken) { mutableStateOf(values.musixmatchToken) }
                 OutlinedTextField(
                     value = token,
-                    onValueChange = {
-                        token = it
-                        actions.onMusixmatchToken(it)
-                    },
+                    onValueChange = { token = it; actions.onMusixmatchToken(it) },
                     singleLine = true,
                     placeholder = { Text("Paste Musixmatch usertoken…") },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = glassTextFieldColors(),
                     modifier = Modifier
                         .fillMaxWidth()
                         .bringIntoViewRequester(bringIntoView)
                         .onFocusChanged { state ->
-                            if (state.isFocused) {
-                                scope.launch {
-                                    delay(150)
-                                    bringIntoView.bringIntoView()
-                                }
-                            }
+                            if (state.isFocused) scope.launch { delay(150); bringIntoView.bringIntoView() }
                         }
                 )
                 if (token.isNotBlank()) {
-                    TextButton(onClick = {
-                        token = ""
-                        actions.onMusixmatchToken("")
-                    }) { Text("Clear token") }
+                    TextButton(onClick = { token = ""; actions.onMusixmatchToken("") }) { Text("Clear token") }
+                }
+            }
+            for (label in values.coverProviders) {
+                RefSettingDivider()
+                GroupedSwitchRow(label, ProviderNotes.cover(label), label !in values.coverProvidersOff) {
+                    actions.onCoverProviderOn(label, it)
+                }
+            }
+            val coversOn = values.coverProviders.filter { it !in values.coverProvidersOff }
+            if (coversOn.size > 1) {
+                RefSettingDivider()
+                GroupedSettingBlock("Preferred cover source", "Tried first when multiple sources are active.") {
+                    Picker(
+                        current = values.coverProvider.takeIf { it in coversOn }.orEmpty().ifBlank { "Default order" },
+                        options = listOf("Default order" to { actions.onCoverProvider("") }) +
+                            coversOn.map { it to { actions.onCoverProvider(it) } }
+                    )
                 }
             }
         }
-
-        Setting(
-            "Cover art services",
-            "Where covers come from, in bulk, by Fix and from Identify. One that's off never gives a song " +
-                "its cover; tags still come from all of them."
-        ) {}
-        for (label in values.coverProviders) {
-            SwitchSetting(label, ProviderNotes.cover(label), label !in values.coverProvidersOff) {
-                actions.onCoverProviderOn(label, it)
-            }
-        }
-        val coversOn = values.coverProviders.filter { it !in values.coverProvidersOff }
-        if (coversOn.size > 1) {
-            Setting(
-                "Asked first",
-                "The others that are on are still tried when it has nothing."
-            ) {
-                Picker(
-                    current = values.coverProvider.takeIf { it in coversOn }.orEmpty().ifBlank { "Any, in the usual order" },
-                    options = listOf("Any, in the usual order" to { actions.onCoverProvider("") }) +
-                        coversOn.map { it to { actions.onCoverProvider(it) } }
-                )
-            }
-        }
     } else {
-        Section("Lyrics and artwork")
-        Setting(
-            "Lyrics and cover services",
-            "All lyrics and cover art services are on in their default order. Turn on Show advanced options in Appearance to pick individual services or change the lyrics search pattern."
-        ) {
-            OutlinedButton(onClick = { actions.onAdvancedMode(true) }) {
-                Text("Show advanced options")
+        RefGroupedSection(label = "Lyrics & artwork") {
+            GroupedSettingBlock(
+                "Lyrics and cover services",
+                "All sources are active in default order. Enable Show advanced options in Appearance to customize them."
+            ) {
+                RefSecondaryButton(
+                    label = "Show advanced options",
+                    onClick = { actions.onAdvancedMode(true) },
+                    height = 38.dp
+                )
             }
         }
     }
@@ -606,54 +587,60 @@ private fun LibrarySettingsTab(values: SettingsValues, actions: SettingsActions)
 
 @Composable
 private fun PlaybackSettingsTab(values: SettingsValues, actions: SettingsActions) {
-    LinkRow(Icons.AutoMirrored.Filled.VolumeUp, "Sound", "Calls and interruptions", actions.onSound)
-
-    Section("Playback")
-    Setting("Crossfade", "One song runs into the next. Off still means gapless - no silence between songs.") {
-        Row(
-            Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            listOf(0, 2, 4, 6, 8, 12).forEach { seconds ->
-                FilterChip(
-                    selected = values.crossfadeSeconds == seconds,
-                    onClick = { actions.onCrossfade(seconds) },
-                    label = { Text(if (seconds == 0) "Off" else "$seconds s") }
-                )
-            }
-        }
+    RefGroupedSection(label = "Audio routing") {
+        GroupedLinkRow(Icons.AutoMirrored.Rounded.VolumeUp, "Sound & interruptions", "Calls and headphone events", actions.onSound)
     }
-    SwitchSetting(
-        "Even out volumes",
-        "Songs measured with Level volumes in Library tools all play at the same loudness. Nothing is written to the files.",
-        values.levelling,
-        actions.onLevelling
-    )
-    SwitchSetting(
-        "Fade out the sleep timer",
-        "The last half minute fades down instead of stopping mid-bar.",
-        values.sleepFade,
-        actions.onSleepFade
-    )
-    Setting(
-        "Keep playing with the screen off",
-        if (values.backgroundAllowed) {
-            if (values.oem.aggressiveBackgroundKiller) {
-                "Android battery saving is off for Lucense. On ${values.oem.skinName}: ${values.oem.guidance}"
-            } else {
-                "Lucense may run in the background, so Android won't stop the music to save battery."
+
+    RefGroupedSection(label = "Playback") {
+        GroupedSettingBlock("Crossfade", "Blends the end of one song into the next; 0s stays gapless.") {
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(0, 2, 4, 6, 8, 12).forEach { seconds ->
+                    RefPillChip(
+                        label = if (seconds == 0) "Off" else "$seconds s",
+                        selected = values.crossfadeSeconds == seconds,
+                        onClick = { actions.onCrossfade(seconds) }
+                    )
+                }
             }
-        } else {
-            "To save battery, Android can stop Lucense once the screen is off. ${values.oem.guidance}"
         }
-    ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (!values.backgroundAllowed) {
-                OutlinedButton(onClick = actions.onAllowBackground) { Text("Allow") }
+        RefSettingDivider()
+        GroupedSwitchRow(
+            "Even out volumes",
+            "Matches loudness across songs measured by Level volumes.",
+            values.levelling,
+            actions.onLevelling
+        )
+        RefSettingDivider()
+        GroupedSwitchRow(
+            "Fade out sleep timer",
+            "Gently fades volume down over the final 30 seconds.",
+            values.sleepFade,
+            actions.onSleepFade
+        )
+        RefSettingDivider()
+        GroupedSettingBlock(
+            "Background playback",
+            if (values.backgroundAllowed) {
+                if (values.oem.aggressiveBackgroundKiller) {
+                    "Unrestricted battery enabled. On ${values.oem.skinName}: ${values.oem.guidance}"
+                } else {
+                    "Unrestricted background execution is active."
+                }
+            } else {
+                "Android may stop playback when the screen turns off. ${values.oem.guidance}"
             }
-            if (values.oem.aggressiveBackgroundKiller) {
-                OutlinedButton(onClick = actions.onOpenOemBattery) {
-                    Text("${values.oem.label} settings")
+        ) {
+            if (!values.backgroundAllowed || values.oem.aggressiveBackgroundKiller) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (!values.backgroundAllowed) {
+                        RefPrimaryButton(label = "Allow", onClick = actions.onAllowBackground, height = 38.dp)
+                    }
+                    if (values.oem.aggressiveBackgroundKiller) {
+                        RefSecondaryButton(label = "${values.oem.label} settings", onClick = actions.onOpenOemBattery, height = 38.dp)
+                    }
                 }
             }
         }
@@ -662,73 +649,72 @@ private fun PlaybackSettingsTab(values: SettingsValues, actions: SettingsActions
 
 @Composable
 private fun AppearanceSettingsTab(values: SettingsValues, actions: SettingsActions) {
-    LinkRow(
-        Icons.Default.Palette,
-        "Appearance",
-        "Colour scheme, backgrounds, wallpaper, lyric colours",
-        actions.onAppearance
-    )
-
-    Section("Options")
-    SwitchSetting(
-        "Show advanced options",
-        "Shows lyrics and cover service switches, download proxy, custom colour editor, wallpaper dim, and logs. Anything already changed stays visible.",
-        values.advancedMode,
-        actions.onAdvancedMode
-    )
+    RefGroupedSection(label = "Look & theme") {
+        GroupedLinkRow(
+            Icons.Rounded.Palette,
+            "Appearance",
+            "Theme palettes, dark/light mode, backgrounds, wallpaper",
+            actions.onAppearance
+        )
+        RefSettingDivider()
+        GroupedSwitchRow(
+            "Show advanced options",
+            "Exposes source switches, proxy settings, custom colors, and logs.",
+            values.advancedMode,
+            actions.onAdvancedMode
+        )
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun DownloadsSettingsTab(values: SettingsValues, actions: SettingsActions) {
-    LinkRow(
-        Icons.Default.Download,
-        "Download options",
-        "Format, quality, cover art, SponsorBlock, and playlist downloads",
-        actions.onOpenDownloads
-    )
+    RefGroupedSection(label = "Downloader") {
+        GroupedLinkRow(
+            Icons.Rounded.Download,
+            "Download queue & format",
+            "Audio format, quality, artwork embedding, SponsorBlock",
+            actions.onOpenDownloads
+        )
+    }
 
-    Section("YouTube")
-    Setting(
-        "YouTube account",
-        if (values.youtubeSignedIn) {
-            "Signed in: downloads go as your YouTube account, which gets past \"confirm you're not a bot\" " +
-                "on VPN addresses YouTube refuses."
-        } else {
-            "Optional. If YouTube refuses downloads with \"confirm you're not a bot\", sign in and yt-dlp " +
-                "downloads as your account instead of as the VPN's address. The sign-in stays on this phone. " +
-                "YouTube can flag accounts that download a lot, so a spare account is safer."
-        }
-    ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    RefGroupedSection(label = "YouTube") {
+        GroupedSettingBlock(
+            "YouTube account",
             if (values.youtubeSignedIn) {
-                OutlinedButton(onClick = actions.onYouTubeSignOut) { Text("Sign out") }
+                "Signed in — downloads authenticate with your YouTube session."
             } else {
-                Button(onClick = actions.onYouTubeSignIn) { Text("Sign in to YouTube") }
-                OutlinedButton(onClick = actions.onYouTubeCookieFile) { Text("cookies.txt…") }
+                "Optional sign-in if YouTube rejects VPN requests with bot checks."
+            }
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (values.youtubeSignedIn) {
+                    RefSecondaryButton(label = "Sign out", onClick = actions.onYouTubeSignOut, height = 38.dp)
+                } else {
+                    RefPrimaryButton(label = "Sign in", onClick = actions.onYouTubeSignIn, height = 38.dp)
+                    RefSecondaryButton(label = "cookies.txt", onClick = actions.onYouTubeCookieFile, height = 38.dp)
+                }
             }
         }
+        RefSettingDivider()
+        GroupedSwitchRow(
+            "SoundCloud fallback for YouTube",
+            "Try SoundCloud automatically when YouTube refuses a download",
+            values.soundCloudFallbackForYouTube,
+            actions.onSoundCloudFallbackForYouTube
+        )
     }
 
     if (advancedRowShown(values.advancedMode, values.proxyChanged)) {
-        Section("Network")
-        Setting(
-            "Proxy for downloads",
-            "YouTube refuses many cheap VPN servers. If your VPN app also offers a local proxy " +
-                "(v2rayNG and Hiddify use 127.0.0.1:10808), point it at a cleaner server and put " +
-                "it here: only downloads go through it."
-        ) {
-            // Seeded once: following the saved, trimmed value would fight the typing.
-            var proxy by remember { mutableStateOf(values.downloadProxy) }
-            val valid = proxy.isBlank() || DownloadProxy.normalize(proxy) != null
-            val bringIntoView = remember { BringIntoViewRequester() }
-            val scope = rememberCoroutineScope()
-            FrostedFieldBox(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .bringIntoViewRequester(bringIntoView),
-                shape = MaterialTheme.shapes.medium
+        RefGroupedSection(label = "Network") {
+            GroupedSettingBlock(
+                "Download proxy",
+                "Optional SOCKS5 / HTTP proxy used strictly for downloads."
             ) {
+                var proxy by remember { mutableStateOf(values.downloadProxy) }
+                val valid = proxy.isBlank() || DownloadProxy.normalize(proxy) != null
+                val bringIntoView = remember { BringIntoViewRequester() }
+                val scope = rememberCoroutineScope()
                 OutlinedTextField(
                     value = proxy,
                     onValueChange = { proxy = it; actions.onDownloadProxy(it.trim()) },
@@ -737,25 +723,21 @@ private fun DownloadsSettingsTab(values: SettingsValues, actions: SettingsAction
                     supportingText = {
                         Text(
                             when {
-                                proxy.isBlank() -> "Empty: downloads go the way everything else does."
-                                valid -> "Downloads go through ${DownloadProxy.normalize(proxy)}"
-                                else -> "Not a proxy: socks5, socks4 or http, with host:port. Ignored until fixed."
+                                proxy.isBlank() -> "Direct connection"
+                                valid -> "Using ${DownloadProxy.normalize(proxy)}"
+                                else -> "Use socks5://, socks4:// or http:// with host:port"
                             }
                         )
                     },
                     isError = !valid,
                     singleLine = true,
-                    shape = MaterialTheme.shapes.medium,
+                    shape = RoundedCornerShape(12.dp),
                     colors = glassTextFieldColors(),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .bringIntoViewRequester(bringIntoView)
                         .onFocusChanged { state ->
-                            if (state.isFocused) {
-                                scope.launch {
-                                    delay(220)
-                                    bringIntoView.bringIntoView()
-                                }
-                            }
+                            if (state.isFocused) scope.launch { delay(220); bringIntoView.bringIntoView() }
                         }
                 )
             }
@@ -765,195 +747,167 @@ private fun DownloadsSettingsTab(values: SettingsValues, actions: SettingsAction
 
 @Composable
 private fun AboutSettingsTab(values: SettingsValues, actions: SettingsActions) {
-    Section("Updates")
-    Setting(
-        title = when (val update = values.update) {
-            is UpdateState.Available -> "Version ${update.version} is out"
-            is UpdateState.UpToDate -> "This is the newest version"
-            UpdateState.Checking -> "Checking…"
-            UpdateState.Failed -> "Couldn't reach GitHub"
-            UpdateState.Idle -> "Updates"
-        },
-        note = "You're on ${BuildConfig.VERSION_NAME}. New versions are published on GitHub."
-    ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val update = values.update
-            if (update is UpdateState.Available) {
-                Button(onClick = { actions.onOpenUpdate(update.url) }) {
-                    Icon(Icons.Default.SystemUpdate, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Get it")
+    val tokens = LocalUiTokens.current
+    RefGroupedSection(label = "Updates") {
+        GroupedSettingBlock(
+            title = when (val update = values.update) {
+                is UpdateState.Available -> "Version ${update.version} available"
+                is UpdateState.UpToDate -> "Up to date"
+                UpdateState.Checking -> "Checking for updates…"
+                UpdateState.Failed -> "Could not reach GitHub"
+                UpdateState.Idle -> "Check for updates"
+            },
+            note = "Installed: ${BuildConfig.VERSION_NAME}"
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val update = values.update
+                if (update is UpdateState.Available) {
+                    RefPrimaryButton(
+                        label = "Get update",
+                        icon = Icons.Rounded.SystemUpdate,
+                        onClick = { actions.onOpenUpdate(update.url) },
+                        height = 38.dp
+                    )
+                }
+                RefSecondaryButton(
+                    label = "Check now",
+                    enabled = values.update != UpdateState.Checking,
+                    onClick = actions.onCheckUpdate,
+                    height = 38.dp
+                )
+            }
+        }
+        RefSettingDivider()
+        GroupedSwitchRow(
+            "Show update notice",
+            "Displays a compact banner above the mini-player when an update ships.",
+            values.updateNotice,
+            actions.onUpdateNotice
+        )
+    }
+
+    RefGroupedSection(label = "Backups & sync") {
+        GroupedSettingBlock(
+            "Backups, LAN Sync & Listening Party",
+            "Export/restore favourites, play history and playlists, or sync with Lucense Desktop over Wi-Fi."
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    RefPrimaryButton(label = "Back up", icon = Icons.Rounded.Backup, onClick = actions.onBackUp, height = 38.dp)
+                    RefSecondaryButton(label = "Restore", icon = Icons.Rounded.Restore, onClick = actions.onRestore, height = 38.dp)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    RefSecondaryButton(label = "Sync with PC", onClick = actions.onSyncWithPc, height = 38.dp)
+                    RefSecondaryButton(label = "Listening Party", onClick = actions.onOpenListeningParty, height = 38.dp)
                 }
             }
-            OutlinedButton(onClick = actions.onCheckUpdate, enabled = values.update != UpdateState.Checking) {
-                Text("Check now")
-            }
-        }
-    }
-    SwitchSetting(
-        "Tell me when an update is available",
-        "Shows a slim banner above the player bar when a new version is published.",
-        values.updateNotice,
-        actions.onUpdateNotice
-    )
-
-    Section("Backups")
-    Setting(
-        "Favourites, ratings, plays and playlists",
-        "Saved as a plain text file wherever you choose. Restoring adds back what's missing and never deletes anything."
-    ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = actions.onBackUp) {
-                Icon(Icons.Default.Backup, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Back up…")
-            }
-            OutlinedButton(onClick = actions.onRestore) {
-                Icon(Icons.Default.Restore, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Restore…")
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = actions.onSyncWithPc) {
-                Text("Sync with PC over Wi-Fi…")
-            }
-            OutlinedButton(onClick = actions.onOpenListeningParty) {
-                Text("Listening Party…")
-            }
         }
     }
 
-    Section("System health")
-    Setting(
-        title = values.diagnostics?.environmentDetail?.takeIf { it.isNotBlank() } ?: "Device compatibility",
-        note = values.diagnostics?.osDetail ?: "Audio hardware, permissions, and background playback health."
-    ) {
-        val report = values.diagnostics
-        if (report != null) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                report.checks.forEach { item ->
-                    val dotColor = when (item.status) {
-                        HealthStatus.OK -> MaterialTheme.colorScheme.primary
-                        HealthStatus.WARNING -> Color(0xFFE5A93B)
-                        HealthStatus.UNAVAILABLE -> MaterialTheme.colorScheme.error
-                    }
-                    Row(verticalAlignment = Alignment.Top) {
-                        Box(
-                            Modifier
-                                .padding(top = 6.dp)
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(dotColor)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(item.name, style = MaterialTheme.typography.labelLarge)
-                            Text(
-                                item.detail,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+    RefGroupedSection(label = "System health") {
+        GroupedSettingBlock(
+            title = values.diagnostics?.environmentDetail?.takeIf { it.isNotBlank() } ?: "Device compatibility",
+            note = values.diagnostics?.osDetail ?: "Audio hardware, permissions, and background health."
+        ) {
+            val report = values.diagnostics
+            if (report != null) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(tokens.elevated)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    report.checks.forEach { item ->
+                        val dotColor = when (item.status) {
+                            HealthStatus.OK -> tokens.accent
+                            HealthStatus.WARNING -> Color(0xFFE5A93B)
+                            HealthStatus.UNAVAILABLE -> MaterialTheme.colorScheme.error
+                        }
+                        Row(verticalAlignment = Alignment.Top) {
+                            Box(
+                                Modifier
+                                    .padding(top = 6.dp)
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(dotColor)
                             )
+                            Spacer(Modifier.width(8.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(item.name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = tokens.textPrimary)
+                                Text(item.detail, fontSize = 12.sp, color = tokens.textTertiary)
+                            }
                         }
                     }
                 }
+                Spacer(Modifier.height(10.dp))
             }
-            Spacer(Modifier.height(10.dp))
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = actions.onRefreshDiagnostics) { Text("Refresh") }
-            OutlinedButton(onClick = actions.onCopyDiagnostics) { Text("Copy report") }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                RefSecondaryButton(label = "Refresh", onClick = actions.onRefreshDiagnostics, height = 36.dp)
+                RefSecondaryButton(label = "Copy report", onClick = actions.onCopyDiagnostics, height = 36.dp)
+            }
         }
     }
 
     if (values.advancedMode) {
-        Section("Diagnostics")
-        LinkRow(
-            Icons.Default.Description,
-            "Logs",
-            "Share a recent log file for bug reports",
-            actions.onShareLogs
-        )
+        RefGroupedSection(label = "Diagnostics") {
+            GroupedLinkRow(Icons.Rounded.Description, "Export logs", "Share diagnostic log file", actions.onShareLogs)
+        }
     }
 
-    Section("About")
-    LinkRow(Icons.AutoMirrored.Filled.Send, "Contact me", "t.me/Eth4wn — bugs, requests, or to say it broke", actions.onContact)
-    LinkRow(
-        Icons.Default.Favorite,
-        "Thanks to Riff",
-        "Several features are adapted from Riff by rootscripts, a free desktop music player (MIT)",
-        actions.onRiff
-    )
-    LinkRow(
-        Icons.Default.Favorite,
-        "Thanks to Lucent Audio",
-        "Ultraviolet, Emerald, Velvet and Ivory themes and Enso, Eclipse, Hex Grid & Neon Horizon shaders are adapted from Lucent by Joshua Davidson (MIT)",
-        actions.onLucentAudio
-    )
+    RefGroupedSection(label = "About") {
+        GroupedLinkRow(Icons.AutoMirrored.Rounded.Send, "Contact developer", "t.me/Eth4wn — feedback and bug reports", actions.onContact)
+        RefSettingDivider()
+        GroupedLinkRow(Icons.Rounded.Favorite, "Riff (MIT)", "Original inspiration for lyrics & tag tools", actions.onRiff)
+        RefSettingDivider()
+        GroupedLinkRow(Icons.Rounded.Favorite, "Lucent Audio (MIT)", "Adapted color themes & shaders", actions.onLucentAudio)
+    }
 
-    Spacer(Modifier.height(24.dp))
     Text(
-        text = "Lucense ${BuildConfig.VERSION_NAME}\nmade by lucent",
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        text = "Lucense ${BuildConfig.VERSION_NAME}",
+        fontSize = 12.sp,
+        color = tokens.textTertiary,
         textAlign = TextAlign.Center,
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp)
     )
 }
 
 @Composable
-private fun Section(title: String) {
-    Spacer(Modifier.height(12.dp))
-    HorizontalDivider(Modifier.padding(horizontal = 20.dp))
-    Text(
-        title.uppercase(),
-        style = MaterialTheme.typography.labelMedium,
-        fontWeight = FontWeight.SemiBold,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 4.dp)
-    )
-}
-
-@Composable
-private fun Setting(title: String, note: String?, content: @Composable () -> Unit) {
+private fun GroupedSettingBlock(title: String, note: String?, content: @Composable () -> Unit) {
+    val tokens = LocalUiTokens.current
     Column(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 4.dp)
-            .liquidGlassSurface(shape = RoundedCornerShape(14.dp))
-            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .padding(vertical = 12.dp)
     ) {
-        Text(title, style = MaterialTheme.typography.bodyLarge)
-        note?.let {
-            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(title, fontSize = 15.5.sp, fontWeight = FontWeight.Medium, color = tokens.textPrimary)
+        if (!note.isNullOrBlank()) {
+            Spacer(Modifier.height(2.dp))
+            Text(note, fontSize = 13.sp, lineHeight = 18.sp, color = tokens.textTertiary)
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(10.dp))
         content()
     }
 }
 
 @Composable
-private fun SwitchSetting(title: String, note: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+private fun GroupedSwitchRow(title: String, note: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    val tokens = LocalUiTokens.current
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 4.dp)
-            .liquidGlassSurface(shape = RoundedCornerShape(14.dp))
+            .heightIn(min = 52.dp)
             .clickable { onChange(!checked) }
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(title, fontSize = 15.5.sp, fontWeight = FontWeight.Medium, color = tokens.textPrimary)
+            Spacer(Modifier.height(2.dp))
+            Text(note, fontSize = 13.sp, lineHeight = 18.sp, color = tokens.textTertiary)
         }
         Spacer(Modifier.width(12.dp))
         Switch(checked = checked, onCheckedChange = onChange)
@@ -962,12 +916,21 @@ private fun SwitchSetting(title: String, note: String, checked: Boolean, onChang
 
 @Composable
 private fun Picker(current: String, options: List<Pair<String, () -> Unit>>) {
+    val tokens = LocalUiTokens.current
     var open by remember { mutableStateOf(false) }
     Box {
-        OutlinedButton(onClick = { open = true }) {
-            Text(current)
-            Spacer(Modifier.width(4.dp))
-            Icon(Icons.Default.ArrowDropDown, null)
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .background(tokens.elevated)
+                .border(0.75.dp, tokens.hairline, RoundedCornerShape(10.dp))
+                .clickable { open = true }
+                .padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(current, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = tokens.textPrimary)
+            Spacer(Modifier.width(6.dp))
+            Icon(Icons.Rounded.ArrowDropDown, null, tint = tokens.textSecondary, modifier = Modifier.size(18.dp))
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             options.forEach { (label, pick) ->
@@ -976,7 +939,7 @@ private fun Picker(current: String, options: List<Pair<String, () -> Unit>>) {
                         Text(
                             label,
                             fontWeight = if (label == current) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (label == current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                            color = if (label == current) tokens.accent else tokens.textPrimary
                         )
                     },
                     onClick = { open = false; pick() }
@@ -987,22 +950,22 @@ private fun Picker(current: String, options: List<Pair<String, () -> Unit>>) {
 }
 
 @Composable
-private fun LinkRow(icon: ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
+private fun GroupedLinkRow(icon: ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
+    val tokens = LocalUiTokens.current
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 4.dp)
-            .liquidGlassSurface(shape = RoundedCornerShape(14.dp))
+            .heightIn(min = 52.dp)
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 14.dp),
+            .padding(vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
-        Spacer(Modifier.width(16.dp))
+        Icon(icon, null, tint = tokens.textSecondary, modifier = Modifier.size(21.dp))
+        Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(title, fontSize = 15.5.sp, fontWeight = FontWeight.Medium, color = tokens.textPrimary)
+            Text(subtitle, fontSize = 13.sp, color = tokens.textTertiary)
         }
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = tokens.textTertiary)
     }
 }
