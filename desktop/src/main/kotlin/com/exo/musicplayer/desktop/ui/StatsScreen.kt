@@ -1,6 +1,7 @@
 package com.exo.musicplayer.desktop.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -8,6 +9,7 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -17,24 +19,30 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -60,89 +68,158 @@ fun StatsScreen(
 ) {
     LaunchedEffect(controller.tracks) { controller.refreshStats() }
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp)
-    ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            StatCard("Time listened", humanDuration(controller.statsTotalMs), Modifier.weight(1f))
-            StatCard("Plays", controller.statsPlays.toString(), Modifier.weight(1f))
-            StatCard("Tracks played", controller.statsTracks.toString(), Modifier.weight(1f))
-            StatCard(
-                "In library",
-                controller.tracks.size.toString(),
-                Modifier.weight(1f)
-            )
+    val listState = rememberLazyListState()
+    var filter by remember { mutableStateOf("") }
+    val top = controller.statsTop
+    val shown = remember(top, filter) {
+        val ranked = top.mapIndexed { index, entry -> (index + 1) to entry }
+        val q = filter.trim().lowercase(Locale.ROOT)
+        if (q.isEmpty()) ranked else ranked.filter { (_, entry) ->
+            entry.displayTitle.lowercase(Locale.ROOT).contains(q) ||
+                entry.displayArtist?.lowercase(Locale.ROOT)?.contains(q) == true
         }
+    }
+    val longest = top.firstOrNull()?.row?.totalMs?.coerceAtLeast(1L) ?: 1L
+    val playableQueue = remember(top) { top.mapNotNull { it.track } }
 
-        Spacer(Modifier.height(16.dp))
-
-        if (controller.statsPlays == 0) {
-            EmptyState(
-                icon = Icons.Default.BarChart,
-                title = "Nothing recorded yet",
-                body = "Play something for half a minute and it starts counting.\n" +
-                    "Anything shorter is a skip, not a listen."
-            )
-            return@Column
-        }
-
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Panel(Modifier.weight(1f)) {
-                SectionTitle("When you listen")
-                Spacer(Modifier.height(14.dp))
-                HourChart(controller.statsByHour)
+    ScrollingList(listState, Modifier.fillMaxSize()) { mod ->
+        LazyColumn(
+            state = listState,
+            modifier = mod,
+            contentPadding = PaddingValues(start = 24.dp, end = 24.dp, bottom = 24.dp)
+        ) {
+            item(key = "cards") {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    StatCard("Time listened", humanDuration(controller.statsTotalMs), Modifier.weight(1f), accent = true)
+                    StatCard("Plays", controller.statsPlays.toString(), Modifier.weight(1f))
+                    StatCard("Tracks played", controller.statsTracks.toString(), Modifier.weight(1f))
+                    StatCard(
+                        "In library",
+                        controller.tracks.size.toString(),
+                        Modifier.weight(1f)
+                    )
+                }
+                Spacer(Modifier.height(16.dp))
             }
-            Panel(Modifier.width(300.dp)) {
-                SectionTitle("Weather while playing")
-                Spacer(Modifier.height(12.dp))
-                WeatherBreakdown(controller.statsByWeather)
+
+            if (controller.statsPlays == 0) {
+                item(key = "empty") {
+                    EmptyState(
+                        icon = Icons.Default.BarChart,
+                        title = "Nothing recorded yet",
+                        body = "Play something for half a minute and it starts counting.\n" +
+                            "Anything shorter is a skip, not a listen."
+                    )
+                }
+                return@LazyColumn
             }
-        }
 
-        Spacer(Modifier.height(16.dp))
+            item(key = "charts") {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Panel(Modifier.weight(1f)) {
+                        SectionTitle("When you listen")
+                        Spacer(Modifier.height(14.dp))
+                        HourChart(controller.statsByHour)
+                    }
+                    Panel(Modifier.width(300.dp)) {
+                        SectionTitle("Weather while playing")
+                        Spacer(Modifier.height(12.dp))
+                        WeatherBreakdown(controller.statsByWeather)
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+            }
 
-        Panel(Modifier.fillMaxWidth()) {
-            SectionTitle("Most listened")
-            Spacer(Modifier.height(10.dp))
-            val top = controller.statsTop
-            if (top.isEmpty()) {
-                Hint("Nothing yet.")
-            } else {
-                val longest = top.first().row.totalMs.coerceAtLeast(1L)
-                val playableQueue = top.mapNotNull { it.track }
-                top.forEachIndexed { index, entry ->
+            item(key = "top-header") {
+                Panel(Modifier.fillMaxWidth()) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        val heading = when {
+                            top.isEmpty() -> "Most listened"
+                            shown.size != top.size -> "Most listened (${shown.size} of ${top.size})"
+                            else -> "Most listened (${top.size})"
+                        }
+                        Text(
+                            heading,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Palette.Text,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (top.size > 15 || filter.isNotEmpty()) {
+                            TextInput(
+                                value = filter,
+                                onValueChange = { filter = it },
+                                placeholder = "Filter songs",
+                                leading = Icons.Default.Search,
+                                search = true,
+                                modifier = Modifier.width(240.dp)
+                            )
+                        }
+                    }
+                    if (top.isEmpty()) {
+                        Spacer(Modifier.height(10.dp))
+                        Hint("Nothing yet.")
+                    } else if (shown.isEmpty()) {
+                        Spacer(Modifier.height(10.dp))
+                        Hint("No songs match \"$filter\".")
+                    }
+                }
+                if (shown.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                }
+            }
+
+            items(shown, key = { (_, entry) -> entry.row.path }) { (position, entry) ->
+                val rowSurface = if (Glass.on) {
+                    Modifier.glassChip(STATS_GLASS_ROW_SHAPE, fill = 0.04f)
+                } else {
+                    Modifier
+                        .clip(STATS_ROW_SHAPE)
+                        .background(Palette.Raised)
+                        .border(1.dp, Palette.Line.copy(alpha = 0.55f), STATS_ROW_SHAPE)
+                }
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 2.dp)
+                        .then(rowSurface)
+                        .padding(horizontal = 10.dp, vertical = 2.dp)
+                ) {
                     val track = entry.track
                     if (track != null) {
-                        TopRow(index + 1, track, entry.row, longest) {
+                        TopRow(position, track, entry.row, longest) {
                             controller.play(track, playableQueue)
                         }
                     } else {
                         MissingTopRow(
-                            position = index + 1,
+                            position = position,
                             entry = entry,
                             longest = longest,
                             onLocate = {
                                 onLocateFile(entry.displayTitle)?.let { file ->
                                     controller.relinkMissingTrack(entry.row.path, file)
                                 }
-                            }
+                            },
+                            onRemove = { controller.removeMissingTrack(entry.row.path) }
                         )
                     }
                 }
             }
         }
-
-        Spacer(Modifier.height(24.dp))
     }
 }
 
 @Composable
-private fun StatCard(label: String, value: String, modifier: Modifier = Modifier) {
+private fun StatCard(label: String, value: String, modifier: Modifier = Modifier, accent: Boolean = false) {
     Panel(modifier) {
-        Text(value, style = MaterialTheme.typography.headlineMedium, color = Palette.Text)
+        Text(
+            value,
+            style = MaterialTheme.typography.headlineMedium,
+            color = if (accent) Palette.Accent else Palette.Text
+        )
         Spacer(Modifier.height(2.dp))
         Text(label, style = MaterialTheme.typography.bodySmall, color = Palette.TextDim)
     }
@@ -152,6 +229,9 @@ private fun StatCard(label: String, value: String, modifier: Modifier = Modifier
 @Composable
 private fun HourChart(byHour: Map<Int, Int>) {
     val peak = (byHour.values.maxOrNull() ?: 0).coerceAtLeast(1)
+    val accent = Palette.Accent
+    val accentSoft = Palette.AccentSoft
+    val barBrush = remember(accent, accentSoft) { Brush.verticalGradient(listOf(accent, accentSoft)) }
     Row(
         Modifier.fillMaxWidth().height(110.dp),
         verticalAlignment = Alignment.Bottom,
@@ -159,7 +239,7 @@ private fun HourChart(byHour: Map<Int, Int>) {
     ) {
         for (hour in 0..23) {
             val plays = byHour[hour] ?: 0
-            val fraction = plays.toFloat() / peak
+            val fraction = (plays.toFloat() / peak).coerceIn(0f, 1f)
             Column(
                 Modifier.weight(1f),
                 horizontalAlignment = Alignment.CenterHorizontally
@@ -168,8 +248,14 @@ private fun HourChart(byHour: Map<Int, Int>) {
                     Modifier
                         .fillMaxWidth()
                         .height((6 + fraction * 78).dp)
-                        .clip(RoundedCornerShape(3.dp))
-                        .background(if (plays > 0) Palette.Accent else Palette.Line)
+                        .clip(STATS_HOUR_BAR_SHAPE)
+                        .then(
+                            if (plays > 0) {
+                                Modifier.background(barBrush)
+                            } else {
+                                Modifier.background(Palette.Line)
+                            }
+                        )
                 )
                 Spacer(Modifier.height(5.dp))
                 Text(
@@ -189,6 +275,9 @@ private fun WeatherBreakdown(byWeather: Map<String, Int>) {
         return
     }
     val total = byWeather.values.sum().coerceAtLeast(1)
+    val accent = Palette.Accent
+    val accentSoft = Palette.AccentSoft
+    val barBrush = remember(accent, accentSoft) { Brush.horizontalGradient(listOf(accentSoft, accent)) }
     byWeather.entries
         .sortedByDescending { it.value }
         .forEach { (name, plays) ->
@@ -209,15 +298,15 @@ private fun WeatherBreakdown(byWeather: Map<String, Int>) {
                     Modifier
                         .weight(1f)
                         .height(4.dp)
-                        .clip(RoundedCornerShape(2.dp))
+                        .clip(STATS_BAR_SHAPE)
                         .background(Palette.Line)
                 ) {
                     Box(
                         Modifier
-                            .fillMaxWidth(plays.toFloat() / total)
+                            .fillMaxWidth((plays.toFloat() / total).coerceIn(0f, 1f))
                             .fillMaxHeight()
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(Palette.Accent)
+                            .clip(STATS_BAR_SHAPE)
+                            .background(barBrush)
                     )
                 }
                 Spacer(Modifier.width(10.dp))
@@ -252,7 +341,7 @@ private fun TopRow(
             .padding(horizontal = 8.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(Modifier.width(26.dp)) {
+        Box(Modifier.width(40.dp)) {
             if (hovered) {
                 Icon(Icons.Default.PlayArrow, null, Modifier.size(14.dp), tint = Palette.Text)
             } else {
@@ -283,19 +372,22 @@ private fun TopRow(
             )
         }
         Spacer(Modifier.width(12.dp))
+        val accent = Palette.Accent
+        val accentSoft = Palette.AccentSoft
+        val barBrush = remember(accent, accentSoft) { Brush.horizontalGradient(listOf(accentSoft, accent)) }
         Box(
             Modifier
                 .width(120.dp)
                 .height(4.dp)
-                .clip(RoundedCornerShape(2.dp))
+                .clip(STATS_BAR_SHAPE)
                 .background(Palette.Line)
         ) {
             Box(
                 Modifier
-                    .fillMaxWidth(row.totalMs.toFloat() / longest)
+                    .fillMaxWidth((row.totalMs.toFloat() / longest).coerceIn(0f, 1f))
                     .fillMaxHeight()
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(Palette.Accent)
+                    .clip(STATS_BAR_SHAPE)
+                    .background(barBrush)
             )
         }
         Spacer(Modifier.width(12.dp))
@@ -319,8 +411,12 @@ private fun MissingTopRow(
     position: Int,
     entry: DesktopController.TopListenEntry,
     longest: Long,
-    onLocate: () -> Unit
+    onLocate: () -> Unit,
+    onRemove: () -> Unit
 ) {
+    val deleteInteraction = remember { MutableInteractionSource() }
+    val deleteHovered by deleteInteraction.collectIsHoveredAsState()
+
     Row(
         Modifier
             .fillMaxWidth()
@@ -328,7 +424,7 @@ private fun MissingTopRow(
             .padding(horizontal = 8.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(Modifier.width(26.dp)) {
+        Box(Modifier.width(40.dp)) {
             Text(
                 position.toString(),
                 style = MaterialTheme.typography.bodySmall,
@@ -364,19 +460,36 @@ private fun MissingTopRow(
         }
         Spacer(Modifier.width(10.dp))
         GhostButton("Locate file", icon = Icons.Default.FolderOpen, onClick = onLocate)
+        Spacer(Modifier.width(6.dp))
+        Box(
+            Modifier
+                .size(30.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .background(if (deleteHovered) Palette.Hover else Color.Transparent)
+                .hoverable(deleteInteraction)
+                .clickable(onClick = onRemove),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                Icons.Default.DeleteOutline,
+                contentDescription = "Delete from stats",
+                modifier = Modifier.size(16.dp),
+                tint = if (deleteHovered) Color(0xFFE05A5A) else Palette.TextFaint
+            )
+        }
         Spacer(Modifier.width(12.dp))
         Box(
             Modifier
                 .width(120.dp)
                 .height(4.dp)
-                .clip(RoundedCornerShape(2.dp))
+                .clip(STATS_BAR_SHAPE)
                 .background(Palette.Line)
         ) {
             Box(
                 Modifier
-                    .fillMaxWidth(entry.row.totalMs.toFloat() / longest)
+                    .fillMaxWidth((entry.row.totalMs.toFloat() / longest).coerceIn(0f, 1f))
                     .fillMaxHeight()
-                    .clip(RoundedCornerShape(2.dp))
+                    .clip(STATS_BAR_SHAPE)
                     .background(Palette.Accent.copy(alpha = 0.6f))
             )
         }
@@ -395,6 +508,11 @@ private fun MissingTopRow(
         }
     }
 }
+
+private val STATS_ROW_SHAPE = RoundedCornerShape(8.dp)
+private val STATS_GLASS_ROW_SHAPE = RoundedCornerShape(10.dp)
+private val STATS_HOUR_BAR_SHAPE = RoundedCornerShape(4.dp)
+private val STATS_BAR_SHAPE = RoundedCornerShape(2.dp)
 
 /** "3h 12m" rather than "3:12:45" — a total, not a position. */
 private fun humanDuration(ms: Long): String {

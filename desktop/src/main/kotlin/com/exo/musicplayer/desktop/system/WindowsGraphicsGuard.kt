@@ -104,9 +104,8 @@ object WindowsGraphicsGuard {
 
         var proactiveOpenGl = false
         val chosenApi = when {
-            autoRecovered && fallback != null -> fallback
-            mode != GraphicsRendererMode.AUTO -> mode.skikoValue!!
             fallback != null -> fallback
+            mode != GraphicsRendererMode.AUTO -> mode.skikoValue!!
             shouldPreferOpenGlForGpus(runCatching { gpuNamesProvider() }.getOrDefault(emptyList())) -> {
                 proactiveOpenGl = true
                 API_OPENGL

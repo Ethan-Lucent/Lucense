@@ -2,7 +2,7 @@
 Name=Lucense
 Comment=Open-source local-first music player
 Exec=/opt/lucense/bin/Lucense %U
-Icon=lucense
+Icon=/usr/share/pixmaps/lucense.png
 Terminal=false
 Type=Application
 Categories=AudioVideo;Audio;Player;

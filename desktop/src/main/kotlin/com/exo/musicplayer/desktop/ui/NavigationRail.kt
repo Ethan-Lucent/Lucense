@@ -12,6 +12,7 @@ import androidx.compose.foundation.onClick
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ScrollState
@@ -536,11 +537,15 @@ private fun RailRow(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
-    val background = when {
-        selected -> Palette.Selected
-        hovered -> Palette.Hover
-        else -> Color.Transparent
-    }
+    val background by animateColorAsState(
+        when {
+            selected -> Palette.Selected
+            hovered -> Palette.Hover
+            else -> Color.Transparent
+        },
+        Motion.quick(),
+        label = "rail-row-bg"
+    )
     // Only animated while shining, so an idle rail costs no frames. The sweep is
     // read inside the draw call, which repaints the item without recomposing it.
     val sweep = if (shine) {
@@ -553,7 +558,13 @@ private fun RailRow(
     } else {
         null
     }
-    val shape = RoundedCornerShape(7.dp)
+    val shape = RoundedCornerShape(9.dp)
+    val accent = Palette.Accent
+    val iconTint by animateColorAsState(
+        if (selected || shine) accent else if (hovered) Palette.Text else Palette.TextDim,
+        Motion.quick(),
+        label = "rail-icon-tint"
+    )
 
     Box(
         Modifier
@@ -566,11 +577,24 @@ private fun RailRow(
                 .clip(shape)
                 .background(background)
                 .then(
-                    if (shine) Modifier.border(1.dp, Palette.Accent.copy(alpha = 0.55f), shape)
-                    else Modifier
+                    when {
+                        shine -> Modifier.border(1.dp, accent.copy(alpha = 0.65f), shape)
+                        selected -> Modifier.border(1.dp, accent.copy(alpha = 0.28f), shape)
+                        else -> Modifier
+                    }
                 )
                 .drawWithContent {
                     drawContent()
+                    if (selected) {
+                        val barW = 3.dp.toPx()
+                        val barH = minOf(size.height * 0.56f, 16.dp.toPx())
+                        drawRoundRect(
+                            color = accent,
+                            topLeft = Offset(2.dp.toPx(), (size.height - barH) * 0.5f),
+                            size = Size(barW, barH),
+                            cornerRadius = CornerRadius(barW * 0.5f)
+                        )
+                    }
                     val progress = sweep?.value ?: return@drawWithContent
                     val band = size.width * 0.45f
                     val x = -band + (size.width + band) * progress
@@ -578,7 +602,7 @@ private fun RailRow(
                         Brush.horizontalGradient(
                             listOf(
                                 Color.Transparent,
-                                Palette.Accent.copy(alpha = 0.30f),
+                                accent.copy(alpha = 0.30f),
                                 Color.Transparent
                             ),
                             startX = x,
@@ -596,7 +620,7 @@ private fun RailRow(
                 Icon(
                     icon,
                     contentDescription = label,
-                    tint = if (selected || shine) Palette.Accent else Palette.TextDim,
+                    tint = iconTint,
                     modifier = Modifier.size(19.dp)
                 )
                 Spacer(Modifier.weight(1f))
@@ -604,7 +628,7 @@ private fun RailRow(
                 Icon(
                     icon,
                     contentDescription = null,
-                    tint = if (selected || shine) Palette.Accent else Palette.TextDim,
+                    tint = iconTint,
                     modifier = Modifier.size(17.dp)
                 )
                 Spacer(Modifier.width(11.dp))
@@ -612,7 +636,7 @@ private fun RailRow(
                     label,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (selected) Palette.Text else Palette.TextDim
+                    color = if (selected || hovered) Palette.Text else Palette.TextDim
                 )
             }
         }

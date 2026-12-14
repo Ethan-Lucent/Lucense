@@ -1,5 +1,6 @@
 package com.exo.musicplayer.desktop.ui
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -40,7 +41,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
@@ -150,16 +154,27 @@ fun MiniPlayerCard(
     val track = status.track
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
-    val cornerRadius = if (transparentWindow) 16.dp else 0.dp
-    val shape = RoundedCornerShape(cornerRadius)
+    val shape = if (transparentWindow) MINI_CARD_ROUNDED_SHAPE else MINI_CARD_SQUARE_SHAPE
     val actionAlpha by animateFloatAsState(if (hovered) 1f else 0.45f)
+    val borderColor by animateColorAsState(
+        lerp(Palette.Line, Palette.Accent, if (hovered) 0.35f else 0.12f),
+        Motion.quick(),
+        label = "mini-border"
+    )
+    val wash = Palette.Accent.copy(alpha = if (Palette.isLight) 0.07f else 0.11f)
+    val coverRim = if (Palette.isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.14f)
+    val halo = Palette.Accent.copy(alpha = if (hovered) 0.28f else 0.18f)
 
     Box(
         Modifier
             .fillMaxSize()
             .clip(shape)
             .background(Palette.Base)
-            .border(1.dp, Palette.Line, shape)
+            .drawWithCache {
+                val washBrush = Brush.verticalGradient(0f to wash, 1f to Color.Transparent)
+                onDrawBehind { drawRect(washBrush) }
+            }
+            .border(1.dp, borderColor, shape)
             .hoverable(interaction)
     ) {
         Row(Modifier.fillMaxSize().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -167,7 +182,9 @@ fun MiniPlayerCard(
                 track,
                 78.dp,
                 corner = 10.dp,
-                modifier = Modifier.dragOutFiles { listOfNotNull(track?.file) }
+                modifier = Modifier
+                    .border(1.dp, coverRim, MINI_ART_SHAPE)
+                    .dragOutFiles { listOfNotNull(track?.file) }
             )
             Spacer(Modifier.width(13.dp))
             Column(Modifier.weight(1f)) {
@@ -214,8 +231,18 @@ fun MiniPlayerCard(
                         Modifier
                             .padding(horizontal = 4.dp)
                             .size(32.dp)
+                            .drawWithCache {
+                                val haloBrush = Brush.radialGradient(
+                                    listOf(halo, Color.Transparent),
+                                    radius = size.maxDimension * 0.85f
+                                )
+                                onDrawBehind {
+                                    drawCircle(haloBrush, radius = size.maxDimension * 0.85f)
+                                }
+                            }
                             .clip(CircleShape)
                             .background(Palette.Accent)
+                            .background(MINI_PLAY_SHEEN)
                             .testTag("mini:play")
                             .clickable(onClick = onPlayPause),
                         contentAlignment = Alignment.Center
@@ -253,6 +280,11 @@ private fun Small(icon: ImageVector, label: String, size: Dp, onClick: () -> Uni
         Icon(icon, label, Modifier.size(size), tint = Palette.TextDim)
     }
 }
+
+private val MINI_CARD_ROUNDED_SHAPE = RoundedCornerShape(16.dp)
+private val MINI_CARD_SQUARE_SHAPE = RoundedCornerShape(0.dp)
+private val MINI_ART_SHAPE = RoundedCornerShape(10.dp)
+private val MINI_PLAY_SHEEN = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.22f), Color.Transparent))
 
 /**
  * Resolves the mini player's initial window position from [saved] (`"x,y"` in dp),

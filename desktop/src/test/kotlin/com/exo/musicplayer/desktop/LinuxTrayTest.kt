@@ -136,4 +136,29 @@ class LinuxTrayTest {
             runCatching { watcherBus.close() }
         }
     }
+
+    @Test
+    fun `start closes opened bus cleanly when watcher registration fails`() {
+        assumeTrue(Platform.isLinux, "Linux only")
+        assumeTrue(System.getenv("DBUS_SESSION_BUS_ADDRESS") != null, "needs a session bus")
+
+        var opened: org.freedesktop.dbus.connections.impl.DBusConnection? = null
+        val tray = LinuxTray(
+            actions = object : LinuxTray.Actions {
+                override fun onOpen() = Unit
+                override fun onToggleMiniPlayer() = Unit
+                override fun onPlayPause() = Unit
+                override fun onNext() = Unit
+                override fun onPrevious() = Unit
+                override fun onQuit() = Unit
+            },
+            connect = { Mpris.sessionBus().also { opened = it } },
+            watcherService = "org.kde.StatusNotifierWatcher.DefinitelyAbsent${System.nanoTime()}"
+        )
+        assertFalse(tray.start())
+        assertFalse(tray.running)
+        assertNotNull(tray.problem)
+        assertNotNull(opened)
+        assertFalse(opened!!.isConnected, "Failed start() must close the opened D-Bus connection")
+    }
 }

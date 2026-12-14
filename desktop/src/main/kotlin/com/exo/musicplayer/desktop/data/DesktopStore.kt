@@ -417,11 +417,12 @@ class DesktopStore(databaseFile: File) {
             "SELECT COUNT(DISTINCT path) FROM play_events WHERE listenedMs >= $QUALIFYING_MS"
         ).toInt()
 
-    fun topByListenTime(limit: Int): List<ListenRow> = buildList {
+    fun topByListenTime(limit: Int = 0): List<ListenRow> = buildList {
+        val limitClause = if (limit > 0) " LIMIT $limit" else ""
         connection.createStatement().use { st ->
             st.executeQuery(
                 "SELECT path, SUM(listenedMs) t, COUNT(*) c FROM play_events " +
-                    "WHERE listenedMs >= $QUALIFYING_MS GROUP BY path ORDER BY t DESC LIMIT $limit"
+                    "WHERE listenedMs >= $QUALIFYING_MS GROUP BY path ORDER BY t DESC$limitClause"
             ).use { rs ->
                 while (rs.next()) add(ListenRow(rs.getString(1), rs.getLong(2), rs.getInt(3)))
             }
@@ -887,16 +888,71 @@ class DesktopStore(databaseFile: File) {
         }
     }
 
+    /**
+     * Runs [block] inside a single atomic SQLite transaction under sqlite-jdbc's
+     * two locks in its own order (`connection` -> `statementLock`). Re-entrant:
+     * nested calls join the active transaction without committing prematurely.
+     */
+    fun <T> inTransaction(block: () -> T): T = synchronized(connection) {
+        synchronized(statementLock) {
+            val wasAuto = connection.autoCommit
+            if (!wasAuto) return@synchronized block()
+            connection.autoCommit = false
+            try {
+                val result = block()
+                connection.commit()
+                result
+            } catch (t: Throwable) {
+                runCatching { connection.rollback() }
+                throw t
+            } finally {
+                connection.autoCommit = true
+            }
+        }
+    }
+
     /** Drops every trace of files that no longer exist, after a delete. */
     fun forgetPaths(paths: Collection<String>) {
         if (paths.isEmpty()) return
-        for (table in listOf(
-            "play_events", "lyrics", "marks", "playlist_items", "favourites", "track_fx",
-            "cover_urls", "original_tags", "prints", "ratings", "levels", "linked_files", "backup_track_meta"
-        )) {
-            connection.prepareStatement("DELETE FROM $table WHERE path = ?").use { ps ->
-                for (path in paths) { ps.setString(1, path); ps.addBatch() }
-                ps.executeBatch()
+        val pathSet = paths.toHashSet()
+        inTransaction {
+            for (table in listOf(
+                "play_events", "lyrics", "marks", "playlist_items", "favourites", "track_fx",
+                "cover_urls", "original_tags", "prints", "ratings", "levels", "linked_files", "backup_track_meta"
+            )) {
+                connection.prepareStatement("DELETE FROM $table WHERE path = ?").use { ps ->
+                    for (path in pathSet) { ps.setString(1, path); ps.addBatch() }
+                    ps.executeBatch()
+                }
+            }
+            val updatedAlbums = mutableListOf<Pair<String, String>>()
+            val emptyAlbums = mutableListOf<String>()
+            connection.createStatement().use { st ->
+                st.executeQuery("SELECT album, paths FROM album_orders").use { rs ->
+                    while (rs.next()) {
+                        val album = rs.getString(1)
+                        val lines = rs.getString(2).split('\n').filter { it.isNotEmpty() }
+                        if (lines.any { it in pathSet }) {
+                            val remaining = lines.filterNot { it in pathSet }
+                            if (remaining.isEmpty()) emptyAlbums += album
+                            else updatedAlbums += album to remaining.joinToString("\n")
+                        }
+                    }
+                }
+            }
+            if (updatedAlbums.isNotEmpty()) {
+                connection.prepareStatement("UPDATE album_orders SET paths = ? WHERE album = ?").use { ps ->
+                    for ((album, remaining) in updatedAlbums) {
+                        ps.setString(1, remaining); ps.setString(2, album); ps.addBatch()
+                    }
+                    ps.executeBatch()
+                }
+            }
+            if (emptyAlbums.isNotEmpty()) {
+                connection.prepareStatement("DELETE FROM album_orders WHERE album = ?").use { ps ->
+                    for (album in emptyAlbums) { ps.setString(1, album); ps.addBatch() }
+                    ps.executeBatch()
+                }
             }
         }
     }
@@ -929,46 +985,34 @@ class DesktopStore(databaseFile: File) {
      */
     fun insertPlayEvents(events: List<PlayEventRow>): Int {
         if (events.isEmpty()) return 0
-        return synchronized(connection) {
-            synchronized(statementLock) {
-                val existing = HashSet<String>()
-                connection.createStatement().use { st ->
-                    st.executeQuery("SELECT path, startedAt, listenedMs FROM play_events").use { rs ->
-                        while (rs.next()) {
-                            existing.add("${rs.getString(1)}\u0000${rs.getLong(2)}\u0000${rs.getLong(3)}")
-                        }
+        return inTransaction {
+            val existing = HashSet<String>()
+            connection.createStatement().use { st ->
+                st.executeQuery("SELECT path, startedAt, listenedMs FROM play_events").use { rs ->
+                    while (rs.next()) {
+                        existing.add("${rs.getString(1)}\u0000${rs.getLong(2)}\u0000${rs.getLong(3)}")
                     }
-                }
-                val toInsert = events.filter { ev ->
-                    existing.add("${ev.path}\u0000${ev.startedAt}\u0000${ev.listenedMs}")
-                }
-                if (toInsert.isEmpty()) return@synchronized 0
-                val auto = connection.autoCommit
-                connection.autoCommit = false
-                try {
-                    connection.prepareStatement(
-                        "INSERT INTO play_events(path, startedAt, listenedMs, hourOfDay, weatherGroup) VALUES (?,?,?,?,?)"
-                    ).use { ps ->
-                        for (ev in toInsert) {
-                            ps.setString(1, ev.path)
-                            ps.setLong(2, ev.startedAt)
-                            ps.setLong(3, ev.listenedMs)
-                            ps.setInt(4, ev.hourOfDay)
-                            if (ev.weatherGroup != null) ps.setString(5, ev.weatherGroup)
-                            else ps.setNull(5, java.sql.Types.VARCHAR)
-                            ps.addBatch()
-                        }
-                        ps.executeBatch()
-                    }
-                    connection.commit()
-                    toInsert.size
-                } catch (t: Throwable) {
-                    runCatching { connection.rollback() }
-                    throw t
-                } finally {
-                    connection.autoCommit = auto
                 }
             }
+            val toInsert = events.filter { ev ->
+                existing.add("${ev.path}\u0000${ev.startedAt}\u0000${ev.listenedMs}")
+            }
+            if (toInsert.isEmpty()) return@inTransaction 0
+            connection.prepareStatement(
+                "INSERT INTO play_events(path, startedAt, listenedMs, hourOfDay, weatherGroup) VALUES (?,?,?,?,?)"
+            ).use { ps ->
+                for (ev in toInsert) {
+                    ps.setString(1, ev.path)
+                    ps.setLong(2, ev.startedAt)
+                    ps.setLong(3, ev.listenedMs)
+                    ps.setInt(4, ev.hourOfDay)
+                    if (ev.weatherGroup != null) ps.setString(5, ev.weatherGroup)
+                    else ps.setNull(5, java.sql.Types.VARCHAR)
+                    ps.addBatch()
+                }
+                ps.executeBatch()
+            }
+            toInsert.size
         }
     }
 
@@ -1144,36 +1188,24 @@ class DesktopStore(databaseFile: File) {
 
     fun saveBackupTrackMeta(items: Collection<BackupTrackMeta>) {
         if (items.isEmpty()) return
-        synchronized(connection) {
-            synchronized(statementLock) {
-                val auto = connection.autoCommit
-                connection.autoCommit = false
-                try {
-                    connection.prepareStatement(
-                        "INSERT INTO backup_track_meta(path, title, artist, album, durationMs) VALUES (?,?,?,?,?) " +
-                            "ON CONFLICT(path) DO UPDATE SET " +
-                            "title = COALESCE(excluded.title, backup_track_meta.title), " +
-                            "artist = COALESCE(excluded.artist, backup_track_meta.artist), " +
-                            "album = COALESCE(excluded.album, backup_track_meta.album), " +
-                            "durationMs = CASE WHEN excluded.durationMs > 0 THEN excluded.durationMs ELSE backup_track_meta.durationMs END"
-                    ).use { ps ->
-                        for (item in items) {
-                            ps.setString(1, item.path)
-                            if (item.title != null) ps.setString(2, item.title) else ps.setNull(2, java.sql.Types.VARCHAR)
-                            if (item.artist != null) ps.setString(3, item.artist) else ps.setNull(3, java.sql.Types.VARCHAR)
-                            if (item.album != null) ps.setString(4, item.album) else ps.setNull(4, java.sql.Types.VARCHAR)
-                            ps.setLong(5, item.durationMs)
-                            ps.addBatch()
-                        }
-                        ps.executeBatch()
-                    }
-                    connection.commit()
-                } catch (t: Throwable) {
-                    runCatching { connection.rollback() }
-                    throw t
-                } finally {
-                    connection.autoCommit = auto
+        inTransaction {
+            connection.prepareStatement(
+                "INSERT INTO backup_track_meta(path, title, artist, album, durationMs) VALUES (?,?,?,?,?) " +
+                    "ON CONFLICT(path) DO UPDATE SET " +
+                    "title = COALESCE(excluded.title, backup_track_meta.title), " +
+                    "artist = COALESCE(excluded.artist, backup_track_meta.artist), " +
+                    "album = COALESCE(excluded.album, backup_track_meta.album), " +
+                    "durationMs = CASE WHEN excluded.durationMs > 0 THEN excluded.durationMs ELSE backup_track_meta.durationMs END"
+            ).use { ps ->
+                for (item in items) {
+                    ps.setString(1, item.path)
+                    if (item.title != null) ps.setString(2, item.title) else ps.setNull(2, java.sql.Types.VARCHAR)
+                    if (item.artist != null) ps.setString(3, item.artist) else ps.setNull(3, java.sql.Types.VARCHAR)
+                    if (item.album != null) ps.setString(4, item.album) else ps.setNull(4, java.sql.Types.VARCHAR)
+                    ps.setLong(5, item.durationMs)
+                    ps.addBatch()
                 }
+                ps.executeBatch()
             }
         }
     }
@@ -1205,107 +1237,251 @@ class DesktopStore(databaseFile: File) {
         }
     }
 
-    /**
-     * Remaps all database records from [oldPath] to [newPath] atomically inside one transaction,
-     * safely merging primary-keyed tables if [newPath] already has rows.
-     */
-    fun remapPath(oldPath: String, newPath: String) {
-        if (oldPath == newPath) return
-        synchronized(connection) {
-            synchronized(statementLock) {
-                val auto = connection.autoCommit
-                connection.autoCommit = false
-                try {
-                    connection.prepareStatement("UPDATE play_events SET path = ? WHERE path = ?").use { ps ->
-                        ps.setString(1, newPath); ps.setString(2, oldPath); ps.executeUpdate()
-                    }
+    fun deleteBackupTrackMeta(paths: Collection<String>) {
+        if (paths.isEmpty()) return
+        inTransaction {
+            connection.prepareStatement("DELETE FROM backup_track_meta WHERE path = ?").use { ps ->
+                for (path in paths) {
+                    ps.setString(1, path)
+                    ps.addBatch()
+                }
+                ps.executeBatch()
+            }
+        }
+    }
 
-                    // Keyed tables where newPath may already exist: copy if absent, then drop oldPath.
-                    val simpleMergeSql = listOf(
-                        "INSERT OR IGNORE INTO favourites(path, addedAt) SELECT ?, addedAt FROM favourites WHERE path = ?",
-                        "INSERT OR IGNORE INTO ratings(path, stars) SELECT ?, stars FROM ratings WHERE path = ?",
-                        "INSERT OR IGNORE INTO track_fx(path, settings) SELECT ?, settings FROM track_fx WHERE path = ?",
-                        "INSERT OR IGNORE INTO lyrics(path, plain, synced, source, updatedAt) SELECT ?, plain, synced, source, updatedAt FROM lyrics WHERE path = ?",
-                        "INSERT OR IGNORE INTO original_tags(path, title, artist, album, year, genre, capturedAt) SELECT ?, title, artist, album, year, genre, capturedAt FROM original_tags WHERE path = ?",
-                        "INSERT OR IGNORE INTO cover_urls(path, url) SELECT ?, url FROM cover_urls WHERE path = ?",
-                        "INSERT OR IGNORE INTO levels(path, dbfs, peak) SELECT ?, dbfs, peak FROM levels WHERE path = ?",
-                        "INSERT OR IGNORE INTO marks(path, artCheckedAt, identifiedAt, lyricsCheckedAt, fingerprintedAt) SELECT ?, artCheckedAt, identifiedAt, lyricsCheckedAt, fingerprintedAt FROM marks WHERE path = ?"
-                    )
-                    for (sql in simpleMergeSql) {
-                        connection.prepareStatement(sql).use { ps ->
-                            ps.setString(1, newPath); ps.setString(2, oldPath); ps.executeUpdate()
-                        }
+    /** Returns every distinct track path currently stored across user-data and history tables. */
+    fun allReferencedPaths(): Set<String> = buildSet {
+        for (table in listOf(
+            "play_events", "favourites", "playlist_items", "ratings",
+            "track_fx", "lyrics", "original_tags", "cover_urls",
+            "levels", "marks", "prints", "linked_files", "backup_track_meta"
+        )) {
+            connection.createStatement().use { st ->
+                st.executeQuery("SELECT DISTINCT path FROM $table").use { rs ->
+                    while (rs.next()) {
+                        rs.getString(1)?.takeIf { it.isNotBlank() }?.let(::add)
                     }
-
-                    // Playlist items: composite PK (playlistId, path)
-                    val playlistIds = mutableListOf<Long>()
-                    connection.prepareStatement("SELECT playlistId FROM playlist_items WHERE path = ?").use { ps ->
-                        ps.setString(1, oldPath)
-                        ps.executeQuery().use { rs -> while (rs.next()) playlistIds += rs.getLong(1) }
-                    }
-                    for (pid in playlistIds) {
-                        val hasNew = connection.prepareStatement(
-                            "SELECT 1 FROM playlist_items WHERE playlistId = ? AND path = ?"
-                        ).use { ps ->
-                            ps.setLong(1, pid); ps.setString(2, newPath)
-                            ps.executeQuery().use { it.next() }
-                        }
-                        if (hasNew) {
-                            connection.prepareStatement(
-                                "DELETE FROM playlist_items WHERE playlistId = ? AND path = ?"
-                            ).use { ps ->
-                                ps.setLong(1, pid); ps.setString(2, oldPath); ps.executeUpdate()
-                            }
-                        } else {
-                            connection.prepareStatement(
-                                "UPDATE playlist_items SET path = ? WHERE playlistId = ? AND path = ?"
-                            ).use { ps ->
-                                ps.setString(1, newPath); ps.setLong(2, pid); ps.setString(3, oldPath); ps.executeUpdate()
-                            }
-                        }
-                    }
-
-                    // Album orders: newline-separated paths
-                    val updatedAlbums = mutableListOf<Pair<String, String>>()
-                    connection.createStatement().use { st ->
-                        st.executeQuery("SELECT album, paths FROM album_orders").use { rs ->
-                            while (rs.next()) {
-                                val album = rs.getString(1)
-                                val lines = rs.getString(2).split('\n').filter { it.isNotEmpty() }
-                                if (oldPath in lines) {
-                                    val mapped = lines.map { if (it == oldPath) newPath else it }.distinct()
-                                    updatedAlbums += album to mapped.joinToString("\n")
-                                }
-                            }
-                        }
-                    }
-                    if (updatedAlbums.isNotEmpty()) {
-                        connection.prepareStatement("UPDATE album_orders SET paths = ? WHERE album = ?").use { ps ->
-                            for ((album, paths) in updatedAlbums) {
-                                ps.setString(1, paths); ps.setString(2, album); ps.addBatch()
-                            }
-                            ps.executeBatch()
-                        }
-                    }
-
-                    for (table in listOf(
-                        "favourites", "ratings", "track_fx", "lyrics", "original_tags",
-                        "cover_urls", "levels", "marks", "backup_track_meta"
-                    )) {
-                        connection.prepareStatement("DELETE FROM $table WHERE path = ?").use { ps ->
-                            ps.setString(1, oldPath); ps.executeUpdate()
-                        }
-                    }
-
-                    connection.commit()
-                } catch (t: Throwable) {
-                    runCatching { connection.rollback() }
-                    throw t
-                } finally {
-                    connection.autoCommit = auto
                 }
             }
         }
+        connection.createStatement().use { st ->
+            st.executeQuery("SELECT paths FROM album_orders").use { rs ->
+                while (rs.next()) {
+                    rs.getString(1).split('\n').forEach { p ->
+                        if (p.isNotBlank()) add(p)
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Remaps all database records from [oldPath] to [newPath] atomically inside one transaction,
+     * safely deduplicating play history and merging primary-keyed tables if [newPath] already has rows.
+     */
+    fun remapPath(oldPath: String, newPath: String) {
+        if (oldPath == newPath) return
+        remapPaths(mapOf(oldPath to newPath))
+    }
+
+    /**
+     * Atomically remaps every `(oldPath -> newPath)` pair in [mapping] inside one transaction,
+     * deduplicating already-restored play history, playlists, favourites, and metadata so
+     * re-importing or healing stale paths never doubles track counts or song rows.
+     */
+    fun remapPaths(mapping: Map<String, String>): Int {
+        val clean = mapping.entries
+            .filter { (oldPath, newPath) -> oldPath.isNotBlank() && newPath.isNotBlank() && oldPath != newPath }
+            .distinctBy { it.key }
+        if (clean.isEmpty()) return 0
+
+        data class StoredPlayRow(
+            val id: Long,
+            val startedAt: Long,
+            val listenedMs: Long,
+            val hourOfDay: Int,
+            val weatherGroup: String?
+        )
+
+        val updatedAlbums = mutableListOf<Pair<String, String>>()
+        inTransaction {
+            val mapLookup = clean.associate { it.key to it.value }
+            val albumRows = mutableListOf<Pair<String, List<String>>>()
+            connection.createStatement().use { st ->
+                st.executeQuery("SELECT album, paths FROM album_orders").use { rs ->
+                    while (rs.next()) {
+                        val album = rs.getString(1)
+                        val lines = rs.getString(2).split('\n').filter { it.isNotEmpty() }
+                        albumRows += album to lines
+                    }
+                }
+            }
+            for ((album, lines) in albumRows) {
+                if (lines.any { it in mapLookup }) {
+                    val mapped = lines.map { mapLookup[it] ?: it }.distinct()
+                    updatedAlbums += album to mapped.joinToString("\n")
+                }
+            }
+            if (updatedAlbums.isNotEmpty()) {
+                connection.prepareStatement("UPDATE album_orders SET paths = ? WHERE album = ?").use { ps ->
+                    for ((album, paths) in updatedAlbums) {
+                        ps.setString(1, paths); ps.setString(2, album); ps.addBatch()
+                    }
+                    ps.executeBatch()
+                }
+            }
+
+            val simpleMergeSql = listOf(
+                "INSERT OR IGNORE INTO favourites(path, addedAt) SELECT ?, addedAt FROM favourites WHERE path = ?",
+                "INSERT OR IGNORE INTO ratings(path, stars) SELECT ?, stars FROM ratings WHERE path = ?",
+                "INSERT OR IGNORE INTO track_fx(path, settings) SELECT ?, settings FROM track_fx WHERE path = ?",
+                "INSERT OR IGNORE INTO lyrics(path, plain, synced, source, updatedAt) SELECT ?, plain, synced, source, updatedAt FROM lyrics WHERE path = ?",
+                "INSERT OR IGNORE INTO original_tags(path, title, artist, album, year, genre, capturedAt) SELECT ?, title, artist, album, year, genre, capturedAt FROM original_tags WHERE path = ?",
+                "INSERT OR IGNORE INTO cover_urls(path, url) SELECT ?, url FROM cover_urls WHERE path = ?",
+                "INSERT OR IGNORE INTO levels(path, dbfs, peak) SELECT ?, dbfs, peak FROM levels WHERE path = ?",
+                "INSERT INTO marks(path, artCheckedAt, identifiedAt, lyricsCheckedAt, fingerprintedAt) " +
+                    "SELECT ?, artCheckedAt, identifiedAt, lyricsCheckedAt, fingerprintedAt FROM marks WHERE path = ? " +
+                    "ON CONFLICT(path) DO UPDATE SET " +
+                    "artCheckedAt = COALESCE(marks.artCheckedAt, excluded.artCheckedAt), " +
+                    "identifiedAt = COALESCE(marks.identifiedAt, excluded.identifiedAt), " +
+                    "lyricsCheckedAt = COALESCE(marks.lyricsCheckedAt, excluded.lyricsCheckedAt), " +
+                    "fingerprintedAt = COALESCE(marks.fingerprintedAt, excluded.fingerprintedAt)",
+                "INSERT OR IGNORE INTO prints(path, size, modified, print) SELECT ?, size, modified, print FROM prints WHERE path = ?"
+            )
+
+            val tablesToDelete = listOf(
+                "favourites", "ratings", "track_fx", "lyrics", "original_tags",
+                "cover_urls", "levels", "marks", "prints", "linked_files", "backup_track_meta"
+            )
+
+            val psReadPlays = connection.prepareStatement(
+                "SELECT id, startedAt, listenedMs, hourOfDay, weatherGroup FROM play_events WHERE path = ? ORDER BY listenedMs DESC, startedAt DESC"
+            )
+            val psMoveAllPlays = connection.prepareStatement("UPDATE play_events SET path = ? WHERE path = ?")
+            val psMovePlayById = connection.prepareStatement("UPDATE play_events SET path = ? WHERE id = ?")
+            val psDeletePlays = connection.prepareStatement("DELETE FROM play_events WHERE path = ?")
+            val psMergeList = simpleMergeSql.map { connection.prepareStatement(it) }
+            val psSelectPlaylistIds = connection.prepareStatement("SELECT playlistId FROM playlist_items WHERE path = ?")
+            val psHasNewInPlaylist = connection.prepareStatement("SELECT 1 FROM playlist_items WHERE playlistId = ? AND path = ?")
+            val psDeletePlaylistItem = connection.prepareStatement("DELETE FROM playlist_items WHERE playlistId = ? AND path = ?")
+            val psUpdatePlaylistItem = connection.prepareStatement("UPDATE playlist_items SET path = ? WHERE playlistId = ? AND path = ?")
+            val psDeleteTables = tablesToDelete.map { connection.prepareStatement("DELETE FROM $it WHERE path = ?") }
+
+            fun queryPlayRows(path: String): List<StoredPlayRow> = buildList {
+                psReadPlays.setString(1, path)
+                psReadPlays.executeQuery().use { rs ->
+                    while (rs.next()) {
+                        add(
+                            StoredPlayRow(
+                                id = rs.getLong(1),
+                                startedAt = rs.getLong(2),
+                                listenedMs = rs.getLong(3),
+                                hourOfDay = rs.getInt(4),
+                                weatherGroup = rs.getString(5)
+                            )
+                        )
+                    }
+                }
+            }
+
+            try {
+                for ((oldPath, newPath) in clean) {
+                    val oldRows = queryPlayRows(oldPath)
+                    if (oldRows.isNotEmpty()) {
+                        val newRows = queryPlayRows(newPath)
+                        if (newRows.isEmpty()) {
+                            psMoveAllPlays.setString(1, newPath)
+                            psMoveAllPlays.setString(2, oldPath)
+                            psMoveAllPlays.executeUpdate()
+                        } else {
+                            val newKeys = newRows.mapTo(HashSet()) { "${it.startedAt}|${it.listenedMs}" }
+                            val oldAllWeatherNull = oldRows.all { it.weatherGroup == null }
+                            val oldSingleHour = oldRows.map { it.hourOfDay }.distinct().size <= 1
+                            val oldSpanMs = oldRows.maxOf { it.startedAt } - oldRows.minOf { it.startedAt }
+                            val oldQualifying = oldRows.count { it.listenedMs >= QUALIFYING_MS }
+                            val newQualifying = newRows.count { it.listenedMs >= QUALIFYING_MS }
+                            val oldTotalMs = oldRows.sumOf { it.listenedMs }
+                            val newTotalMs = newRows.sumOf { it.listenedMs }
+                            val isCrossOs = (File.separatorChar == '/' && (oldPath.contains('\\') || (oldPath.length >= 2 && oldPath[1] == ':'))) ||
+                                (File.separatorChar == '\\' && oldPath.startsWith('/'))
+                            val hasSyntheticClusterInNew = newRows.count { it.weatherGroup == null && it.hourOfDay == 12 && it.listenedMs >= QUALIFYING_MS } >= 1
+                            val isOldSynthetic = oldAllWeatherNull && oldSingleHour && (
+                                (oldRows.size >= 2 && oldSpanMs <= oldRows.size * 2_000L) ||
+                                    (oldRows.size == 1 && (
+                                        newRows.any { it.weatherGroup == null && kotlin.math.abs(it.listenedMs - oldRows.first().listenedMs) <= 1_000L } ||
+                                            (isCrossOs && newQualifying >= 1) ||
+                                            (newQualifying >= 1 && newTotalMs >= oldTotalMs && kotlin.math.abs(newTotalMs - oldTotalMs) <= maxOf(oldTotalMs / 10L, 5_000L))
+                                        ))
+                                )
+
+                            val rowIdsToMove: List<Long> = when {
+                                isOldSynthetic && (newQualifying >= oldQualifying || hasSyntheticClusterInNew) -> {
+                                    val deficit = (oldQualifying - newQualifying).coerceAtLeast(0)
+                                    oldRows.filter { it.listenedMs >= QUALIFYING_MS }.take(deficit).map { it.id }
+                                }
+                                else -> {
+                                    oldRows.filter { "${it.startedAt}|${it.listenedMs}" !in newKeys }.map { it.id }
+                                }
+                            }
+
+                            if (rowIdsToMove.isNotEmpty()) {
+                                for (rowId in rowIdsToMove) {
+                                    psMovePlayById.setString(1, newPath)
+                                    psMovePlayById.setLong(2, rowId)
+                                    psMovePlayById.addBatch()
+                                }
+                                psMovePlayById.executeBatch()
+                            }
+                            psDeletePlays.setString(1, oldPath)
+                            psDeletePlays.executeUpdate()
+                        }
+                    }
+
+                    for (ps in psMergeList) {
+                        ps.setString(1, newPath)
+                        ps.setString(2, oldPath)
+                        ps.executeUpdate()
+                    }
+
+                    val playlistIds = mutableListOf<Long>()
+                    psSelectPlaylistIds.setString(1, oldPath)
+                    psSelectPlaylistIds.executeQuery().use { rs -> while (rs.next()) playlistIds += rs.getLong(1) }
+                    for (pid in playlistIds) {
+                        psHasNewInPlaylist.setLong(1, pid)
+                        psHasNewInPlaylist.setString(2, newPath)
+                        val hasNew = psHasNewInPlaylist.executeQuery().use { it.next() }
+                        if (hasNew) {
+                            psDeletePlaylistItem.setLong(1, pid)
+                            psDeletePlaylistItem.setString(2, oldPath)
+                            psDeletePlaylistItem.executeUpdate()
+                        } else {
+                            psUpdatePlaylistItem.setString(1, newPath)
+                            psUpdatePlaylistItem.setLong(2, pid)
+                            psUpdatePlaylistItem.setString(3, oldPath)
+                            psUpdatePlaylistItem.executeUpdate()
+                        }
+                    }
+
+                    for (ps in psDeleteTables) {
+                        ps.setString(1, oldPath)
+                        ps.executeUpdate()
+                    }
+                }
+            } finally {
+                runCatching { psReadPlays.close() }
+                runCatching { psMoveAllPlays.close() }
+                runCatching { psMovePlayById.close() }
+                runCatching { psDeletePlays.close() }
+                psMergeList.forEach { runCatching { it.close() } }
+                runCatching { psSelectPlaylistIds.close() }
+                runCatching { psHasNewInPlaylist.close() }
+                runCatching { psDeletePlaylistItem.close() }
+                runCatching { psUpdatePlaylistItem.close() }
+                psDeleteTables.forEach { runCatching { it.close() } }
+            }
+        }
+        return clean.size
     }
 
     /** What the last scan read, by path; see FolderLibrary.scan. */

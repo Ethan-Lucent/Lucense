@@ -198,7 +198,7 @@ private fun AccentChip(
         Motion.quick(),
         label = "button"
     )
-    val shape = if (Glass.on) RoundedCornerShape(50) else RoundedCornerShape(7.dp)
+    val shape = if (Glass.on) PILL_SHAPE else CHIP_SHAPE
     HitSlopBox(
         interactionSource = interaction,
         enabled = enabled,
@@ -215,10 +215,13 @@ private fun AccentChip(
                     if (Glass.on) {
                         // Coloured glass: lit from above, with the same bright edge as the panes.
                         Modifier
-                            .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.22f), Color.Transparent)))
+                            .background(GLASS_CHIP_SHEEN)
                             .border(1.dp, glassEdge(1.2f), shape)
                     } else {
+                        val rim = Color.White.copy(alpha = if (hovered && enabled) 0.26f else 0.12f)
                         Modifier
+                            .background(if (enabled) SOLID_CHIP_SHEEN_ENABLED else SOLID_CHIP_SHEEN_DISABLED)
+                            .border(1.dp, rim, shape)
                     }
                 )
                 .padding(horizontal = 16.dp, vertical = 7.dp),
@@ -290,6 +293,12 @@ fun IconGhostButton(
 internal fun IconChip(label: String, icon: ImageVector, enabled: Boolean, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
+    val fill by animateColorAsState(hoverFill(hovered && enabled), Motion.quick(), label = "icon-chip-fill")
+    val edge by animateColorAsState(
+        if (hovered && enabled) lerp(Palette.Line, Palette.Accent, 0.40f) else Palette.Line,
+        Motion.quick(),
+        label = "icon-chip-edge"
+    )
     HitSlopBox(
         interactionSource = interaction,
         enabled = enabled,
@@ -302,17 +311,17 @@ internal fun IconChip(label: String, icon: ImageVector, enabled: Boolean, onClic
                 .size(CONTROL_HEIGHT)
                 .then(
                     if (Glass.on) {
-                        Modifier.glassChip(RoundedCornerShape(50), fill = if (hovered && enabled) 0.13f else 0.05f)
+                        Modifier.glassChip(PILL_SHAPE, fill = if (hovered && enabled) 0.14f else 0.06f)
                     } else {
                         Modifier
-                            .clip(RoundedCornerShape(7.dp))
-                            .background(hoverFill(hovered && enabled))
-                            .border(1.dp, Palette.Line, RoundedCornerShape(7.dp))
+                            .clip(CHIP_SHAPE)
+                            .background(fill)
+                            .border(1.dp, edge, CHIP_SHAPE)
                     }
                 ),
             contentAlignment = Alignment.Center
         ) {
-            Icon(icon, label, Modifier.size(15.dp), tint = if (enabled) Palette.TextDim else Palette.TextFaint)
+            Icon(icon, label, Modifier.size(15.dp), tint = if (!enabled) Palette.TextFaint else if (hovered) Palette.Text else Palette.TextDim)
         }
     }
 }
@@ -392,6 +401,12 @@ private fun GhostChip(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
+    val fill by animateColorAsState(hoverFill(hovered && enabled), Motion.quick(), label = "ghost-fill")
+    val edge by animateColorAsState(
+        if (hovered && enabled) lerp(Palette.Line, Palette.Accent, 0.40f) else Palette.Line,
+        Motion.quick(),
+        label = "ghost-edge"
+    )
     HitSlopBox(
         interactionSource = interaction,
         enabled = enabled,
@@ -404,18 +419,18 @@ private fun GhostChip(
                 .heightIn(min = CONTROL_HEIGHT)
                 .then(
                     if (Glass.on) {
-                        Modifier.glassChip(RoundedCornerShape(50), fill = if (hovered && enabled) 0.13f else 0.05f)
+                        Modifier.glassChip(PILL_SHAPE, fill = if (hovered && enabled) 0.14f else 0.06f)
                     } else {
                         Modifier
-                            .clip(RoundedCornerShape(7.dp))
-                            .background(hoverFill(hovered && enabled))
-                            .border(1.dp, Palette.Line, RoundedCornerShape(7.dp))
+                            .clip(CHIP_SHAPE)
+                            .background(fill)
+                            .border(1.dp, edge, CHIP_SHAPE)
                     }
                 )
                 .padding(horizontal = 14.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            val tint = if (enabled) Palette.TextDim else Palette.TextFaint
+            val tint = if (!enabled) Palette.TextFaint else if (hovered) Palette.Text else Palette.TextDim
             if (icon != null) {
                 Icon(icon, null, Modifier.size(14.dp), tint = tint)
                 Spacer(Modifier.width(7.dp))
@@ -438,16 +453,18 @@ fun Panel(
     modifier: Modifier = Modifier,
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit
 ) {
+    val shape = if (Glass.on) PANEL_GLASS_SHAPE else PANEL_SOLID_SHAPE
     Column(
         modifier
             .then(
                 if (Glass.on) {
-                    Modifier.glassChip(RoundedCornerShape(16.dp), fill = 0.045f)
+                    Modifier.glassChip(shape, fill = 0.05f)
                 } else {
                     Modifier
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(shape)
                         .background(Palette.Raised)
-                        .border(1.dp, Palette.Line, RoundedCornerShape(10.dp))
+                        .background(if (Palette.isLight) PANEL_SHEEN_LIGHT else PANEL_SHEEN_DARK)
+                        .border(1.dp, Palette.Line, shape)
                 }
             )
             .padding(18.dp),
@@ -809,12 +826,15 @@ fun ThinProgress(progress: Float?, modifier: Modifier = Modifier) {
                 .clip(RoundedCornerShape(2.dp))
                 .background(Palette.Line)
         ) {
+            val accent = Palette.Accent
+            val accentSoft = Palette.AccentSoft
+            val barBrush = remember(accent, accentSoft) { Brush.horizontalGradient(listOf(accentSoft, accent)) }
             Box(
                 Modifier
                     .fillMaxWidth(progress.coerceIn(0f, 1f))
                     .height(3.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(Palette.Accent)
+                    .clip(THIN_PROGRESS_SHAPE)
+                    .background(barBrush)
             )
         }
     }
@@ -1032,3 +1052,14 @@ private const val SLIDER_HOLD_MS = 900L
 @Composable
 internal fun hoverFill(on: Boolean): Color =
     animateColorAsState(if (on) Palette.Hover else Color.Transparent, Motion.quick(), label = "hover").value
+
+private val PILL_SHAPE = RoundedCornerShape(50)
+private val CHIP_SHAPE = RoundedCornerShape(9.dp)
+private val PANEL_GLASS_SHAPE = RoundedCornerShape(16.dp)
+private val PANEL_SOLID_SHAPE = RoundedCornerShape(12.dp)
+private val THIN_PROGRESS_SHAPE = RoundedCornerShape(2.dp)
+private val GLASS_CHIP_SHEEN = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.24f), Color.Transparent))
+private val SOLID_CHIP_SHEEN_ENABLED = Brush.verticalGradient(0f to Color.White.copy(alpha = 0.14f), 0.55f to Color.Transparent)
+private val SOLID_CHIP_SHEEN_DISABLED = Brush.verticalGradient(0f to Color.White.copy(alpha = 0.04f), 0.55f to Color.Transparent)
+private val PANEL_SHEEN_LIGHT = Brush.verticalGradient(0f to Color.White.copy(alpha = 0.55f), 0.35f to Color.Transparent)
+private val PANEL_SHEEN_DARK = Brush.verticalGradient(0f to Color.White.copy(alpha = 0.055f), 0.35f to Color.Transparent)

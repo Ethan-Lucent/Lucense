@@ -53,6 +53,14 @@ stage_tree() {
     install -Dm644 "$IMAGE_DIR/lib/Lucense.png" \
       "$pkgdir/usr/share/icons/hicolor/256x256/apps/lucense.png"
   fi
+  local main_icon="$res_icons/lucense-256.png"
+  if [ ! -f "$main_icon" ]; then
+    main_icon="$IMAGE_DIR/lib/Lucense.png"
+  fi
+  if [ -n "$main_icon" ] && [ -f "$main_icon" ]; then
+    install -Dm644 "$main_icon" "$pkgdir/usr/share/pixmaps/lucense.png"
+    install -Dm644 "$main_icon" "$pkgdir/usr/share/icons/hicolor/512x512/apps/lucense.png"
+  fi
 }
 
 if command -v makepkg >/dev/null 2>&1 && [ "$(id -u)" -ne 0 ]; then
@@ -108,6 +116,17 @@ package() {
             install -Dm644 "\${srcdir}/icons/lucense-\${sz}.png" "\${pkgdir}/usr/share/icons/hicolor/\${sz}x\${sz}/apps/lucense.png"
         fi
     done
+    local main_icon="\${srcdir}/icons/lucense-256.png"
+    if [[ ! -f "\${main_icon}" ]]; then
+        main_icon="\${srcdir}/Lucense/lib/Lucense.png"
+    fi
+    if [[ -n "\${main_icon}" && -f "\${main_icon}" ]]; then
+        if [[ ! -f "\${pkgdir}/usr/share/icons/hicolor/256x256/apps/lucense.png" ]]; then
+            install -Dm644 "\${main_icon}" "\${pkgdir}/usr/share/icons/hicolor/256x256/apps/lucense.png"
+        fi
+        install -Dm644 "\${main_icon}" "\${pkgdir}/usr/share/icons/hicolor/512x512/apps/lucense.png"
+        install -Dm644 "\${main_icon}" "\${pkgdir}/usr/share/pixmaps/lucense.png"
+    fi
 }
 EOF
   (cd "$WORK" && PKGDEST="$OUT_DIR" PKGEXT=".pkg.tar.zst" makepkg --nodeps --noextract --skipinteg -f >/dev/null)
