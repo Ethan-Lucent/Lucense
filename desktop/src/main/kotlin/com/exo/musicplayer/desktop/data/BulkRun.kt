@@ -66,6 +66,9 @@ internal data class BulkProgress(
 /** How many of the first songs decide whether a run is hopeless. */
 internal const val GIVE_UP_SAMPLE = 10
 
+/** How many consecutive hopeless failures at any point in a run stop it early. */
+internal const val CONSECUTIVE_GIVE_UP = 5
+
 /**
  * Takes [queue] through [step] a few at a time, reporting through [onProgress].
  *
@@ -108,6 +111,7 @@ internal suspend fun <T> workThroughQueue(
     var failed = 0
     val reasons = LinkedHashMap<String, Int>()
     var hopeless = 0
+    var consecutiveHopeless = 0
     var gaveUp: GiveUp? = null
     val inFlight = mutableListOf<String>()
     val work = Channel<T>(Channel.UNLIMITED)
@@ -128,6 +132,7 @@ internal suspend fun <T> workThroughQueue(
                 launch {
                     var paceNext = false
                     for (track in work) {
+                        currentCoroutineContext().ensureActive()
                         if (paceNext && paceMs > 0) delay(paceMs)
                         inFlight += label(track)
                         report()
@@ -175,9 +180,14 @@ internal suspend fun <T> workThroughQueue(
                         done++
                         inFlight -= label(track)
                         val stop = failure?.giveUp
-                        if (stop != null && done <= GIVE_UP_SAMPLE) hopeless++
+                        if (stop != null) {
+                            consecutiveHopeless++
+                            if (done <= GIVE_UP_SAMPLE) hopeless++
+                        } else {
+                            consecutiveHopeless = 0
+                        }
                         report()
-                        if (stop != null && gaveUp == null && hopeless > GIVE_UP_SAMPLE / 2) {
+                        if (stop != null && gaveUp == null && (hopeless > GIVE_UP_SAMPLE / 2 || consecutiveHopeless >= CONSECUTIVE_GIVE_UP)) {
                             gaveUp = stop
                             this@crew.cancel()
                         }

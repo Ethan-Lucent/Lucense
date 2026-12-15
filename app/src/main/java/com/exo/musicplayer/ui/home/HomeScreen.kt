@@ -48,7 +48,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
@@ -190,112 +192,123 @@ fun HomeScreen(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = 24.dp)
         ) {
-            // 1. Header (Brand mark + greeting + quick actions)
+            // 1. Header (Brand mark + quick actions above full-width greeting)
             item(key = "home-header") {
-                Row(
+                var greetingSize by remember(greeting) { mutableStateOf(28.sp) }
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 10.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Text(
                             text = "LUCENSE",
                             color = tokens.textTertiary,
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.6.sp
+                            letterSpacing = 1.6.sp,
+                            modifier = Modifier.weight(1f)
                         )
-                        Spacer(Modifier.height(3.dp))
-                        Text(
-                            text = greeting,
-                            color = tokens.textPrimary,
-                            fontSize = 30.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = (-1.0).sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(Modifier.height(3.dp))
-                        Text(
-                            text = subtitleNote,
-                            color = tokens.textSecondary,
-                            fontSize = 13.sp,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .background(tokens.accentSoft)
-                                .border(0.75.dp, tokens.hairlineStrong, CircleShape)
-                                .clickable(onClick = onOpenSettings),
-                            contentAlignment = Alignment.Center
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            if (avatarVersion > 0L && avatarFile != null) {
-                                val req = remember(avatarFile, avatarVersion) {
-                                    ImageRequest.Builder(context)
-                                        .data(avatarFile)
-                                        .memoryCacheKey("avatar-$avatarVersion")
-                                        .diskCachePolicy(CachePolicy.DISABLED)
-                                        .build()
-                                }
-                                AsyncImage(
-                                    model = req,
-                                    contentDescription = "Profile",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize().clip(CircleShape)
-                                )
-                            } else {
-                                val initial = userName.trim().firstOrNull()?.uppercaseChar()
-                                if (initial != null) {
-                                    Text(
-                                        initial.toString(),
-                                        color = tokens.accent,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Bold
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(tokens.accentSoft)
+                                    .border(0.75.dp, tokens.hairlineStrong, CircleShape)
+                                    .clickable(onClick = onOpenSettings),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (avatarVersion > 0L && avatarFile != null) {
+                                    val req = remember(avatarFile, avatarVersion) {
+                                        ImageRequest.Builder(context)
+                                            .data(avatarFile)
+                                            .memoryCacheKey("avatar-$avatarVersion")
+                                            .diskCachePolicy(CachePolicy.DISABLED)
+                                            .build()
+                                    }
+                                    AsyncImage(
+                                        model = req,
+                                        contentDescription = "Profile",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize().clip(CircleShape)
                                     )
                                 } else {
-                                    Icon(
-                                        Icons.Rounded.Person,
-                                        contentDescription = "Profile",
-                                        tint = tokens.accent,
-                                        modifier = Modifier.size(18.dp)
-                                    )
+                                    val initial = userName.trim().firstOrNull()?.uppercaseChar()
+                                    if (initial != null) {
+                                        Text(
+                                            initial.toString(),
+                                            color = tokens.accent,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    } else {
+                                        Icon(
+                                            Icons.Rounded.Person,
+                                            contentDescription = "Profile",
+                                            tint = tokens.accent,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
                                 }
                             }
-                        }
-                        RefIconCircle(
-                            icon = Icons.Rounded.GraphicEq,
-                            contentDescription = "Identify",
-                            onClick = { onOpenSection(HomeShortcut.IDENTIFY) },
-                            size = 36.dp,
-                            iconSize = 19.dp
-                        )
-                        if (partyActive) {
                             RefIconCircle(
-                                icon = Icons.Rounded.Group,
-                                contentDescription = "Listening Party",
-                                onClick = onOpenParty,
+                                icon = Icons.Rounded.GraphicEq,
+                                contentDescription = "Identify",
+                                onClick = { onOpenSection(HomeShortcut.IDENTIFY) },
                                 size = 36.dp,
-                                iconSize = 19.dp,
-                                active = true
+                                iconSize = 19.dp
+                            )
+                            if (partyActive) {
+                                RefIconCircle(
+                                    icon = Icons.Rounded.Group,
+                                    contentDescription = "Listening Party",
+                                    onClick = onOpenParty,
+                                    size = 36.dp,
+                                    iconSize = 19.dp,
+                                    active = true
+                                )
+                            }
+                            RefIconCircle(
+                                icon = Icons.Rounded.Settings,
+                                contentDescription = "Settings",
+                                onClick = onOpenSettings,
+                                size = 36.dp,
+                                iconSize = 19.dp
                             )
                         }
-                        RefIconCircle(
-                            icon = Icons.Rounded.Settings,
-                            contentDescription = "Settings",
-                            onClick = onOpenSettings,
-                            size = 36.dp,
-                            iconSize = 19.dp
-                        )
                     }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = greeting,
+                        color = tokens.textPrimary,
+                        fontSize = greetingSize,
+                        lineHeight = greetingSize * 1.15f,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = (-0.8).sp,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        onTextLayout = { layout ->
+                            if (layout.didOverflowWidth && greetingSize.value > 18f) {
+                                greetingSize = (greetingSize.value - 1.5f).coerceAtLeast(18f).sp
+                            }
+                        }
+                    )
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        text = subtitleNote,
+                        color = tokens.textSecondary,
+                        fontSize = 13.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
 

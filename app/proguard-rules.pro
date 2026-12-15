@@ -18,3 +18,9 @@
 # ("class ... is not a concrete class").
 -keep class org.apache.commons.compress.** { *; }
 -keep class org.apache.commons.io.** { *; }
+
+# jaudiotagger (used for embedding in-Lucense metadata & cover art in Zip and ship exports)
+-dontwarn java.awt.**
+-dontwarn javax.imageio.**
+-dontwarn org.jaudiotagger.**
+-keep class org.jaudiotagger.** { *; }

@@ -109,6 +109,9 @@ object Covers {
     /** The cover's own bytes, as stored: for a picture handed to something else to show. */
     suspend fun bytes(track: DesktopTrack): ByteArray? = withContext(Dispatchers.IO) { sourceOf(track) }
 
+    /** Synchronous read of [track]'s cover art bytes for background IO archive workers. */
+    internal fun rawBytes(track: DesktopTrack): ByteArray? = sourceOf(track)
+
     /** The cover at the size [edge] (pixels) asks for: from memory, else disk, else out of the song. */
     suspend fun load(track: DesktopTrack, edge: Int = Thumbnails.MAX_EDGE): ImageBitmap? =
         withContext(Dispatchers.IO) {

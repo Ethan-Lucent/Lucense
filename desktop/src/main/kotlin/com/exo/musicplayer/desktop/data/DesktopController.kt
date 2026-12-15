@@ -4104,7 +4104,7 @@ class DesktopController(parent: CoroutineScope) {
                     BulkKind.LEVELS, BulkKind.REPAIR, BulkKind.FOLDERS -> LOCAL_WORKERS
                     else -> SONGS_AT_ONCE
                 },
-                paceMs = if (kind in ONLINE && kind != BulkKind.LYRICS) BULK_PACE_MS else 0L,
+                paceMs = if (kind in ONLINE && kind != BulkKind.LYRICS && kind != BulkKind.IDENTIFY) BULK_PACE_MS else 0L,
                 afterEach = { track ->
                     if (column != null) io { store.mark(track.file.absolutePath, column) }
                 }
@@ -4329,7 +4329,7 @@ class DesktopController(parent: CoroutineScope) {
         // files in the library are covered too.
         val outcome = MediaAudio.sample(track.file, track.durationMs)
         val samples = (outcome as? SampleOutcome.Ok)?.samples ?: return null
-        return (shazam.recognize(samples) as? RecognitionResult.Found)?.matches?.firstOrNull()
+        return (shazam.recognize(samples, bulk = true) as? RecognitionResult.Found)?.matches?.firstOrNull()
     }
 
     /**
@@ -4626,13 +4626,23 @@ class DesktopController(parent: CoroutineScope) {
             // An unreadable file stays unreadable; trying it again next run won't help.
             is SampleOutcome.Failed -> return BulkOutcome.NOTHING_FOUND
         }
-        val match = when (val heard = shazam.recognize(samples)) {
+        val match = when (
+            val heard = shazam.recognize(samples, bulk = true) { waitMs ->
+                val secs = ((waitMs + 999L) / 1000L).coerceAtLeast(1L)
+                bulk = bulk.copy(current = "Shazam rate limit — waiting ${secs}s before retrying ${track.title}…")
+            }
+        ) {
             is RecognitionResult.Found -> heard.matches.firstOrNull() ?: return BulkOutcome.NOTHING_FOUND
             RecognitionResult.NoMatch -> return BulkOutcome.NOTHING_FOUND
             is RecognitionResult.Error ->
                 // These two are about the file, and will say the same next time.
                 if (heard.message.startsWith("No audio") || heard.message.startsWith("Could not fingerprint")) {
                     return BulkOutcome.NOTHING_FOUND
+                } else if (heard.rateLimited) {
+                    throw BulkFailure(
+                        "rate-limited by Shazam",
+                        GiveUp("Shazam is rate-limiting this network right now.", "in a few minutes")
+                    )
                 } else {
                     throw BulkFailure(
                         "couldn't be identified (${heard.message})",

@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.exo.musicplayer.data.archive.ArchiveEntry
+import com.exo.musicplayer.data.archive.ArchiveMetadata
 import com.exo.musicplayer.data.archive.MusicArchive
 import com.exo.musicplayer.desktop.library.DesktopTrack
 import com.exo.musicplayer.desktop.system.Explorer
@@ -71,10 +72,25 @@ internal class Archiver(
             val entries = chosen.mapIndexed { index, track ->
                 val number = (index + 1).toString().padStart(digits, '0')
                 val artist = track.artist?.takeIf { it.isNotBlank() }
-                val stem = listOfNotNull(artist, track.title).joinToString(" - ")
+                val title = track.title.trim().ifEmpty { track.file.nameWithoutExtension }
+                val stem = if (artist != null && !title.startsWith(artist, ignoreCase = true)) {
+                    "$artist - $title"
+                } else {
+                    title
+                }
                 ArchiveEntry(
                     source = track.file,
-                    entryName = "$number ${MusicArchive.safeName(stem)}.${track.file.extension}"
+                    entryName = "$number ${MusicArchive.safeName(stem)}.${track.file.extension}",
+                    metadata = ArchiveMetadata(
+                        title = title,
+                        artist = artist,
+                        album = track.album,
+                        albumArtist = track.albumArtist,
+                        year = track.year,
+                        genre = track.genre,
+                        trackNumber = track.trackNumber,
+                        coverBytes = { Covers.rawBytes(track) }
+                    )
                 )
             }
 

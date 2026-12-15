@@ -27,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -217,7 +218,21 @@ fun MiniPlayer(
                 }
                 Box(
                     modifier = Modifier
-                        .size(42.dp)
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onPrevious),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SkipPrevious,
+                        contentDescription = "Previous",
+                        tint = tokens.textPrimary.copy(alpha = 0.88f),
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
                         .clip(CircleShape)
                         .clickable(onClick = onTogglePlayPause)
                         .graphicsLayer {
@@ -235,7 +250,7 @@ fun MiniPlayer(
                 }
                 Box(
                     modifier = Modifier
-                        .size(38.dp)
+                        .size(36.dp)
                         .clip(CircleShape)
                         .clickable(enabled = state.hasNext, onClick = onNext),
                     contentAlignment = Alignment.Center
@@ -244,7 +259,7 @@ fun MiniPlayer(
                         imageVector = Icons.Rounded.SkipNext,
                         contentDescription = "Next",
                         tint = if (state.hasNext) tokens.textPrimary.copy(alpha = 0.88f) else tokens.textTertiary,
-                        modifier = Modifier.size(23.dp)
+                        modifier = Modifier.size(22.dp)
                     )
                 }
             }
