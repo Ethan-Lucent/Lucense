@@ -160,6 +160,12 @@ fun CollectionScreen(
                 Modifier.weight(1f).fadingHorizontalScroll(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                Text(
+                    "Sort by:",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Palette.TextFaint
+                )
+                Spacer(Modifier.width(8.dp))
                 SegmentedRow(
                     options = GroupSort.choices(kind),
                     selected = sort,

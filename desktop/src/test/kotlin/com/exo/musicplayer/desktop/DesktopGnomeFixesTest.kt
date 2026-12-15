@@ -28,6 +28,7 @@ import com.exo.musicplayer.desktop.ui.DRAG_OUT_MIN_DISTANCE
 import com.exo.musicplayer.desktop.ui.DragOut
 import com.exo.musicplayer.desktop.ui.LucenseDesktopTheme
 import com.exo.musicplayer.desktop.ui.SidePanelKind
+import com.exo.musicplayer.desktop.system.NativeFileDialogs
 import com.exo.musicplayer.desktop.ui.dragLabelFor
 import com.exo.musicplayer.desktop.ui.dragOutFiles
 import com.exo.musicplayer.desktop.ui.fitScale
@@ -290,5 +291,22 @@ class DesktopGnomeFixesTest {
         // Centre pixel has opaque rendered fill/text rather than an empty image.
         val centerAlpha = (badge.getRGB(badge.width / 2, badge.height / 2) ushr 24) and 0xFF
         assertTrue(centerAlpha > 0)
+    }
+
+    @Test
+    fun nativeLinuxDialogsMatchDesktopEnvironmentAndBuildCaseInsensitiveFilters() {
+        assertEquals(listOf("zenity", "kdialog"), NativeFileDialogs.preferredLinuxTools("GNOME"))
+        assertEquals(listOf("zenity", "kdialog"), NativeFileDialogs.preferredLinuxTools(null))
+        assertEquals(listOf("kdialog", "zenity"), NativeFileDialogs.preferredLinuxTools("KDE"))
+        assertEquals(listOf("kdialog", "zenity"), NativeFileDialogs.preferredLinuxTools("plasma"))
+
+        assertEquals(
+            "Pictures | *.jpg *.JPG *.png *.PNG",
+            NativeFileDialogs.zenityFilterFor("Pictures", listOf("jpg", ".png"))
+        )
+        assertEquals(
+            "*.jpg *.JPG *.png *.PNG|Pictures",
+            NativeFileDialogs.kdialogFilterFor("Pictures", listOf("jpg", "png"))
+        )
     }
 }

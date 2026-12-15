@@ -351,8 +351,12 @@ fun DesktopApp(
                         )
                 ) {
                     Backdrop(
-                        style = controller.backdrop,
-                        color = Palette.Stars,
+                        style = controller.effectiveBackdrop,
+                        color = if (controller.isChristmasVisualActive && controller.effectiveBackdrop == BackdropStyle.SNOW) {
+                            Color(0xFFEAF4FF)
+                        } else {
+                            Palette.Stars
+                        },
                         spectrum = controller.engine.spectrum,
                         graph = controller.songGraph,
                         beat = controller.engine.beat,
@@ -511,6 +515,9 @@ fun DesktopApp(
                         UpdateNoticeHost(controller, modalOpen)
                         PartyFloatingCard(controller)
                         PreviewCard(controller)
+                    }
+                    if (controller.isChristmasVisualActive) {
+                        ChristmasCornerLights(Modifier.align(Alignment.TopEnd).size(240.dp, 132.dp))
                     }
                 }
 

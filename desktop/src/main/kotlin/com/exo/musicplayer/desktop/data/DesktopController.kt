@@ -1556,6 +1556,16 @@ class DesktopController(parent: CoroutineScope) {
             settings.backdrop = value.name
         }
 
+    /** True whenever Christmas styling is visually active (seasonally or chosen directly). */
+    val isChristmasVisualActive: Boolean
+        get() = christmasThemeActive ||
+            accent == AccentChoice.CHRISTMAS ||
+            accent == AccentChoice.CHRISTMAS_LIGHT
+
+    /** Active backdrop — automatically enables gentle winter snow when the Christmas theme is active. */
+    val effectiveBackdrop: BackdropStyle
+        get() = if (isChristmasVisualActive) BackdropStyle.SNOW else backdrop
+
     private val graphicsRendererState = mutableStateOf(GraphicsRendererMode.fromName(settings.graphicsRenderer))
 
     /** Windows Skiko graphics backend preference (applied on next launch). */

@@ -691,18 +691,18 @@ enum class AccentChoice(
         Color(0xFFECE8FF), Color(0xFFBDB6DC), Color(0xFF8E86B4)
     ),
     CHRISTMAS(
-        "Christmas", "Christmas", false, "Lucense Festive · Evergreen & holly crimson",
-        Color(0xFFF25565),
-        Color(0xFF07120C), Color(0xFF0D1B13), Color(0xFF101F16), Color(0xFF1A2C21),
-        Color(0xFF24392C), Color(0xFF334C3D),
-        Color(0xFFF2FBF5), Color(0xFFB0C7B9), Color(0xFF839D8D)
+        "Christmas", "Christmas", false, "Lucense Festive · Pine evergreen & holly crimson",
+        Color(0xFFEC404A),
+        Color(0xFF07120C), Color(0xFF0D1D13), Color(0xFF102217), Color(0xFF1A2F22),
+        Color(0xFF243C2E), Color(0xFF364D3F),
+        Color(0xFFFFFBF2), Color(0xFFC0D4C5), Color(0xFF8CA593)
     ),
     CHRISTMAS_LIGHT(
-        "Christmas Light", "Christmas", true, "Lucense Festive (light) · Warm snow & cranberry",
-        Color(0xFFBF243A),
-        Color(0xFFEAE7E0), Color(0xFFF4F1EA), Color(0xFFFAF8F3), Color(0xFFEFECE5),
-        Color(0xFFE3DFD7), Color(0xFFD0CBC2),
-        Color(0xFF192820), Color(0xFF4B5D53), Color(0xFF5F7166)
+        "Christmas Light", "Christmas", true, "Lucense Festive (light) · Warm candlelight snow & cranberry",
+        Color(0xFFC42030),
+        Color(0xFFECE9E0), Color(0xFFF5F2EA), Color(0xFFFDFBF5), Color(0xFFF1EEE6),
+        Color(0xFFE5E1D7), Color(0xFFD2CEC3),
+        Color(0xFF14291D), Color(0xFF435D4E), Color(0xFF5A7364)
     );
 
     val colors: ThemeColors

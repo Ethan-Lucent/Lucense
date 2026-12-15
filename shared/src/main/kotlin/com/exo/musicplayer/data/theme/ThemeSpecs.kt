@@ -193,14 +193,14 @@ object ThemeSpecs {
         0xFF4A4F54, 0xFF536175, 0xFF6A7585
     )
     val CHRISTMAS = ThemeSpec(
-        "CHRISTMAS", "Christmas", "Christmas", false, "Lucense Festive: Evergreen and holly crimson",
-        0xFFF25565, 0xFF07120C, 0xFF0D1B13, 0xFF101F16, 0xFF1A2C21, 0xFF24392C, 0xFF334C3D,
-        0xFFF2FBF5, 0xFFB0C7B9, 0xFF839D8D
+        "CHRISTMAS", "Christmas", "Christmas", false, "Lucense Festive: Pine evergreen and holly crimson",
+        0xFFEC404A, 0xFF07120C, 0xFF0D1D13, 0xFF102217, 0xFF1A2F22, 0xFF243C2E, 0xFF364D3F,
+        0xFFFFFBF2, 0xFFC0D4C5, 0xFF8CA593
     )
     val CHRISTMAS_LIGHT = ThemeSpec(
-        "CHRISTMAS_LIGHT", "Christmas Light", "Christmas", true, "Lucense Festive (light): Warm snow and cranberry",
-        0xFFBF243A, 0xFFEAE7E0, 0xFFF4F1EA, 0xFFFAF8F3, 0xFFEFECE5, 0xFFE3DFD7, 0xFFD0CBC2,
-        0xFF192820, 0xFF4B5D53, 0xFF5F7166
+        "CHRISTMAS_LIGHT", "Christmas Light", "Christmas", true, "Lucense Festive (light): Warm candlelight snow and cranberry",
+        0xFFC42030, 0xFFECE9E0, 0xFFF5F2EA, 0xFFFDFBF5, 0xFFF1EEE6, 0xFFE5E1D7, 0xFFD2CEC3,
+        0xFF14291D, 0xFF435D4E, 0xFF5A7364
     )
 
     val ALL: List<ThemeSpec> = listOf(

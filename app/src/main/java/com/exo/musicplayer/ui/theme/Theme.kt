@@ -18,8 +18,13 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
@@ -209,6 +214,7 @@ fun MusicPlayerTheme(
     // The other backgrounds are drawn in the accent, so they hold up on both.
     val style = when {
         theme.backdrop == BackdropStyle.STARS && !dark -> BackdropStyle.NONE
+        theme.isChristmasActive -> BackdropStyle.SNOW
         else -> theme.backdrop
     }
     val starsActive = style == BackdropStyle.STARS
@@ -237,7 +243,11 @@ fun MusicPlayerTheme(
             LocalBackdrop provides BackdropSpec(
                 style = style,
                 color = theme.backdropColor?.let { Color(it) }
-                    ?: if (style == BackdropStyle.STARS) starTint(colorScheme.primary) else colorScheme.primary,
+                    ?: when {
+                        theme.isChristmasActive && style == BackdropStyle.SNOW -> Color(0xFFEAF4FF)
+                        style == BackdropStyle.STARS -> starTint(colorScheme.primary)
+                        else -> colorScheme.primary
+                    },
                 reactiveMode = theme.reactiveMode,
                 reactiveIntensity = theme.reactiveIntensity,
                 song = song
@@ -268,6 +278,14 @@ fun MusicPlayerTheme(
                     }
                     ScreenBackdrop()
                     content()
+                    if (theme.isChristmasActive) {
+                        ChristmasCornerLights(
+                            Modifier
+                                .align(Alignment.TopEnd)
+                                .windowInsetsPadding(WindowInsets.statusBars)
+                                .size(185.dp, 108.dp)
+                        )
+                    }
                 }
             } else {
                 content()

@@ -588,7 +588,7 @@ private fun <T> SortChip(
     var open by remember { mutableStateOf(false) }
     Box {
         RefPillChip(
-            label = label,
+            label = "Sort by: $label",
             selected = false,
             icon = Icons.AutoMirrored.Rounded.Sort,
             onClick = { open = true }
