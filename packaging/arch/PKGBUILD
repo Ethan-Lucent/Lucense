@@ -1,6 +1,6 @@
 # Maintainer: Lucense <lucense@users.noreply.github.com>
 pkgname=lucense
-pkgver=1.62.0
+pkgver=1.64.0
 pkgrel=1
 pkgdesc="Open-source, local-first music player with Hybrid Liquid Glass UI, DSP engine, synced lyrics, and MPRIS/StatusNotifier support"
 arch=('x86_64')

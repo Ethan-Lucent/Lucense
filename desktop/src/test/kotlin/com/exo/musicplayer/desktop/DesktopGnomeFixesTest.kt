@@ -1,0 +1,274 @@
+package com.exo.musicplayer.desktop
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.onClick
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.MouseButton
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.unit.dp
+import com.exo.musicplayer.data.audio.SpectrumAnalyser
+import com.exo.musicplayer.desktop.audio.BeatTap
+import com.exo.musicplayer.desktop.ui.AnalyserDemand
+import com.exo.musicplayer.desktop.ui.BarRight
+import com.exo.musicplayer.desktop.ui.DRAG_OUT_HOLD_MS
+import com.exo.musicplayer.desktop.ui.DRAG_OUT_MIN_DISTANCE
+import com.exo.musicplayer.desktop.ui.DragOut
+import com.exo.musicplayer.desktop.ui.LucenseDesktopTheme
+import com.exo.musicplayer.desktop.ui.SidePanelKind
+import com.exo.musicplayer.desktop.ui.dragOutFiles
+import com.exo.musicplayer.desktop.ui.fitScale
+import com.exo.musicplayer.desktop.ui.lyricsToggleHighlighted
+import com.exo.musicplayer.desktop.ui.shouldBeginFileDrag
+import java.awt.image.BufferedImage
+import java.io.File
+import java.nio.file.Files
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+@OptIn(ExperimentalTestApi::class, ExperimentalFoundationApi::class)
+class DesktopGnomeFixesTest {
+
+    private fun icon(size: Int) = BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB)
+
+    @Test
+    fun linuxWindowIconsDropOversizeAndOrderLargestFirst() {
+        val raw = listOf(16, 20, 24, 32, 40, 48, 64, 128, 256).map(::icon)
+
+        val linux = windowIconsForPlatform(raw, isLinux = true)
+        assertEquals(listOf(128, 64, 48, 40, 32, 24, 20, 16), linux.map { it.width })
+
+        val windows = windowIconsForPlatform(raw, isLinux = false)
+        assertEquals(listOf(16, 20, 24, 32, 40, 48, 64, 128, 256), windows.map { it.width })
+
+        val oversizeOnly = windowIconsForPlatform(listOf(icon(256), icon(512)), isLinux = true)
+        assertEquals(listOf(512, 256), oversizeOnly.map { it.width })
+
+        assertTrue(windowIconsForPlatform(emptyList(), isLinux = true).isEmpty())
+    }
+
+    @Test
+    fun mainDesignSizeKeepsOneToOneResolutionOnTiled1080pWindow() {
+        assertEquals(820f, MAIN_DESIGN_WIDTH.value)
+        assertEquals(500f, MAIN_DESIGN_HEIGHT.value)
+
+        // Live 1080p half-screen / tiled geometry (954x500) and design floor (820x500) avoid sub-1x blur.
+        assertEquals(
+            1f,
+            fitScale(954f, 500f, 1f, MAIN_DESIGN_WIDTH.value, MAIN_DESIGN_HEIGHT.value, 0.8f, 1f),
+            0.0001f
+        )
+        assertEquals(
+            1f,
+            fitScale(820f, 500f, 1f, MAIN_DESIGN_WIDTH.value, MAIN_DESIGN_HEIGHT.value, 0.8f, 1f),
+            0.0001f
+        )
+
+        // Windows narrower than 820 dp still shrink cleanly and respect minScale = 0.8f.
+        assertEquals(
+            760f / 820f,
+            fitScale(760f, 500f, 1f, MAIN_DESIGN_WIDTH.value, MAIN_DESIGN_HEIGHT.value, 0.8f, 1f),
+            0.0001f
+        )
+        assertEquals(
+            0.8f,
+            fitScale(500f, 300f, 1f, MAIN_DESIGN_WIDTH.value, MAIN_DESIGN_HEIGHT.value, 0.8f, 1f),
+            0.0001f
+        )
+    }
+
+    @Test
+    fun lyricsToggleAndAnalyserDemandTrackRealPanelLifecycle() {
+        assertFalse(lyricsToggleHighlighted(detached = false, fullscreen = false))
+        assertTrue(lyricsToggleHighlighted(detached = true, fullscreen = false))
+        assertTrue(lyricsToggleHighlighted(detached = false, fullscreen = true))
+        assertTrue(lyricsToggleHighlighted(detached = true, fullscreen = true))
+
+        val spectrum = SpectrumAnalyser()
+        val beat = BeatTap()
+        assertFalse(spectrum.enabled)
+        assertFalse(beat.enabled)
+
+        // Simulates main Backdrop + docked Lyrics Backdrop acquiring the same analyser/beat.
+        AnalyserDemand.acquire(spectrum, beat)
+        AnalyserDemand.acquire(spectrum, beat)
+        assertTrue(spectrum.enabled)
+        assertTrue(beat.enabled)
+
+        // Disposing the docked Lyrics Backdrop leaves the main Backdrop's demand active.
+        AnalyserDemand.release(spectrum, beat)
+        assertTrue(spectrum.enabled)
+        assertTrue(beat.enabled)
+
+        // Last consumer disposed disables both; an extra release stays safely disabled.
+        AnalyserDemand.release(spectrum, beat)
+        assertFalse(spectrum.enabled)
+        assertFalse(beat.enabled)
+        AnalyserDemand.release(spectrum, beat)
+        assertFalse(spectrum.enabled)
+        assertFalse(beat.enabled)
+    }
+
+    @Test
+    fun barToggleShowsDotOnlyForBackgroundFeatureAndClearsLyricsAfterClose() = runComposeUiTest {
+        var panel by mutableStateOf<SidePanelKind?>(SidePanelKind.LYRICS)
+        var lyricsHighlight by mutableStateOf(false)
+
+        setContent {
+            LucenseDesktopTheme {
+                Row {
+                    BarRight(
+                        narrow = false,
+                        panel = panel,
+                        lyricsHighlight = lyricsHighlight,
+                        effectsHighlight = false,
+                        showOutput = false,
+                        outputHighlight = false,
+                        ducked = false,
+                        volume = 0.6f,
+                        onPanel = { kind -> panel = if (panel == kind) null else kind },
+                        onVolume = {},
+                        onMute = {},
+                        more = {}
+                    )
+                }
+            }
+        }
+
+        waitForIdle()
+        onNodeWithTag("bar-toggle-dot-lyrics", useUnmergedTree = true).assertDoesNotExist()
+
+        // Closing Lyrics leaves neither active pill nor background dot when lyrics are not detached/fullscreen.
+        onNodeWithContentDescription("Lyrics").performClick()
+        waitForIdle()
+        assertEquals(null, panel)
+        onNodeWithTag("bar-toggle-dot-lyrics", useUnmergedTree = true).assertDoesNotExist()
+
+        // Switching Lyrics -> Effects switches active panel cleanly.
+        onNodeWithContentDescription("Lyrics").performClick()
+        waitForIdle()
+        assertEquals(SidePanelKind.LYRICS, panel)
+        onNodeWithContentDescription("Effects").performClick()
+        waitForIdle()
+        assertEquals(SidePanelKind.EFFECTS, panel)
+        onNodeWithTag("bar-toggle-dot-lyrics", useUnmergedTree = true).assertDoesNotExist()
+
+        // Only when lyrics are in another window (detached/fullscreen) and panel isn't active does a dot appear.
+        lyricsHighlight = true
+        waitForIdle()
+        onNodeWithTag("bar-toggle-dot-lyrics", useUnmergedTree = true).assertExists()
+
+        // Activating the Lyrics panel suppresses the redundant dot.
+        panel = SidePanelKind.LYRICS
+        waitForIdle()
+        onNodeWithTag("bar-toggle-dot-lyrics", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun dragOutRequiresHoldTimeAndDistance() {
+        assertEquals(280L, DRAG_OUT_HOLD_MS)
+        assertEquals(14.dp, DRAG_OUT_MIN_DISTANCE)
+
+        assertFalse(shouldBeginFileDrag(elapsedMs = DRAG_OUT_HOLD_MS - 1L, distancePx = 100f, minDistancePx = 14f))
+        assertFalse(shouldBeginFileDrag(elapsedMs = DRAG_OUT_HOLD_MS + 200L, distancePx = 13.9f, minDistancePx = 14f))
+        assertTrue(shouldBeginFileDrag(elapsedMs = DRAG_OUT_HOLD_MS, distancePx = 14f, minDistancePx = 14f))
+    }
+
+    @Test
+    fun dragOutThresholdAllowsClicksAndTriggersOnDeliberateDrag() = runComposeUiTest {
+        val tempFile = Files.createTempFile("lucense-drag-test", ".mp3").toFile().apply { deleteOnExit() }
+        val begun = mutableListOf<List<File>>()
+        var clicks = 0
+        val previous = DragOut.onBegin
+        DragOut.onBegin = { files -> begun += files }
+        try {
+            setContent {
+                LucenseDesktopTheme {
+                    Box(
+                        Modifier
+                            .size(300.dp, 80.dp)
+                            .testTag("track-row")
+                            .dragOutFiles { listOf(tempFile) }
+                            .onClick { clicks++ }
+                    )
+                }
+            }
+            val row = onNodeWithTag("track-row")
+
+            // 1. Quick click: triggers click, never drags.
+            row.performMouseInput {
+                moveTo(Offset(40f, 40f))
+                press()
+                advanceEventTime(50L)
+                release()
+            }
+            waitForIdle()
+            assertEquals(1, clicks)
+            assertTrue(begun.isEmpty())
+
+            // 2. Fast sloppy click (30px drift in 100ms): triggers click, never drags.
+            row.performMouseInput {
+                moveTo(Offset(40f, 40f))
+                press()
+                advanceEventTime(100L)
+                moveTo(Offset(70f, 40f))
+                release()
+            }
+            waitForIdle()
+            assertEquals(2, clicks)
+            assertTrue(begun.isEmpty())
+
+            // 3. Long press with tiny 4px jitter (below 14dp threshold): triggers click, never drags.
+            row.performMouseInput {
+                moveTo(Offset(40f, 40f))
+                press()
+                advanceEventTime(400L)
+                moveTo(Offset(44f, 40f))
+                release()
+            }
+            waitForIdle()
+            assertEquals(3, clicks)
+            assertTrue(begun.isEmpty())
+
+            // 4. Right-click hold and drag: never begins left-button file drag.
+            row.performMouseInput {
+                moveTo(Offset(40f, 40f))
+                press(MouseButton.Secondary)
+                advanceEventTime(400L)
+                moveTo(Offset(100f, 40f))
+                release(MouseButton.Secondary)
+            }
+            waitForIdle()
+            assertTrue(begun.isEmpty())
+
+            // 5. Deliberate hold (320ms >= 280ms) and move (50px >= 14dp): starts drag and suppresses click.
+            row.performMouseInput {
+                moveTo(Offset(40f, 40f))
+                press()
+                advanceEventTime(320L)
+                moveTo(Offset(90f, 40f))
+                release()
+            }
+            waitForIdle()
+            assertEquals(listOf(listOf(tempFile)), begun)
+            assertEquals(3, clicks)
+        } finally {
+            DragOut.onBegin = previous
+            tempFile.delete()
+        }
+    }
+}

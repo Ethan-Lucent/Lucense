@@ -1,11 +1,16 @@
 package com.exo.musicplayer.desktop.ui
 
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.input.pointer.isPrimaryPressed
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.isTertiaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.dp
 import java.awt.Component
 import java.awt.KeyboardFocusManager
 import java.awt.MouseInfo
@@ -50,6 +55,9 @@ object DragOut {
         })
     }
 
+    /** Entry point from [dragOutFiles]; replaced in headless UI tests. */
+    internal var onBegin: (List<File>) -> Unit = ::begin
+
     /** Begins dragging [files] out of the window under the mouse, from where the mouse is now. */
     internal fun begin(files: List<File>) {
         val screen = MouseInfo.getPointerInfo()?.location ?: return
@@ -84,24 +92,63 @@ object DragOut {
     }
 }
 
+internal const val DRAG_OUT_HOLD_MS = 280L
+internal val DRAG_OUT_MIN_DISTANCE = 14.dp
+
+/** Whether a held pointer has both stayed down long enough and moved far enough to count as a deliberate drag-out. */
+internal fun shouldBeginFileDrag(elapsedMs: Long, distancePx: Float, minDistancePx: Float): Boolean =
+    elapsedMs >= DRAG_OUT_HOLD_MS && distancePx >= minDistancePx
+
 /**
  * Makes this a place songs can be dragged out from. [files] is asked for the
  * moment a drag starts, so a row in a selection can hand over the whole
- * selection. A plain click still clicks: the drag begins only once the mouse
- * has moved a little with the button held.
+ * selection. A plain click still clicks: the drag begins only after the primary
+ * button has been held for [DRAG_OUT_HOLD_MS] and dragged at least [DRAG_OUT_MIN_DISTANCE].
  */
 fun Modifier.dragOutFiles(files: () -> List<File>): Modifier = composed {
     // The same gesture from one frame to the next, so a place that redraws
     // all the time - the playing bar - doesn't drop a drag as it begins.
     val latest by rememberUpdatedState(files)
     pointerInput(Unit) {
-        detectDragGestures(
-            onDragStart = {
-                val list = latest().filter { it.isFile }
-                if (list.isNotEmpty()) DragOut.begin(list)
-            },
-            onDrag = { change, _ -> change.consume() }
-        )
+        val minDistancePx = DRAG_OUT_MIN_DISTANCE.toPx()
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            val initialButtons = currentEvent.buttons
+            if (!initialButtons.isPrimaryPressed || initialButtons.isSecondaryPressed || initialButtons.isTertiaryPressed) {
+                return@awaitEachGesture
+            }
+            val downId = down.id
+            val downTime = down.uptimeMillis
+            val downPos = down.position
+            var started = false
+            while (true) {
+                val event = awaitPointerEvent()
+                val change = event.changes.firstOrNull { it.id == downId } ?: break
+                if (!change.pressed) {
+                    if (started) change.consume()
+                    break
+                }
+                if (!started) {
+                    if (!event.buttons.isPrimaryPressed || event.buttons.isSecondaryPressed || event.buttons.isTertiaryPressed) {
+                        break
+                    }
+                    if (shouldBeginFileDrag(
+                            elapsedMs = change.uptimeMillis - downTime,
+                            distancePx = (change.position - downPos).getDistance(),
+                            minDistancePx = minDistancePx
+                        )
+                    ) {
+                        val list = latest().filter { it.isFile }
+                        if (list.isEmpty()) break
+                        started = true
+                        change.consume()
+                        DragOut.onBegin(list)
+                    }
+                } else {
+                    change.consume()
+                }
+            }
+        }
     }
 }
 

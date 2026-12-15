@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
@@ -52,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -68,6 +70,7 @@ import kotlin.math.roundToInt
 import java.awt.Desktop
 import java.io.File
 import java.net.URI
+import java.time.LocalTime
 import com.exo.musicplayer.desktop.system.LogFile
 import androidx.compose.animation.Crossfade
 
@@ -146,6 +149,7 @@ internal val settingsIndex: List<SettingEntry> = buildList {
     if (Platform.isWindows || Platform.isMac) {
         add(SettingEntry("Game ducking", "turn the music down with a hotkey while gaming", playback, true) { it.duckEnabled })
     }
+    add(SettingEntry("Your name", "profile display name greeting welcome home", look))
     add(SettingEntry("Theme", "Dark or light, accent colour, swatches, light mode, dark mode", look))
     add(SettingEntry("Interface size", "zoom, scale, bigger text, smaller", look))
     add(SettingEntry("Liquid glass", "frosted panes, transparency", look))
@@ -434,6 +438,75 @@ private fun DownloadsSettings(controller: DesktopController, onChooseFolder: () 
 
 @Composable
 private fun AppearanceSettings(controller: DesktopController) {
+    Panel(Modifier.fillMaxWidth()) {
+        SectionTitle("Profile")
+        Spacer(Modifier.height(4.dp))
+        Hint("Shown in Home greetings and at the bottom of the sidebar.")
+        Spacer(Modifier.height(12.dp))
+        var nameDraft by remember(controller.userDisplayName) { mutableStateOf(controller.userDisplayName) }
+        val cleanDraft = nameDraft.trim()
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier
+                    .size(42.dp)
+                    .clip(CircleShape)
+                    .background(Palette.AccentSoft)
+                    .border(1.dp, Palette.Accent.copy(alpha = 0.4f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                val initial = cleanDraft.firstOrNull()?.uppercaseChar()
+                if (initial != null) {
+                    Text(
+                        initial.toString(),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Palette.Accent
+                    )
+                } else {
+                    Icon(Icons.Default.Person, null, Modifier.size(20.dp), tint = Palette.Accent)
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Your name", style = MaterialTheme.typography.titleMedium, color = Palette.Text)
+                Text(
+                    if (cleanDraft.isNotEmpty()) {
+                        timeOfDayGreeting(LocalTime.now().hour, cleanDraft)
+                    } else {
+                        "Set your name to personalise Home"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Palette.TextDim,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            TextInput(
+                value = nameDraft,
+                onValueChange = { nameDraft = it },
+                placeholder = "Your name",
+                singleLine = true,
+                onSubmit = { controller.saveUserDisplayName(cleanDraft) },
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(Modifier.width(8.dp))
+            AccentButton(
+                "Save",
+                enabled = cleanDraft != controller.userDisplayName
+            ) { controller.saveUserDisplayName(cleanDraft) }
+            if (controller.userDisplayName.isNotBlank()) {
+                Spacer(Modifier.width(6.dp))
+                GhostButton("Clear") {
+                    nameDraft = ""
+                    controller.saveUserDisplayName("")
+                }
+            }
+        }
+    }
+
     Panel(Modifier.fillMaxWidth()) {
         SectionTitle("Appearance")
         Spacer(Modifier.height(4.dp))

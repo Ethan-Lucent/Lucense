@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Healing
 import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Undo
@@ -1091,6 +1093,67 @@ private fun MissingBackupTrackRow(
                 modifier = Modifier.size(16.dp),
                 tint = if (deleteHovered) Color(0xFFE05A5A) else Palette.TextFaint
             )
+        }
+    }
+}
+
+/**
+ * First-launch prompt asking for a display name, shown once until saved or skipped.
+ * Reuses [ScrimDialog] so navigation, keyboard/Back dismissal, and frosted glass chrome
+ * stay consistent with the rest of the desktop dialogs.
+ */
+@Composable
+fun NamePromptDialog(
+    initialName: String,
+    onSave: (String) -> Unit,
+    onSkip: () -> Unit
+) {
+    var draft by remember(initialName) { mutableStateOf(initialName) }
+    val clean = draft.trim()
+    val submit = { if (clean.isNotEmpty()) onSave(clean) }
+
+    ScrimDialog(
+        title = "Welcome to Lucense",
+        subtitle = "What should we call you? You can change this anytime in Settings.",
+        onDismiss = onSkip
+    ) {
+        Spacer(Modifier.height(6.dp))
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(
+                Modifier
+                    .size(56.dp)
+                    .clip(CircleShape)
+                    .background(Palette.AccentSoft)
+                    .border(1.5.dp, Palette.Accent.copy(alpha = 0.45f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                val initial = clean.firstOrNull()?.uppercaseChar()
+                if (initial != null) {
+                    Text(
+                        initial.toString(),
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Palette.Accent
+                    )
+                } else {
+                    Icon(Icons.Default.Person, null, Modifier.size(26.dp), tint = Palette.Accent)
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            TextInput(
+                value = draft,
+                onValueChange = { draft = it },
+                placeholder = "Your name",
+                singleLine = true,
+                onSubmit = submit,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        Spacer(Modifier.height(16.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            GhostButton("Skip for now") { onSkip() }
+            Spacer(Modifier.width(8.dp))
+            AccentButton("Continue", enabled = clean.isNotEmpty()) { submit() }
         }
     }
 }

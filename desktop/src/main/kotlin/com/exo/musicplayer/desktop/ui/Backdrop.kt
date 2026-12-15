@@ -18,6 +18,7 @@ import com.exo.musicplayer.desktop.library.DesktopTrack
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlin.math.roundToInt
+import java.util.IdentityHashMap
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -562,13 +563,10 @@ private fun Animated(
             }
         }
     }
-    DisposableEffect(analyser) {
-        onDispose {
-            if (analyser != null) {
-                analyser.enabled = false
-                beat?.enabled = false
-            }
-        }
+    val activeBeat = if (analyser != null) beat else null
+    DisposableEffect(analyser, activeBeat) {
+        AnalyserDemand.acquire(analyser, activeBeat)
+        onDispose { AnalyserDemand.release(analyser, activeBeat) }
     }
 
     Spacer(
@@ -1410,3 +1408,51 @@ internal fun DrawScope.reactiveBars(
 
 /** What is left of a bar once it is well inside the sidebar or the side panel. */
 private const val BEHIND_MENUS = 0.14f
+
+/**
+ * Reference-counts active UI consumers of [SpectrumAnalyser] and [BeatTap]
+ * so closing one panel (such as the docked Lyrics panel's backdrop) does not
+ * switch off audio analysis while the main backdrop or Effects meter still
+ * reads from it.
+ */
+internal object AnalyserDemand {
+    private val lock = Any()
+    private val spectrumCounts = IdentityHashMap<SpectrumAnalyser, Int>()
+    private val beatCounts = IdentityHashMap<BeatTap, Int>()
+
+    fun acquire(analyser: SpectrumAnalyser?, beat: BeatTap?) {
+        synchronized(lock) {
+            if (analyser != null) {
+                spectrumCounts[analyser] = (spectrumCounts[analyser] ?: 0) + 1
+                analyser.enabled = true
+            }
+            if (beat != null) {
+                beatCounts[beat] = (beatCounts[beat] ?: 0) + 1
+                beat.enabled = true
+            }
+        }
+    }
+
+    fun release(analyser: SpectrumAnalyser?, beat: BeatTap?) {
+        synchronized(lock) {
+            if (analyser != null) {
+                val next = (spectrumCounts[analyser] ?: 0) - 1
+                if (next <= 0) {
+                    spectrumCounts.remove(analyser)
+                    analyser.enabled = false
+                } else {
+                    spectrumCounts[analyser] = next
+                }
+            }
+            if (beat != null) {
+                val next = (beatCounts[beat] ?: 0) - 1
+                if (next <= 0) {
+                    beatCounts.remove(beat)
+                    beat.enabled = false
+                } else {
+                    beatCounts[beat] = next
+                }
+            }
+        }
+    }
+}

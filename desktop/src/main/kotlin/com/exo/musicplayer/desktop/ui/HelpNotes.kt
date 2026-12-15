@@ -61,6 +61,7 @@ object Notes {
 
 
     // The sidebar: one line on what each page is for.
+    const val RAIL_HOME = "Greeting, speed dial and quick shelves for your music."
     const val RAIL_LIBRARY = "All your songs."
     const val RAIL_ALBUMS = "Your music grouped by album."
     const val RAIL_ARTISTS = "Your music grouped by artist."

@@ -8,6 +8,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -56,7 +57,8 @@ internal fun ContentHeader(
     shownCount: Int,
     onAddFolder: () -> Unit,
     onBulk: () -> Unit,
-    onDuplicates: () -> Unit
+    onDuplicates: () -> Unit,
+    onSelectDestination: (Destination) -> Unit = {}
 ) {
     val subtitle = when {
         showSettings -> "Folders, downloads and weather"
@@ -170,6 +172,18 @@ internal fun ContentHeader(
             if (text.isNotBlank()) {
                 delay(1_200)
                 controller.rememberSearch(text)
+            }
+        }
+
+        if (!showSettings && destination in LIBRARY_HUB_TABS) {
+            Box(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 12.dp)) {
+                SegmentedRow(
+                    options = LIBRARY_HUB_TABS,
+                    selected = destination,
+                    label = ::libraryTabLabel,
+                    onSelect = onSelectDestination,
+                    scrollWhenTight = true
+                )
             }
         }
 

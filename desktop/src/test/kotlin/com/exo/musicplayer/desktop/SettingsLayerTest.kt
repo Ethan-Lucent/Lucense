@@ -3,6 +3,7 @@ package com.exo.musicplayer.desktop
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MusicNote
 import com.exo.musicplayer.desktop.ui.Destination
+import com.exo.musicplayer.desktop.ui.LIBRARY_HUB_TABS
 import com.exo.musicplayer.desktop.ui.PaletteItem
 import com.exo.musicplayer.desktop.ui.PaletteSearch
 import com.exo.musicplayer.desktop.ui.PaletteSection
@@ -11,6 +12,7 @@ import com.exo.musicplayer.desktop.ui.findSettings
 import com.exo.musicplayer.desktop.ui.railGroups
 import com.exo.musicplayer.desktop.ui.rowShown
 import com.exo.musicplayer.desktop.ui.settingsIndex
+import com.exo.musicplayer.desktop.ui.sidebarLabel
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -50,24 +52,25 @@ class SettingsLayerTest {
         val advanced = settingsIndex.filter { it.advanced }.map { it.label }
         listOf("Output sample rate", "Proxy", "Lyrics search", "Lyrics services", "Cover art services", "Edit colours", "Logs")
             .forEach { assertTrue(it in advanced, it) }
-        listOf("Crossfade", "Music folders", "Media keys", "Backups", "Show advanced options")
+        listOf("Crossfade", "Music folders", "Media keys", "Backups", "Show advanced options", "Your name")
             .forEach { name -> assertFalse(settingsIndex.first { it.label == name }.advanced, name) }
+        val profile = findSettings("name").first { it.label == "Your name" }
+        assertEquals(SettingsTab.APPEARANCE, profile.tab)
+        assertFalse(profile.advanced)
     }
 
     @Test
     fun theSidebarGroupsAreInOrder() {
         val groups = railGroups()
-        assertEquals(listOf(null, "Find music", "More"), groups.map { it.label })
+        assertEquals(listOf<String?>(null), groups.map { it.label })
         assertEquals(
-            listOf(Destination.LIBRARY, Destination.ALBUMS, Destination.ARTISTS, Destination.PLAYLISTS),
+            listOf(Destination.HOME, Destination.LIBRARY, Destination.DOWNLOAD, Destination.IDENTIFY),
             groups[0].pages
         )
-        assertEquals(listOf(Destination.DISCOVER, Destination.IDENTIFY, Destination.DOWNLOAD), groups[1].pages)
-        assertEquals(listOf(Destination.MOODS, Destination.STATS), groups[2].pages)
-        assertEquals(listOf(false, false, true), groups.map { it.foldable })
-        // Nothing dropped, nothing twice.
-        assertEquals(Destination.entries.toSet(), groups.flatMap { it.pages }.toSet())
-        assertEquals(Destination.entries.size, groups.sumOf { it.pages.size })
+        assertEquals("Downloads", sidebarLabel(Destination.DOWNLOAD))
+        assertEquals("Home", sidebarLabel(Destination.HOME))
+        // Every destination remains reachable across the sidebar + Library hub tabs.
+        assertEquals(Destination.entries.toSet(), (groups.flatMap { it.pages } + LIBRARY_HUB_TABS).toSet())
     }
 
     private fun action(title: String) = PaletteItem(PaletteSection.ACTIONS, title, icon = Icons.Default.MusicNote)

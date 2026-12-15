@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
@@ -50,6 +51,10 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
@@ -67,6 +72,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 
 enum class Destination(val label: String, val icon: ImageVector) {
+    HOME("Home", Icons.Default.Home),
     LIBRARY("Library", Icons.Default.LibraryMusic),
     ALBUMS("Albums", Icons.Default.Album),
     ARTISTS("Artists", Icons.Default.Person),
@@ -85,6 +91,20 @@ enum class Destination(val label: String, val icon: ImageVector) {
             else -> null
         }
 }
+
+/** Destinations accessible from the Library hub's top segmented tab strip. */
+internal val LIBRARY_HUB_TABS = listOf(
+    Destination.LIBRARY,
+    Destination.ALBUMS,
+    Destination.ARTISTS,
+    Destination.PLAYLISTS,
+    Destination.DISCOVER,
+    Destination.MOODS,
+    Destination.STATS
+)
+
+internal fun libraryTabLabel(page: Destination): String =
+    if (page == Destination.LIBRARY) "Songs" else page.label
 
 /**
  * The desktop shell: navigation rail, content pane, docked panel, transport bar.
@@ -112,7 +132,7 @@ fun DesktopApp(
         mutableStateOf(
             Destination.entries.firstOrNull { it.name == controller.settings.screen }
                 ?.takeIf { it != Destination.DOWNLOAD }
-                ?: Destination.LIBRARY
+                ?: Destination.HOME
         )
     }
     LaunchedEffect(destination) { controller.settings.screen = destination.name }
@@ -120,7 +140,7 @@ fun DesktopApp(
     var dialog by remember { mutableStateOf<DialogKind?>(null) }
     // Anything that takes the whole window's attention: the card waits until it is closed.
     val modalOpen = dialog != null || controller.paletteOpen || controller.showShortcuts ||
-        controller.showMissingBackupDialog ||
+        controller.showMissingBackupDialog || controller.showNamePrompt ||
         controller.editTarget != null || controller.editMany.isNotEmpty() || controller.fixTargets.isNotEmpty()
     var playlistTargets by remember { mutableStateOf<List<DesktopTrack>>(emptyList()) }
     // What each page saved when it was last left - see the page switch below.
@@ -220,8 +240,15 @@ fun DesktopApp(
                 .background(if (glass || controller.wallpaper != null) Color.Transparent else Palette.Base)
                 .padding(if (glass) PaddingValues(start = Glass.GAP, end = Glass.GAP, bottom = Glass.GAP) else PaddingValues())
         ) {
-            // In place of Windows' own title bar: drag here, double-click to maximise.
-            WindowTitleBar(background = if (glass) Color.Transparent else Palette.Base)
+            // In place of Windows' own title bar: Back/Forward, search pill, drag strip and window buttons.
+            WindowTitleBar(
+                background = if (glass) Color.Transparent else Palette.Base,
+                canGoBack = controller.canGoBack,
+                canGoForward = controller.canGoForward,
+                onBack = { controller.goBack() },
+                onForward = { controller.goForward() },
+                onSearch = { controller.openPalette() }
+            )
             Row(Modifier.weight(1f).fillMaxWidth()) {
                 NavigationRail(
                     controller = controller,
@@ -248,7 +275,24 @@ fun DesktopApp(
                             if (glass) {
                                 Modifier.glassPane(LocalGlass.current, RoundedCornerShape(Glass.PANE), Palette.Content, 0.34f)
                             } else {
-                                Modifier.background(Palette.Content.copy(alpha = if (controller.wallpaper != null) 0.3f else 1f))
+                                val glow = Palette.Accent.copy(alpha = if (Palette.isLight) 0.07f else 0.13f)
+                                Modifier
+                                    .background(Palette.Content.copy(alpha = if (controller.wallpaper != null) 0.3f else 1f))
+                                    .then(
+                                        if (controller.wallpaper == null) {
+                                            Modifier.drawWithCache {
+                                                val radius = maxOf(size.width * 0.65f, 360.dp.toPx())
+                                                val brush = Brush.radialGradient(
+                                                    colors = listOf(glow, Color.Transparent),
+                                                    center = Offset(size.width * 0.25f, 0f),
+                                                    radius = radius
+                                                )
+                                                onDrawBehind { drawRect(brush) }
+                                            }
+                                        } else {
+                                            Modifier
+                                        }
+                                    )
                             }
                         )
                 ) {
@@ -267,10 +311,12 @@ fun DesktopApp(
                     Box(Modifier.fillMaxSize().onSizeChanged { paneWidth = with(density) { it.width.toDp() }.steppedAt(PANE_STEPS) }) {
                     CompositionLocalProvider(LocalPaneWidth provides paneWidth) {
                     Column(Modifier.fillMaxSize()) {
-                        // An album's or an artist's page has its own banner in place of the page's title.
+                        // An album's or an artist's page has its own banner in place of the page's title,
+                        // and Home renders its own greeting header.
                         val groupOpen = !showSettings &&
                             destination.collectionKind?.let { controller.openGroupKey(it) != null } == true
-                        if (!groupOpen) ContentHeader(
+                        val isHome = !showSettings && destination == Destination.HOME
+                        if (!groupOpen && !isHome) ContentHeader(
                             controller = controller,
                             title = if (showSettings) "Settings" else destination.label,
                             destination = destination,
@@ -281,6 +327,10 @@ fun DesktopApp(
                             onDuplicates = {
                                 controller.findDuplicates()
                                 dialog = DialogKind.DUPLICATES
+                            },
+                            onSelectDestination = {
+                                destination = it
+                                showSettings = false
                             }
                         )
 
@@ -302,6 +352,16 @@ fun DesktopApp(
                             pages.SaveableStateProvider(page) {
                             when {
                                 page == "settings" -> SettingsScreen(controller, onChooseFolder, onChooseBackupFile)
+                                at == Destination.HOME -> HomeScreen(
+                                    controller = controller,
+                                    nowPlaying = status.track,
+                                    onGoTo = {
+                                        destination = it
+                                        showSettings = false
+                                    },
+                                    onOpenGroup = openGroup,
+                                    onAddFolder = { onChooseFolder()?.let(controller::addFolder) }
+                                )
                                 at == Destination.LIBRARY ->
                                     LibraryPane(
                                         controller = controller,
@@ -380,7 +440,7 @@ fun DesktopApp(
                     enter = expandHorizontally(Motion.slide(), expandFrom = Alignment.Start) + fadeIn(Motion.slide()),
                     exit = shrinkHorizontally(Motion.slide(), shrinkTowards = Alignment.Start) + fadeOut(Motion.slide())
                 ) {
-                    Row {
+                    Row(Modifier.clipToBounds()) {
                     if (glass) {
                         Spacer(Modifier.width(Glass.GAP))
                     } else {
@@ -391,7 +451,8 @@ fun DesktopApp(
                         narrow = !roomy,
                         controller = controller,
                         track = status.track,
-                        onClose = { controller.sidePanel = null }
+                        onClose = { controller.sidePanel = null },
+                        exiting = panel == null
                     )
                     }
                 }
@@ -436,6 +497,14 @@ fun DesktopApp(
                 onChooseFolder = onChooseFolder,
                 onChooseTrackFile = onChooseTrackFile,
                 onDismiss = { controller.showMissingBackupDialog = false }
+            )
+        }
+
+        if (controller.showNamePrompt) {
+            NamePromptDialog(
+                initialName = controller.userDisplayName,
+                onSave = controller::saveUserDisplayName,
+                onSkip = controller::dismissNamePrompt
             )
         }
 

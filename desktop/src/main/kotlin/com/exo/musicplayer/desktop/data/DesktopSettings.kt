@@ -590,6 +590,16 @@ class DesktopSettings(
         get() = prefs.get(KEY_GRAPHICS_RENDERER, "AUTO")
         set(value) = prefs.put(KEY_GRAPHICS_RENDERER, value)
 
+    /** User's chosen display name for greetings and profile badge. */
+    var userDisplayName: String
+        get() = prefs.get(KEY_USER_NAME, "").trim()
+        set(value) = prefs.put(KEY_USER_NAME, value.trim())
+
+    /** Whether the first-launch name prompt has already been answered or skipped. */
+    var namePrompted: Boolean
+        get() = prefs.getBoolean(KEY_NAME_PROMPTED, false)
+        set(value) = prefs.putBoolean(KEY_NAME_PROMPTED, value)
+
     /** Every setting as it stands, for writing into a backup. */
     fun all(): Map<String, String> = runCatching {
         prefs.keys().associateWith { prefs.get(it, "") }
@@ -742,6 +752,8 @@ class DesktopSettings(
         const val KEY_LB_TOKEN = "listenbrainz_token"
         const val KEY_LAST_PARTY_ADDRESS = "last_party_address"
         const val KEY_GRAPHICS_RENDERER = "graphics_renderer"
+        const val KEY_USER_NAME = "user_display_name"
+        const val KEY_NAME_PROMPTED = "user_name_prompted"
     }
 }
 
@@ -792,3 +804,6 @@ internal fun resolveTipsSeen(stored: String?, hasLibrary: () -> Boolean, save: (
     if (stored != null) return stored.toBoolean()
     return tipsSeenDefault(hasLibrary()).also(save)
 }
+
+internal fun shouldPromptForName(savedName: String, alreadyPrompted: Boolean): Boolean =
+    savedName.isBlank() && !alreadyPrompted

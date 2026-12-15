@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.exo.musicplayer.data.weather.WeatherCondition
 import com.exo.musicplayer.desktop.data.DownloadEntry
+import com.exo.musicplayer.desktop.data.StoredPlaylist
 import com.exo.musicplayer.desktop.ui.Destination
 import com.exo.musicplayer.desktop.ui.LucenseDesktopTheme
 import com.exo.musicplayer.desktop.ui.Palette
@@ -97,12 +98,19 @@ class UiPolishTest {
         }
     }
 
-    private fun rail(compact: Boolean, height: Dp, fit: RailFit?, cue: Boolean = true, downloads: List<DownloadEntry> = emptyList()): @androidx.compose.runtime.Composable () -> Unit = {
+    private fun rail(
+        compact: Boolean,
+        height: Dp,
+        fit: RailFit?,
+        cue: Boolean = true,
+        downloads: List<DownloadEntry> = emptyList(),
+        playlists: List<StoredPlaylist> = emptyList()
+    ): @androidx.compose.runtime.Composable () -> Unit = {
         LucenseDesktopTheme {
             Box(Modifier.size(if (compact) 60.dp else 212.dp, height).background(Palette.Sidebar)) {
                 RailColumn(
                     compact, fit ?: railFit(height, compact), Destination.LIBRARY, false, true, {}, downloads, false,
-                    {}, {}, {}, scrollCue = cue
+                    {}, {}, {}, scrollCue = cue, playlists = playlists
                 )
             }
         }
@@ -126,19 +134,20 @@ class UiPolishTest {
         // Settings stays inside the rail, under the last page.
         compact = false; h = 489.dp; waitForIdle()
         assertTrue(onNodeWithText("Settings").getBoundsInRoot().bottom <= 489.dp)
-        assertTrue(onNodeWithText("Stats").getBoundsInRoot().bottom <= onNodeWithText("Settings").getBoundsInRoot().top)
+        assertTrue(onNodeWithText("Identify").getBoundsInRoot().bottom <= onNodeWithText("Settings").getBoundsInRoot().top)
     }
 
     /** Too short even when tight: the thumb shows, and the wheel scrolls the pages from anywhere over the rail. */
     @Test
     fun overflowShowsTheThumbAndTheWheelScrolls() = runDesktopComposeUiTest(400, 600) {
-        setContent { rail(false, 300.dp, null)() }
+        val samplePlaylists = (1..10).map { StoredPlaylist(it.toLong(), "Mix $it", it * 3) }
+        setContent { rail(false, 300.dp, null, playlists = samplePlaylists)() }
         waitForIdle()
         onNodeWithTag("rail-thumb").assertExists()
-        val before = onNodeWithText("Library").getBoundsInRoot().top
-        onNodeWithText("Discover").performMouseInput { moveTo(center); scroll(120f) }
+        val before = onNodeWithText("Home").getBoundsInRoot().top
+        onNodeWithText("Library").performMouseInput { moveTo(center); scroll(120f) }
         waitForIdle()
-        val after = onNodeWithText("Library").getBoundsInRoot().top
+        val after = onNodeWithText("Home").getBoundsInRoot().top
         assertTrue(after < before, "wheel over an item scrolled the rail: $before -> $after")
     }
 
