@@ -22,6 +22,7 @@ kotlin {
 
 dependencies {
     api(libs.kotlinx.coroutines.core)
+    api(libs.jaudiotagger)
 
     // Android ships org.json in the framework, so packaging a second copy would
     // collide. Each consumer supplies it: Android from the platform, desktop as

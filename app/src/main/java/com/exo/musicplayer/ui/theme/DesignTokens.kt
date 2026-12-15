@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -36,12 +37,15 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
@@ -375,42 +379,57 @@ fun RefSearchField(
     leadingIcon: ImageVector = Icons.Rounded.Search,
     onSearch: (() -> Unit)? = null,
     onClear: (() -> Unit)? = { onValueChange("") },
+    onFocusChanged: ((Boolean) -> Unit)? = null,
     trailingExtra: (@Composable () -> Unit)? = null
 ) {
     val tokens = LocalUiTokens.current
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(14.dp)
     Row(
         modifier = modifier
-            .height(42.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(tokens.elevated, RoundedCornerShape(12.dp))
-            .border(0.75.dp, tokens.hairline, RoundedCornerShape(12.dp))
-            .padding(horizontal = 12.dp),
+            .height(44.dp)
+            .clip(shape)
+            .background(tokens.surface.copy(alpha = if (tokens.isDark) 0.45f else 0.75f), shape)
+            .background(
+                if (tokens.isDark) Color.White.copy(alpha = 0.11f) else Color.Black.copy(alpha = 0.065f),
+                shape
+            )
+            .border(
+                width = if (focused) 1.dp else 0.75.dp,
+                color = if (focused) tokens.accent.copy(alpha = 0.55f) else tokens.hairlineStrong,
+                shape = shape
+            )
+            .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
             imageVector = leadingIcon,
             contentDescription = null,
-            tint = tokens.textTertiary,
+            tint = if (focused) tokens.accent else tokens.textSecondary,
             modifier = Modifier.size(19.dp)
         )
-        Spacer(Modifier.width(9.dp))
+        Spacer(Modifier.width(10.dp))
         Box(
-            modifier = Modifier.weight(1f),
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight(),
             contentAlignment = Alignment.CenterStart
         ) {
             if (value.isEmpty()) {
                 Text(
                     text = placeholder,
-                    color = tokens.textTertiary,
+                    color = tokens.textSecondary.copy(alpha = 0.72f),
                     fontSize = 15.sp,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
             BasicTextField(
                 value = value,
                 onValueChange = onValueChange,
                 singleLine = true,
+                maxLines = 1,
                 textStyle = TextStyle(
                     color = tokens.textPrimary,
                     fontSize = 15.sp,
@@ -424,7 +443,12 @@ fun RefSearchField(
                     onSearch = { onSearch?.invoke() },
                     onDone = { onSearch?.invoke() }
                 ),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onFocusChanged { state ->
+                        focused = state.isFocused
+                        onFocusChanged?.invoke(state.isFocused)
+                    }
             )
         }
         if (value.isNotEmpty() && onClear != null) {

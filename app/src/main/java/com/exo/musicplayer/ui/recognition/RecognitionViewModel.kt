@@ -49,7 +49,7 @@ class RecognitionViewModel(
     private val application: Application
 ) : AndroidViewModel(application) {
 
-    private val shazam = ShazamClient()
+    private val shazam get() = application.musicApp.shazam
 
     /**
      * Only built when a link is actually identified.

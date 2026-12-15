@@ -3,6 +3,8 @@ package com.exo.musicplayer.ui
 import com.exo.musicplayer.data.playlist.PlaylistLinks
 import android.content.Context
 import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
@@ -10,6 +12,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.exo.musicplayer.BuildConfig
 import com.exo.musicplayer.data.archive.ArchiveEntry
+import com.exo.musicplayer.data.archive.ArchiveMetadata
 import com.exo.musicplayer.data.archive.MusicArchive
 import com.exo.musicplayer.data.db.HourBucket
 import com.exo.musicplayer.data.db.Lyrics
@@ -78,6 +81,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -97,6 +101,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.io.File
 
 /** What the Moods tab should be showing right now. */
@@ -720,9 +725,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private class BulkStopError(
+        override val message: String,
+        val rateLimited: Boolean = false
+    ) : Exception(message)
+
     /**
      * Works through [targets] a few at a time, keeping [job] current. A song
-     * that throws counts as nothing found rather than ending the run.
+     * that throws counts as nothing found rather than ending the run, unless
+     * repeated rate-limit / network errors indicate the run should pause.
      */
     private fun runJob(
         label: String,
@@ -736,41 +747,74 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             var done = 0
             var updated = 0
             var missed = 0
+            var failed = 0
+            var consecutiveFailed = 0
+            var stoppedReason: String? = null
             val inFlight = mutableListOf<String>()
             val queue = Channel<Track>(Channel.UNLIMITED)
             targets.forEach { queue.trySend(it) }
             queue.close()
             _job.value = ToolJob(label, total = targets.size)
             coroutineScope {
-                repeat(workers) {
-                    launch {
-                        for (track in queue) {
-                            inFlight += track.title
-                            _job.value = _job.value?.copy(current = inFlight.joinToString("  ·  "))
-                            val ok = try {
-                                step(track)
-                            } catch (cancelled: CancellationException) {
-                                throw cancelled
-                            } catch (failure: Exception) {
-                                false
+                val crew = launch crew@{
+                    repeat(workers) {
+                        launch {
+                            for (track in queue) {
+                                if (!isActive || stoppedReason != null) return@launch
+                                inFlight += track.title
+                                _job.value = _job.value?.copy(current = inFlight.joinToString("  ·  "))
+                                var failure: BulkStopError? = null
+                                val ok = try {
+                                    step(track)
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (stop: BulkStopError) {
+                                    failure = stop
+                                    false
+                                } catch (failureEx: Exception) {
+                                    false
+                                }
+                                if (failure != null) {
+                                    failed++
+                                    consecutiveFailed++
+                                    if (stoppedReason == null &&
+                                        (consecutiveFailed >= 5 || (failure.rateLimited && consecutiveFailed >= 3))
+                                    ) {
+                                        stoppedReason = failure.message
+                                    }
+                                } else {
+                                    consecutiveFailed = 0
+                                    if (ok) updated++ else missed++
+                                }
+                                done++
+                                inFlight -= track.title
+                                _job.value = _job.value?.copy(done = done, current = inFlight.joinToString("  ·  "))
+                                if (stoppedReason != null) {
+                                    this@crew.cancel()
+                                    return@launch
+                                }
                             }
-                            if (ok) updated++ else missed++
-                            done++
-                            inFlight -= track.title
-                            _job.value = _job.value?.copy(done = done, current = inFlight.joinToString("  ·  "))
                         }
                     }
                 }
+                crew.join()
             }
+            val remaining = (targets.size - done).coerceAtLeast(0)
             _job.value = ToolJob(
                 label,
-                done = targets.size,
+                done = done,
                 total = targets.size,
                 running = false,
-                note = finish?.invoke(updated, missed) ?: buildString {
-                    append("$updated updated")
-                    if (missed > 0) append(", $missed with nothing found")
-                    append(".")
+                note = when {
+                    stoppedReason != null ->
+                        "$stoppedReason $updated updated before pausing — remaining $remaining tracks were left unmarked to try again later."
+                    finish != null -> finish.invoke(updated, missed)
+                    else -> buildString {
+                        append("$updated updated")
+                        if (missed > 0) append(", $missed with nothing found")
+                        if (failed > 0) append(", $failed failed (left unmarked)")
+                        append(".")
+                    }
                 }
             )
             toolJob = null
@@ -795,10 +839,41 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun identify(track: Track): Boolean {
-        val match = listenTo(track)
-        val applied = match != null && runCatching { library.applyMatch(track, withAllowedCover(match)) }.isSuccess
-        library.markIdentified(track.id)
-        return applied
+        val outcome = listening.withLock {
+            val samples = runCatching {
+                AudioSampler.sampleMono16k(getApplication(), Uri.fromFile(File(track.filePath)))
+            }.getOrNull() ?: return@withLock null
+            runCatching {
+                app.shazam.recognize(samples, bulk = true) { waitMs ->
+                    val secs = ((waitMs + 999L) / 1000L).coerceAtLeast(1L)
+                    _job.value = _job.value?.copy(current = "Shazam rate limit — waiting ${secs}s…")
+                }
+            }.getOrElse { RecognitionResult.Error(it.message ?: "Identification failed.") }
+        }
+        return when (outcome) {
+            null -> {
+                library.markIdentified(track.id)
+                false
+            }
+            is RecognitionResult.Found -> {
+                val match = outcome.matches.firstOrNull()
+                val applied = match != null && runCatching { library.applyMatch(track, withAllowedCover(match)) }.isSuccess
+                library.markIdentified(track.id)
+                applied
+            }
+            RecognitionResult.NoMatch -> {
+                library.markIdentified(track.id)
+                false
+            }
+            is RecognitionResult.Error -> {
+                if (outcome.message.startsWith("No audio") || outcome.message.startsWith("Could not fingerprint")) {
+                    library.markIdentified(track.id)
+                    false
+                } else {
+                    throw BulkStopError(outcome.message, outcome.rateLimited)
+                }
+            }
+        }
     }
 
     /**
@@ -866,7 +941,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val samples = runCatching {
             AudioSampler.sampleMono16k(getApplication(), Uri.fromFile(File(track.filePath)))
         }.getOrNull() ?: return null
-        (runCatching { app.shazam.recognize(samples) }.getOrNull() as? RecognitionResult.Found)
+        (runCatching { app.shazam.recognize(samples, bulk = true) }.getOrNull() as? RecognitionResult.Found)
             ?.matches?.firstOrNull()
     }
 
@@ -1305,7 +1380,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val launched = viewModelScope.launch {
             try {
                 when (val result = runCatching { app.lyrics.fetch(track, force) }.getOrNull()) {
-                    is LyricsFetch.Found -> Unit                    // the flow updates the UI
+                    is LyricsFetch.Found -> {
+                        if (force) {
+                            val foundSource = app.lyrics.find(track.id)?.source
+                            if (foundSource != null) triedLyricsSources = setOf(foundSource)
+                            _lyricsMessage.value = if (foundSource != null) "Loaded from $foundSource" else "Lyrics updated"
+                        }
+                    }
                     is LyricsFetch.Instrumental ->
                         _lyricsMessage.value = "This track is marked as instrumental."
                     is LyricsFetch.Error -> _lyricsMessage.value = result.message
@@ -1343,9 +1424,46 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     is LyricsFetch.Found -> {
                         val foundSource = app.lyrics.find(track.id)?.source
                         if (foundSource != null) triedLyricsSources = triedLyricsSources + foundSource
+                        _lyricsMessage.value = if (foundSource != null) "Switched to $foundSource" else "Loaded from another service"
                     }
-                    is LyricsFetch.Error -> _notice.value = result.message
-                    else -> _notice.value = "No other lyrics service had a match — kept what you had."
+                    is LyricsFetch.Instrumental ->
+                        _lyricsMessage.value = "Other services reported this as instrumental — kept what you had."
+                    is LyricsFetch.Error -> _lyricsMessage.value = result.message
+                    else -> _lyricsMessage.value = "No other lyrics service had a match — tap Look again to start over."
+                }
+            } finally {
+                if (lyricsFetchJob === jobRef) {
+                    _lyricsBusy.value = false
+                    lyricsFetchJob = null
+                }
+            }
+        }
+        jobRef = launched
+        lyricsFetchJob = launched
+    }
+
+    /** Queries a specific enabled lyrics service while keeping existing lyrics if that service misses. */
+    fun fetchLyricsFromProvider(provider: String) {
+        val track = currentTrack.value ?: return
+        lyricsFetchJob?.cancel()
+        _lyricsBusy.value = true
+        _lyricsMessage.value = null
+        val excluded = (app.lyrics.providers - provider).toSet()
+        var jobRef: Job? = null
+        val launched = viewModelScope.launch {
+            try {
+                when (val result = runCatching {
+                    app.lyrics.fetch(track, force = true, excludeProviders = excluded)
+                }.getOrNull()) {
+                    is LyricsFetch.Found -> {
+                        triedLyricsTrackId = track.id
+                        triedLyricsSources = triedLyricsSources + provider
+                        _lyricsMessage.value = "Loaded from $provider"
+                    }
+                    is LyricsFetch.Instrumental ->
+                        _lyricsMessage.value = "$provider marked this as instrumental — kept what you had."
+                    is LyricsFetch.Error -> _lyricsMessage.value = result.message
+                    else -> _lyricsMessage.value = "$provider had no match — kept what you had."
                 }
             } finally {
                 if (lyricsFetchJob === jobRef) {
@@ -1815,15 +1933,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
             // Numbered so a playlist keeps its order once unpacked, and named
             // with the artist so the folder is navigable rather than a wall of
-            // identical-looking files.
+            // identical-looking files. Each packed copy receives the track's
+            // in-Lucense name, cover art, and metadata without altering storage.
             val digits = chosen.size.toString().length
             val entries = chosen.mapIndexed { index, track ->
                 val file = File(track.filePath)
                 val number = (index + 1).toString().padStart(digits, '0')
-                val stem = listOfNotNull(
-                    track.artist?.takeIf { it.isNotBlank() }, track.title
-                ).joinToString(" - ")
-                ArchiveEntry(file, "$number ${MusicArchive.safeName(stem)}.${file.extension}")
+                val artist = track.artist?.trim()?.takeIf { it.isNotEmpty() }
+                val title = track.title.trim().ifEmpty { file.nameWithoutExtension.ifBlank { "track" } }
+                val stem = if (artist != null && !title.startsWith(artist, ignoreCase = true)) {
+                    "$artist - $title"
+                } else {
+                    title
+                }
+                ArchiveEntry(
+                    source = file,
+                    entryName = "$number ${MusicArchive.safeName(stem)}.${file.extension}",
+                    metadata = ArchiveMetadata(
+                        title = title,
+                        artist = artist,
+                        album = track.album,
+                        albumArtist = track.albumArtist,
+                        year = track.year,
+                        genre = track.genre,
+                        trackNumber = track.trackNumber,
+                        coverBytes = { loadEmbeddableCoverBytes(track.artPath) }
+                    )
+                )
             }
 
             val result = withContext(Dispatchers.IO) {
@@ -1866,6 +2002,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun dismissArchive() { _archive.value = ArchiveState() }
+
+    private fun loadEmbeddableCoverBytes(artPath: String?): ByteArray? {
+        val artFile = artPath?.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.isFile }
+            ?: return null
+        val bytes = runCatching { artFile.readBytes() }.getOrNull()?.takeIf { it.isNotEmpty() }
+            ?: return null
+        val isWebP = bytes.size >= 12 &&
+            bytes[0] == 'R'.code.toByte() && bytes[1] == 'I'.code.toByte() &&
+            bytes[2] == 'F'.code.toByte() && bytes[3] == 'F'.code.toByte() &&
+            bytes[8] == 'W'.code.toByte() && bytes[9] == 'E'.code.toByte() &&
+            bytes[10] == 'B'.code.toByte() && bytes[11] == 'P'.code.toByte()
+        if (!isWebP) return bytes
+        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return bytes
+        return try {
+            ByteArrayOutputStream().use { out ->
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 92, out)
+                out.toByteArray().takeIf { it.isNotEmpty() } ?: bytes
+            }
+        } finally {
+            bitmap.recycle()
+        }
+    }
 
     // ---- Selecting several tracks ---------------------------------------------------
     //

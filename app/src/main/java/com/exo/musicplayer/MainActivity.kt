@@ -1258,7 +1258,7 @@ private fun AppScaffold(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .background(if (starry) Color.Transparent else uiTokens.surface.copy(alpha = 0.92f))
+                                        .background(Color.Transparent)
                                 ) {
                                     Row(
                                         modifier = Modifier
@@ -1335,7 +1335,7 @@ private fun AppScaffold(
                                     }
 
                                     LazyRow(
-                                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 10.dp),
+                                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 6.dp),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         items(LibrarySection.entries, key = { it.name }) { sec ->
@@ -1346,12 +1346,6 @@ private fun AppScaffold(
                                             )
                                         }
                                     }
-                                    Box(
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .height(0.6.dp)
-                                            .background(uiTokens.hairline)
-                                    )
                                 }
                             }
 
@@ -1834,7 +1828,11 @@ private fun AppScaffold(
                     initialSearchArtist = currentTrack?.artist.orEmpty(),
                     speed = lyricsSpeed,
                     onSpeedChange = viewModel::setLyricsSpeed,
-                    onResetSpeed = viewModel::resetLyricsSpeed
+                    onResetSpeed = viewModel::resetLyricsSpeed,
+                    availableProviders = viewModel.lyricsProviders.filter {
+                        it !in lyricsProvidersOff && (it != "Musixmatch" || musixmatchToken.isNotBlank())
+                    },
+                    onCheckProvider = viewModel::fetchLyricsFromProvider
                 ),
                 fxControls = FxControls(
                     onPreset = viewModel::applyFxPreset,

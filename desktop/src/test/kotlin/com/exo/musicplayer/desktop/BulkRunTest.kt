@@ -3,9 +3,12 @@ package com.exo.musicplayer.desktop
 import com.exo.musicplayer.data.lyrics.LyricsFetch
 import com.exo.musicplayer.data.lyrics.LyricsProvider
 import com.exo.musicplayer.data.lyrics.LyricsProviderChain
+import com.exo.musicplayer.desktop.data.BulkFailure
 import com.exo.musicplayer.desktop.data.BulkJob
 import com.exo.musicplayer.desktop.data.BulkOutcome
+import com.exo.musicplayer.desktop.data.CONSECUTIVE_GIVE_UP
 import com.exo.musicplayer.desktop.data.DesktopStore
+import com.exo.musicplayer.desktop.data.GiveUp
 import com.exo.musicplayer.desktop.data.bulkChipText
 import com.exo.musicplayer.desktop.data.bulkQueue
 import com.exo.musicplayer.desktop.data.stoppedNote
@@ -176,5 +179,30 @@ class BulkRunTest {
         val done = BulkJob(label = "Lyrics", running = false, finishedNote = "42 updated, 3 with nothing found.")
         assertEquals("42 updated, 3 with nothing found.", bulkChipText(done))
         assertFalse(bulkChipText(BulkJob()).isNotEmpty())
+    }
+
+    @Test
+    fun midRunConsecutiveGiveUpStopsEarlyAndLeavesRemainingUnmarked() = runBlocking {
+        val many = (1..30).map { "/music/track$it.mp3" }
+        val marked = mutableSetOf<String>()
+        var attempts = 0
+        val tally = workThroughQueue(
+            many,
+            workers = 1,
+            label = { it },
+            onProgress = {},
+            afterEach = { marked += it }
+        ) { path ->
+            attempts++
+            val idx = path.removePrefix("/music/track").removeSuffix(".mp3").toInt()
+            if (idx <= 12) BulkOutcome.UPDATED
+            else throw BulkFailure("rate-limited by Shazam", GiveUp("Shazam is rate-limiting this network right now."))
+        }
+        assertEquals(12, tally.updated)
+        assertEquals(CONSECUTIVE_GIVE_UP, tally.failed)
+        assertTrue(tally.gaveUp != null)
+        assertEquals(30 - (12 + CONSECUTIVE_GIVE_UP), tally.notTried)
+        assertEquals(12, attempts - CONSECUTIVE_GIVE_UP)
+        assertEquals(many.take(12).toSet(), marked)
     }
 }

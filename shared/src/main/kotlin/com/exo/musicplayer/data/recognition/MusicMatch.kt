@@ -45,5 +45,9 @@ data class MusicMatch(
 sealed interface RecognitionResult {
     data class Found(val matches: List<MusicMatch>) : RecognitionResult
     data object NoMatch : RecognitionResult
-    data class Error(val message: String) : RecognitionResult
+    data class Error(
+        val message: String,
+        val rateLimited: Boolean = false,
+        val retryAfterMs: Long? = null
+    ) : RecognitionResult
 }

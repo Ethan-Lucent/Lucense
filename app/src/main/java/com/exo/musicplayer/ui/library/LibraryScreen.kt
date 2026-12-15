@@ -449,6 +449,7 @@ private fun SongsView(
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val playingIndex = shown.indexOfFirst { it.id == currentTrackId }
+    var searchFocused by remember { mutableStateOf(false) }
 
     val headerItems = 2
     FastScrollBox(
@@ -467,15 +468,16 @@ private fun SongsView(
     ) {
         LazyColumn(Modifier.fillMaxSize(), state = listState) {
             item(key = "songs_search") {
-                Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 6.dp)) {
+                Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 6.dp)) {
                     RefSearchField(
                         value = query,
                         onValueChange = onQueryChange,
-                        placeholder = "Filter songs, or artist:… genre:…",
+                        placeholder = "Search songs, artists, albums, genres",
                         onSearch = onRememberSearch,
+                        onFocusChanged = { searchFocused = it },
                         modifier = Modifier.fillMaxWidth()
                     )
-                    if (query.isBlank() && recentSearches.isNotEmpty()) {
+                    AnimatedVisibility(visible = searchFocused && query.isBlank() && recentSearches.isNotEmpty()) {
                         Row(
                             Modifier
                                 .fillMaxWidth()
@@ -644,7 +646,7 @@ private fun GroupGrid(
     BackHandler(enabled = pickedKeys.isNotEmpty()) { pickedKeys = emptySet() }
 
     Column(Modifier.fillMaxSize()) {
-        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 6.dp)) {
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 6.dp)) {
             RefSearchField(
                 value = query,
                 onValueChange = onQueryChange,

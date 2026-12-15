@@ -4,6 +4,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,11 +32,14 @@ import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Translate
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.MusicOff
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -93,7 +97,9 @@ class LyricsExtras(
     val initialSearchArtist: String = "",
     val speed: Float = LrcParser.DEFAULT_SPEED,
     val onSpeedChange: (Float) -> Unit = {},
-    val onResetSpeed: () -> Unit = {}
+    val onResetSpeed: () -> Unit = {},
+    val availableProviders: List<String> = emptyList(),
+    val onCheckProvider: ((String) -> Unit)? = null
 )
 
 /** How much one tap moves the lyrics. */
@@ -150,7 +156,16 @@ fun LyricsPanel(
 
     Column(modifier.fillMaxSize()) {
         if (hasWords && !busy) {
-            LyricsTools(extras = extras, synced = lines.isNotEmpty(), onFullscreen = onFullscreen)
+            LyricsTools(
+                extras = extras,
+                synced = lines.isNotEmpty(),
+                canRefetch = lyrics != null && !lyrics.isManual,
+                currentSource = lyrics?.source,
+                onFetch = onFetch,
+                onSearchCustomClick = extras.onSearchCustom?.let { { searchingCustom = true } },
+                statusMessage = message,
+                onFullscreen = onFullscreen
+            )
         }
 
         when {
@@ -248,6 +263,31 @@ fun LyricsPanel(
                     icon = Icons.Default.Edit,
                     onClick = { editing = true }
                 )
+                if (extras.availableProviders.size > 1 && extras.onCheckProvider != null) {
+                    var serviceMenuOpen by remember { mutableStateOf(false) }
+                    Spacer(Modifier.height(8.dp))
+                    Box {
+                        RefSecondaryButton(
+                            label = "Check another service",
+                            icon = Icons.Rounded.KeyboardArrowDown,
+                            onClick = { serviceMenuOpen = true }
+                        )
+                        DropdownMenu(
+                            expanded = serviceMenuOpen,
+                            onDismissRequest = { serviceMenuOpen = false }
+                        ) {
+                            extras.availableProviders.forEach { provider ->
+                                DropdownMenuItem(
+                                    text = { Text(provider) },
+                                    onClick = {
+                                        serviceMenuOpen = false
+                                        extras.onCheckProvider.invoke(provider)
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -267,37 +307,39 @@ fun LyricsPanel(
                 Text(
                     text = sourceLabel,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = Color.White.copy(alpha = 0.65f),
                     modifier = Modifier.weight(1f)
                 )
-                if (!lyrics.isManual && extras.onTryAnotherSource != null) {
-                    IconButton(onClick = extras.onTryAnotherSource, enabled = !busy) {
-                        Icon(Icons.Default.SwapHoriz, "Try another source", Modifier.size(18.dp))
-                    }
-                }
-                if (extras.onSearchCustom != null) {
-                    IconButton(onClick = { searchingCustom = true }, enabled = !busy) {
-                        Icon(Icons.Default.Search, "Search as…", Modifier.size(18.dp))
-                    }
-                }
                 TextButton(onClick = { editing = true }) {
-                    Icon(Icons.Default.Edit, null, Modifier.size(16.dp))
+                    Icon(Icons.Default.Edit, null, tint = Color.White.copy(alpha = 0.88f), modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Edit")
+                    Text("Edit", color = Color.White.copy(alpha = 0.88f))
                 }
                 TextButton(onClick = onDelete) {
-                    Icon(Icons.Default.Delete, null, Modifier.size(16.dp))
+                    Icon(Icons.Default.Delete, null, tint = Color.White.copy(alpha = 0.88f), modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Remove")
+                    Text("Remove", color = Color.White.copy(alpha = 0.88f))
                 }
             }
         }
     }
 }
 
-/** Translate, move the lyrics in time when they're early or late, and go fullscreen. */
+/** Translate, move the lyrics in time when they're early or late, retry sources, and go fullscreen. */
 @Composable
-private fun LyricsTools(extras: LyricsExtras, synced: Boolean, onFullscreen: () -> Unit) {
+private fun LyricsTools(
+    extras: LyricsExtras,
+    synced: Boolean,
+    canRefetch: Boolean,
+    currentSource: String?,
+    onFetch: () -> Unit,
+    onSearchCustomClick: (() -> Unit)?,
+    statusMessage: String?,
+    onFullscreen: () -> Unit
+) {
+    val tokens = LocalUiTokens.current
+    var serviceMenuOpen by remember { mutableStateOf(false) }
+
     Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -373,6 +415,78 @@ private fun LyricsTools(extras: LyricsExtras, synced: Boolean, onFullscreen: () 
                     onClick = extras.onResetSpeed
                 )
             }
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (canRefetch) {
+                RefGlassPill(
+                    label = "Look again",
+                    selected = false,
+                    icon = Icons.Rounded.Refresh,
+                    onClick = onFetch
+                )
+                if (extras.onTryAnotherSource != null) {
+                    RefGlassPill(
+                        label = "Try another service",
+                        selected = false,
+                        icon = Icons.Default.SwapHoriz,
+                        onClick = extras.onTryAnotherSource
+                    )
+                }
+                if (extras.availableProviders.size > 1 && extras.onCheckProvider != null) {
+                    Box {
+                        RefGlassPill(
+                            label = "Check service",
+                            selected = serviceMenuOpen,
+                            icon = Icons.Rounded.KeyboardArrowDown,
+                            onClick = { serviceMenuOpen = true }
+                        )
+                        DropdownMenu(
+                            expanded = serviceMenuOpen,
+                            onDismissRequest = { serviceMenuOpen = false }
+                        ) {
+                            extras.availableProviders.forEach { provider ->
+                                val isCurrent = provider == currentSource
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = if (isCurrent) "$provider (current)" else provider,
+                                            fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = if (isCurrent) tokens.accent else tokens.textPrimary
+                                        )
+                                    },
+                                    onClick = {
+                                        serviceMenuOpen = false
+                                        extras.onCheckProvider.invoke(provider)
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            if (onSearchCustomClick != null) {
+                RefGlassPill(
+                    label = "Search as…",
+                    selected = false,
+                    icon = Icons.Default.Search,
+                    onClick = onSearchCustomClick
+                )
+            }
+        }
+        statusMessage?.let {
+            Text(
+                it,
+                fontSize = 11.5.sp,
+                color = Color.White.copy(alpha = 0.72f),
+                modifier = Modifier.padding(top = 5.dp)
+            )
         }
         extras.note?.let {
             Text(

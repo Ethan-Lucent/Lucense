@@ -5,8 +5,12 @@ import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
-/** One file going into the archive, and the name it should have inside. */
-data class ArchiveEntry(val source: File, val entryName: String)
+/** One file going into the archive, the name it should have inside, and optional tags/cover to embed. */
+data class ArchiveEntry(
+    val source: File,
+    val entryName: String,
+    val metadata: ArchiveMetadata? = null
+)
 
 /** How far along a zip is. */
 data class ArchiveProgress(
@@ -83,38 +87,55 @@ object MusicArchive {
                 }
 
                 val name = uniqueName(entry.entryName, usedNames)
-                val size = source.length()
-
-                val crc = CRC32()
-                source.inputStream().buffered().use { input ->
-                    while (true) {
-                        val read = input.read(buffer)
-                        if (read < 0) break
-                        crc.update(buffer, 0, read)
+                var staged: File? = null
+                try {
+                    val fileToPack = if (entry.metadata != null && entry.metadata.hasTagFields()) {
+                        val suffix = source.extension.takeIf { it.isNotBlank() }?.let { ".$it" } ?: ".tmp"
+                        val temp = File.createTempFile("lucense-ship-", suffix, destination.parentFile)
+                        staged = temp
+                        source.inputStream().use { input ->
+                            temp.outputStream().use { output -> input.copyTo(output, bufferSize = buffer.size) }
+                        }
+                        if (ArchiveTagWriter.apply(temp, entry.metadata)) temp else source
+                    } else {
+                        source
                     }
+
+                    val size = fileToPack.length()
+
+                    val crc = CRC32()
+                    fileToPack.inputStream().buffered().use { input ->
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            crc.update(buffer, 0, read)
+                        }
+                    }
+
+                    zip.putNextEntry(
+                        ZipEntry(name).apply {
+                            method = ZipEntry.STORED
+                            this.size = size
+                            compressedSize = size
+                            this.crc = crc.value
+                            time = source.lastModified()
+                        }
+                    )
+                    fileToPack.inputStream().buffered().use { input ->
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            zip.write(buffer, 0, read)
+                        }
+                    }
+                    zip.closeEntry()
+
+                    included++
+                    bytesWritten += size
+                    onProgress(ArchiveProgress(included, entries.size, name, bytesWritten))
+                } finally {
+                    staged?.delete()
                 }
-
-                zip.putNextEntry(
-                    ZipEntry(name).apply {
-                        method = ZipEntry.STORED
-                        this.size = size
-                        compressedSize = size
-                        this.crc = crc.value
-                        time = source.lastModified()
-                    }
-                )
-                source.inputStream().buffered().use { input ->
-                    while (true) {
-                        val read = input.read(buffer)
-                        if (read < 0) break
-                        zip.write(buffer, 0, read)
-                    }
-                }
-                zip.closeEntry()
-
-                included++
-                bytesWritten += size
-                onProgress(ArchiveProgress(included, entries.size, source.name, bytesWritten))
             }
         }
 
