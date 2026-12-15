@@ -19,6 +19,7 @@ class LyricsRepository(context: Context, private val prefs: AppPrefs) {
 
     private val db = MusicDatabase.get(context.applicationContext)
     private val dao = db.lyricsDao()
+    private val musixmatchProvider = MusixmatchLyricsProvider(tokenProvider = { prefs.musixmatchToken.value })
     // Ordered by synced LRC quality and reliability:
     // LRCLIB -> KuGou -> NetEase -> Genius -> QQ Music -> Musixmatch (user-token only).
     private val chain = LyricsProviderChain(
@@ -28,7 +29,7 @@ class LyricsRepository(context: Context, private val prefs: AppPrefs) {
             NeteaseLyricsProvider(),
             GeniusLyricsProvider(),
             QQMusicLyricsProvider(),
-            MusixmatchLyricsProvider(tokenProvider = { prefs.musixmatchToken.value })
+            musixmatchProvider
         ),
         isOn = { label ->
             label !in prefs.lyricsProvidersOff.value &&
@@ -46,6 +47,9 @@ class LyricsRepository(context: Context, private val prefs: AppPrefs) {
 
     /** The lyrics services, in the order they are asked, for Settings. */
     val providers: List<String> get() = chain.labels
+
+    suspend fun verifyMusixmatchToken(token: String): MusixmatchLyricsProvider.TokenCheckResult =
+        musixmatchProvider.verifyToken(token)
 
     fun observe(trackId: Long): Flow<Lyrics?> = dao.observe(trackId)
 

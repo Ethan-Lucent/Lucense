@@ -282,6 +282,8 @@ class DesktopController(parent: CoroutineScope) {
         breaker = com.exo.musicplayer.data.lyrics.ProviderBreaker()
     )
 
+    private val musixmatchProvider = MusixmatchLyricsProvider(tokenProvider = { musixmatchToken })
+
     private val lyricsChain = LyricsProviderChain(
         listOf(
             LrcLibProvider(),
@@ -289,7 +291,7 @@ class DesktopController(parent: CoroutineScope) {
             NeteaseLyricsProvider(),
             GeniusLyricsProvider(),
             QQMusicLyricsProvider(),
-            MusixmatchLyricsProvider(tokenProvider = { musixmatchToken })
+            musixmatchProvider
         ),
         isOn = { label -> lyricsProviderActive(label) }
     )
@@ -4501,10 +4503,13 @@ class DesktopController(parent: CoroutineScope) {
     var musixmatchToken: String
         get() = musixmatchTokenState.value
         set(value) {
-            val clean = value.trim()
+            val clean = MusixmatchLyricsProvider.cleanToken(value)
             musixmatchTokenState.value = clean
             settings.musixmatchToken = clean
         }
+
+    suspend fun verifyMusixmatchToken(token: String = musixmatchToken): MusixmatchLyricsProvider.TokenCheckResult =
+        musixmatchProvider.verifyToken(token)
 
     fun lyricsProviderOn(label: String): Boolean = label !in lyricsOffState.value
 

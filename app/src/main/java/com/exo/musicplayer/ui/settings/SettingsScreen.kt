@@ -78,6 +78,7 @@ import com.exo.musicplayer.data.ProviderNotes
 import com.exo.musicplayer.data.download.DownloadProxy
 import com.exo.musicplayer.data.ingest.WatchedFolder
 import com.exo.musicplayer.data.lyrics.LyricsTerm
+import com.exo.musicplayer.data.lyrics.MusixmatchLyricsProvider
 import com.exo.musicplayer.data.update.AndroidAppUpdater
 import com.exo.musicplayer.ui.UpdateState
 import com.exo.musicplayer.ui.theme.LocalUiTokens
@@ -158,6 +159,9 @@ class SettingsActions(
     val onCoverProvider: (String) -> Unit,
     val onLyricsProviderOn: (String, Boolean) -> Unit = { _, _ -> },
     val onMusixmatchToken: (String) -> Unit = {},
+    val onTestMusixmatchToken: suspend (String) -> MusixmatchLyricsProvider.TokenCheckResult = {
+        MusixmatchLyricsProvider(tokenProvider = { it }).verifyToken(it)
+    },
     val onCoverProviderOn: (String, Boolean) -> Unit = { _, _ -> },
     val onDownloadProxy: (String) -> Unit,
     val onBackUp: () -> Unit,
@@ -565,16 +569,22 @@ private fun LibrarySettingsTab(values: SettingsValues, actions: SettingsActions)
             RefSettingDivider()
             GroupedSettingBlock(
                 "Musixmatch user token",
-                "Optional personal usertoken (anonymous tokens return distorted text)."
+                "Optional personal mxm-com-v1.0 usertoken from musixmatch.com (kept off until pasted)."
             ) {
                 val scope = rememberCoroutineScope()
                 val bringIntoView = remember { BringIntoViewRequester() }
                 var token by remember(values.musixmatchToken) { mutableStateOf(values.musixmatchToken) }
+                var testing by remember { mutableStateOf(false) }
+                var testStatus by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
                 OutlinedTextField(
                     value = token,
-                    onValueChange = { token = it; actions.onMusixmatchToken(it) },
+                    onValueChange = {
+                        token = it
+                        testStatus = null
+                        actions.onMusixmatchToken(it)
+                    },
                     singleLine = true,
-                    placeholder = { Text("Paste Musixmatch usertoken…") },
+                    placeholder = { Text("Paste mxm-com-v1.0 usertoken…") },
                     shape = RoundedCornerShape(12.dp),
                     colors = glassTextFieldColors(),
                     modifier = Modifier
@@ -584,8 +594,52 @@ private fun LibrarySettingsTab(values: SettingsValues, actions: SettingsActions)
                             if (state.isFocused) scope.launch { delay(150); bringIntoView.bringIntoView() }
                         }
                 )
-                if (token.isNotBlank()) {
-                    TextButton(onClick = { token = ""; actions.onMusixmatchToken("") }) { Text("Clear token") }
+                if (token.isNotBlank() || testStatus != null) {
+                    Spacer(Modifier.height(4.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (token.isNotBlank()) {
+                            TextButton(
+                                enabled = !testing,
+                                onClick = {
+                                    testing = true
+                                    testStatus = null
+                                    val candidate = token
+                                    scope.launch {
+                                        val res = actions.onTestMusixmatchToken(candidate)
+                                        testing = false
+                                        testStatus = when (res) {
+                                            MusixmatchLyricsProvider.TokenCheckResult.Valid ->
+                                                true to "Verified — Musixmatch is ready."
+                                            is MusixmatchLyricsProvider.TokenCheckResult.Invalid ->
+                                                false to res.reason
+                                            is MusixmatchLyricsProvider.TokenCheckResult.NetworkError ->
+                                                false to res.reason
+                                        }
+                                    }
+                                }
+                            ) {
+                                Text(if (testing) "Testing…" else "Test token")
+                            }
+                            TextButton(
+                                enabled = !testing,
+                                onClick = {
+                                    token = ""
+                                    testStatus = null
+                                    actions.onMusixmatchToken("")
+                                }
+                            ) { Text("Clear token") }
+                        }
+                    }
+                    testStatus?.let { (ok, msg) ->
+                        Text(
+                            msg,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (ok) LocalUiTokens.current.accent else MaterialTheme.colorScheme.error
+                        )
+                    }
                 }
             }
             for (label in values.coverProviders) {

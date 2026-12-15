@@ -392,7 +392,7 @@ class DesktopSettings(
             return prefs.get(KEY_MUSIXMATCH_TOKEN, "")
         }
         set(value) {
-            val clean = value.trim()
+            val clean = com.exo.musicplayer.data.lyrics.MusixmatchLyricsProvider.cleanToken(value)
             if (useMacKeychain) {
                 val stored = if (clean.isEmpty()) {
                     com.exo.musicplayer.desktop.system.macos.MacKeychain.delete(KEY_MUSIXMATCH_TOKEN)
