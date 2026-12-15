@@ -154,6 +154,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val musixmatchToken: StateFlow<String> get() = prefs.musixmatchToken
 
     fun setMusixmatchToken(token: String) = prefs.setMusixmatchToken(token)
+
+    suspend fun verifyMusixmatchToken(token: String) = app.lyrics.verifyMusixmatchToken(token)
     val coverProvidersOff: StateFlow<Set<String>> get() = prefs.coverProvidersOff
 
     fun setLyricsProviderOn(label: String, on: Boolean) {

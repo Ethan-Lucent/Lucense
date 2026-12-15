@@ -1991,6 +1991,7 @@ private fun AppScaffold(
                                     onCoverProvider = viewModel::setCoverProvider,
                                     onLyricsProviderOn = viewModel::setLyricsProviderOn,
                                     onMusixmatchToken = viewModel::setMusixmatchToken,
+                                    onTestMusixmatchToken = viewModel::verifyMusixmatchToken,
                                     onCoverProviderOn = viewModel::setCoverProviderOn,
                                     onDownloadProxy = viewModel::setDownloadProxy,
                                     onYouTubeSignIn = { signingInToYouTube = true },

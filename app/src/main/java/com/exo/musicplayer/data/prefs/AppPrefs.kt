@@ -3,6 +3,7 @@ package com.exo.musicplayer.data.prefs
 import android.content.Context
 import android.net.Uri
 import com.exo.musicplayer.data.ProviderNotes
+import com.exo.musicplayer.data.lyrics.MusixmatchLyricsProvider
 import com.exo.musicplayer.data.lyrics.LyricsTerm
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -146,7 +147,7 @@ class AppPrefs(context: Context) {
     private val _musixmatchToken = MutableStateFlow(prefs.getString(KEY_MUSIXMATCH_TOKEN, null).orEmpty())
     val musixmatchToken: StateFlow<String> = _musixmatchToken.asStateFlow()
     fun setMusixmatchToken(value: String) {
-        val clean = value.trim()
+        val clean = MusixmatchLyricsProvider.cleanToken(value)
         put(_musixmatchToken, clean) { putString(KEY_MUSIXMATCH_TOKEN, clean) }
     }
 

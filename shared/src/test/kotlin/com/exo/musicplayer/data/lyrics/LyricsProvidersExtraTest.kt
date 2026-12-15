@@ -168,7 +168,44 @@ class LyricsProvidersExtraTest {
     }
 
     @Test
-    fun `Musixmatch rejects synthetic 4-second gibberish honeypot and unrelated decoy titles`() {
+    fun `Musixmatch cleanToken normalizes DevTools copy-paste and signUrl adds sha256 signature`() {
+        assertEquals("", MusixmatchLyricsProvider.cleanToken("   "))
+        assertEquals("abc123", MusixmatchLyricsProvider.cleanToken("""  mxm-com-v1.0:"abc123", """))
+        assertEquals("abc123", MusixmatchLyricsProvider.cleanToken("usertoken=abc123&format=json"))
+
+        val unsigned = "https://www.musixmatch.com/ws/1.1/track.search?format=json&app_id=mxm-com-v1.0&q_track=Starboy"
+        val signed = MusixmatchLyricsProvider.signUrl(unsigned, signingKey = "test-secret", utcDate = "20261215")
+        assertTrue(signed.startsWith("$unsigned&signature="))
+        assertTrue(signed.endsWith("&signature_protocol=sha256"))
+    }
+
+    @Test
+    fun `Musixmatch pickBestTrack prefers original artist and matching duration over remixes and covers`() {
+        val candidates = listOf(
+            MusixmatchLyricsProvider.SearchCandidate(
+                commontrackId = 158303386, trackId = 1, title = "STARBOY", artist = "The Veer Union",
+                album = "Covers Collection Vol.2", lengthSec = 216, rating = 37,
+                hasSubtitles = true, hasLyrics = true, instrumental = false, restricted = false
+            ),
+            MusixmatchLyricsProvider.SearchCandidate(
+                commontrackId = 64113844, trackId = 2, title = "Starboy (Kygo Remix)", artist = "The Weeknd",
+                album = "Starboy (Kygo Remix)", lengthSec = 245, rating = 0,
+                hasSubtitles = true, hasLyrics = true, instrumental = false, restricted = false
+            ),
+            MusixmatchLyricsProvider.SearchCandidate(
+                commontrackId = 119456730, trackId = 3, title = "Starboy", artist = "The Weeknd feat. Daft Punk",
+                album = "Starboy", lengthSec = 230, rating = 90,
+                hasSubtitles = true, hasLyrics = true, instrumental = false, restricted = false
+            )
+        )
+        val picked = MusixmatchLyricsProvider.pickBestTrack(
+            candidates, wantTitle = "Starboy", wantArtist = "The Weeknd", durationMs = 230_000L
+        )
+        assertEquals(119456730L, picked?.commontrackId)
+    }
+
+    @Test
+    fun `Musixmatch rejects synthetic 4-second gibberish honeypot`() {
         // Real Musixmatch gibberish decoy captured in production.
         val gibberish = """
             [10:28.00]Xiw jal nikiqa
@@ -198,48 +235,28 @@ class LyricsProvidersExtraTest {
             [00:40.00]House so empty, need a centerpiece
         """.trimIndent()
         assertFalse(MusixmatchLyricsProvider.looksLikeDecoySynced(genuine, durationMs = 230_000L))
-
-        // Unrelated decoy track title returned by matcher.track.get must be rejected.
-        val nokiaDecoyJson = """
-            {
-              "message": {
-                "header": {"status_code": 200},
-                "body": {
-                  "macro_calls": {
-                    "matcher.track.get": {
-                      "message": {
-                        "header": {"status_code": 200},
-                        "body": {"track": {"track_name": "NOKIA", "instrumental": 0}}
-                      }
-                    },
-                    "track.subtitles.get": {
-                      "message": {
-                        "header": {"status_code": 200},
-                        "body": {"subtitle_list": [{"subtitle": {"subtitle_body": "[00:01.00]Baby girl"}}]}
-                      }
-                    }
-                  }
-                }
-              }
-            }
-        """.trimIndent()
-        assertEquals(
-            MusixmatchLyricsProvider.MacroResult.Decoy,
-            MusixmatchLyricsProvider.parseMacroResponse(nokiaDecoyJson, wantTitle = "Bohemian Rhapsody", durationMs = 354_000L)
-        )
     }
 
     @Test
-    fun `Musixmatch works with valid user token, persists AWSELB cookies, and cools down cleanly on 429`() = runBlocking {
+    fun `Musixmatch signs search and subtitle requests, persists cookies, falls back to plain lyrics, and handles 429 cleanly`() = runBlocking {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         val port = server.address.port
         val return429 = AtomicInteger(0)
+        val subtitlesEmpty = AtomicInteger(0)
+        var currentToken = "my_real_user_token"
 
-        server.createContext("/ws/1.1/macro.subtitles.get") { ex ->
+        server.createContext("/ws/1.1/track.search") { ex ->
+            val query = ex.requestURI.rawQuery.orEmpty()
+            assertTrue("signature=" in query, "track.search must carry HMAC signature")
+            assertTrue("signature_protocol=sha256" in query)
+            assertTrue("app_id=mxm-com-v1.0" in query)
+            assertEquals("https://www.musixmatch.com/", ex.requestHeaders.getFirst("Referer"))
+            assertEquals("same-origin", ex.requestHeaders.getFirst("Sec-Fetch-Site"))
+
             val cookie = ex.requestHeaders.getFirst("Cookie").orEmpty()
             if ("AWSELB=sticky123" !in cookie) {
                 ex.responseHeaders.add("Set-Cookie", "AWSELB=sticky123; Path=/")
-                ex.responseHeaders.add("Location", "/ws/1.1/macro.subtitles.get?${ex.requestURI.rawQuery}")
+                ex.responseHeaders.add("Location", "/ws/1.1/track.search?$query")
                 ex.sendResponseHeaders(302, -1)
                 ex.close()
                 return@createContext
@@ -254,23 +271,65 @@ class LyricsProvidersExtraTest {
                   "message": {
                     "header": {"status_code": 200},
                     "body": {
-                      "macro_calls": {
-                        "matcher.track.get": {
-                          "message": {
-                            "header": {"status_code": 200},
-                            "body": {"track": {"track_name": "Starboy", "instrumental": 0}}
-                          }
-                        },
-                        "track.subtitles.get": {
-                          "message": {
-                            "header": {"status_code": 200},
-                            "body": {
-                              "subtitle_list": [
-                                {"subtitle": {"subtitle_body": "[00:10.00]I'm tryna put you in the worst mood\n[00:14.20]P1 cleaner than your church shoes"}}
-                              ]
-                            }
+                      "track_list": [
+                        {
+                          "track": {
+                            "commontrack_id": 62755606,
+                            "track_id": 111,
+                            "track_name": "Starboy",
+                            "artist_name": "The Weeknd",
+                            "album_name": "Starboy",
+                            "track_length": 230,
+                            "track_rating": 90,
+                            "has_subtitles": 1,
+                            "has_lyrics": 1,
+                            "instrumental": 0,
+                            "restricted": 0
                           }
                         }
+                      ]
+                    }
+                  }
+                }
+            """.trimIndent().toByteArray()
+            ex.sendResponseHeaders(200, body.size.toLong())
+            ex.responseBody.use { it.write(body) }
+        }
+        server.createContext("/ws/1.1/track.subtitles.get") { ex ->
+            val query = ex.requestURI.rawQuery.orEmpty()
+            assertTrue("signature=" in query, "track.subtitles.get must carry HMAC signature")
+            assertTrue("commontrack_id=62755606" in query)
+            val body = if (subtitlesEmpty.get() > 0) {
+                """{"message":{"header":{"status_code":200,"instrumental":0},"body":{"subtitle_list":[]}}}"""
+            } else {
+                """
+                {
+                  "message": {
+                    "header": {"status_code": 200, "instrumental": 0},
+                    "body": {
+                      "subtitle_list": [
+                        {"subtitle": {"subtitle_body": "[00:10.00]I'm tryna put you in the worst mood\n[00:14.20]P1 cleaner than your church shoes"}}
+                      ]
+                    }
+                  }
+                }
+                """.trimIndent()
+            }.toByteArray()
+            ex.sendResponseHeaders(200, body.size.toLong())
+            ex.responseBody.use { it.write(body) }
+        }
+        server.createContext("/ws/1.1/track.lyrics.get") { ex ->
+            val query = ex.requestURI.rawQuery.orEmpty()
+            assertTrue("signature=" in query, "track.lyrics.get must carry HMAC signature")
+            assertTrue("commontrack_id=62755606" in query)
+            val body = """
+                {
+                  "message": {
+                    "header": {"status_code": 200},
+                    "body": {
+                      "lyrics": {
+                        "lyrics_body": "Plain fallback line\n*** This Lyrics is NOT for Commercial use ***",
+                        "instrumental": 0
                       }
                     }
                   }
@@ -282,8 +341,10 @@ class LyricsProvidersExtraTest {
         server.start()
         try {
             val mxm = MusixmatchLyricsProvider(
-                tokenProvider = { "my_real_user_token" },
-                baseUrl = "http://127.0.0.1:$port/ws/1.1"
+                tokenProvider = { currentToken },
+                baseUrl = "http://127.0.0.1:$port/ws/1.1",
+                utcDateProvider = { "20261215" },
+                signingKey = "test-secret"
             )
             val found = mxm.fetch("Starboy", "The Weeknd", null, 230_000L)
             assertEquals(
@@ -293,6 +354,13 @@ class LyricsProvidersExtraTest {
                 ),
                 found
             )
+            assertEquals(MusixmatchLyricsProvider.TokenCheckResult.Valid, mxm.verifyToken(currentToken))
+
+            // Empty subtitles falls back cleanly to plain lyrics from track.lyrics.get.
+            subtitlesEmpty.set(1)
+            val plainOnly = mxm.fetch("Starboy", "The Weeknd", null, 230_000L)
+            assertEquals(LyricsFetch.Found("Plain fallback line", null), plainOnly)
+            subtitlesEmpty.set(0)
 
             return429.set(1)
             val other = object : LyricsProvider {
@@ -304,6 +372,12 @@ class LyricsProvidersExtraTest {
             val (result, source) = chain.fetch("Missing Song", "Artist", null, 180_000L)
             assertEquals(LyricsFetch.NotFound, result, "HTTP 429 from Musixmatch must not poison chain as Error")
             assertNull(source)
+
+            // Changing the token immediately lifts the cooldown.
+            return429.set(0)
+            currentToken = "fresh_user_token"
+            val recovered = mxm.fetch("Starboy", "The Weeknd", null, 230_000L)
+            assertTrue(recovered is LyricsFetch.Found)
         } finally {
             server.stop(0)
         }

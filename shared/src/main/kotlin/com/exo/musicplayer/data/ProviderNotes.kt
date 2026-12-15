@@ -12,7 +12,7 @@ object ProviderNotes {
         "NetEase" -> "Timed lyrics, strongest on Chinese, Japanese and Korean songs."
         "Genius" -> "Words without timings."
         "QQ Music" -> "Timed lyrics from QQ Music's catalogue. Asked near last."
-        "Musixmatch" -> "Timed and plain lyrics — requires your personal Musixmatch user token below. Asked last."
+        "Musixmatch" -> "Timed and plain lyrics — requires your personal mxm-com-v1.0 usertoken below. Asked last."
         "lyrics.ovh" -> "Words without timings, for well-known songs."
         else -> ""
     }

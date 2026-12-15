@@ -50,6 +50,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
@@ -63,6 +64,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.exo.musicplayer.data.NameSearch
 import com.exo.musicplayer.data.lyrics.LyricsTerm
+import com.exo.musicplayer.data.lyrics.MusixmatchLyricsProvider
 import com.exo.musicplayer.desktop.AppVersion
 import com.exo.musicplayer.desktop.data.AppDirs
 import com.exo.musicplayer.desktop.data.DesktopController
@@ -71,6 +73,7 @@ import com.exo.musicplayer.desktop.data.ProxyConfig
 import com.exo.musicplayer.desktop.data.ProxyMode
 import com.exo.musicplayer.desktop.system.DuckKey
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 import java.awt.Desktop
 import java.io.File
 import java.net.URI
@@ -1119,21 +1122,56 @@ private fun LyricsAndArtworkSettings(controller: DesktopController) {
         Text("Musixmatch user token", style = MaterialTheme.typography.titleSmall, color = Palette.Text)
         Spacer(Modifier.height(4.dp))
         Hint(
-            "Optional. Musixmatch stays skipped until you paste your personal usertoken here " +
-                "(anonymous tokens return fake gibberish)."
+            "Optional. Musixmatch stays skipped until you paste your personal mxm-com-v1.0 " +
+                "usertoken from musixmatch.com here."
         )
         Spacer(Modifier.height(6.dp))
+        val mxmScope = rememberCoroutineScope()
+        var mxmTesting by remember { mutableStateOf(false) }
+        var mxmStatus by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextInput(
                 value = controller.musixmatchToken,
-                onValueChange = { controller.musixmatchToken = it },
-                placeholder = "Paste Musixmatch usertoken…",
+                onValueChange = {
+                    mxmStatus = null
+                    controller.musixmatchToken = it
+                },
+                placeholder = "Paste mxm-com-v1.0 usertoken…",
                 modifier = Modifier.width(340.dp)
             )
             if (controller.musixmatchToken.isNotBlank()) {
                 Spacer(Modifier.width(8.dp))
-                GhostButton("Clear") { controller.musixmatchToken = "" }
+                GhostButton(if (mxmTesting) "Testing…" else "Test", enabled = !mxmTesting) {
+                    mxmTesting = true
+                    mxmStatus = null
+                    val candidate = controller.musixmatchToken
+                    mxmScope.launch {
+                        val res = controller.verifyMusixmatchToken(candidate)
+                        mxmTesting = false
+                        mxmStatus = when (res) {
+                            MusixmatchLyricsProvider.TokenCheckResult.Valid ->
+                                true to "Verified — Musixmatch is ready."
+                            is MusixmatchLyricsProvider.TokenCheckResult.Invalid ->
+                                false to res.reason
+                            is MusixmatchLyricsProvider.TokenCheckResult.NetworkError ->
+                                false to res.reason
+                        }
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+                GhostButton("Clear", enabled = !mxmTesting) {
+                    mxmStatus = null
+                    controller.musixmatchToken = ""
+                }
             }
+        }
+        mxmStatus?.let { (ok, msg) ->
+            Spacer(Modifier.height(4.dp))
+            Text(
+                msg,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (ok) Palette.Accent else MaterialTheme.colorScheme.error
+            )
         }
 
         Spacer(Modifier.height(18.dp))
