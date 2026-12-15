@@ -632,11 +632,10 @@ private fun SignInPanel(controller: DesktopController) {
     }
 }
 
-/** Windows' own open dialog, for a cookies.txt file. */
-private fun chooseCookieFile(): File? {
-    val dialog = java.awt.FileDialog(null as java.awt.Frame?, "Choose a cookies.txt file", java.awt.FileDialog.LOAD)
-    dialog.file = "*.txt"
-    dialog.isVisible = true
-    val name = dialog.file ?: return null
-    return File(dialog.directory, name)
-}
+/** System file chooser for a cookies.txt file. */
+private fun chooseCookieFile(): File? =
+    com.exo.musicplayer.desktop.system.NativeFileDialogs.chooseOpenFile(
+        title = "Choose a cookies.txt file",
+        extensions = listOf("txt"),
+        filterLabel = "Text files"
+    )

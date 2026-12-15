@@ -5,6 +5,7 @@ import com.exo.musicplayer.compat.AudioDeviceDisconnectAction
 import com.exo.musicplayer.compat.HealthStatus
 import com.exo.musicplayer.data.ProviderNotes
 import com.exo.musicplayer.desktop.system.GraphicsRendererMode
+import com.exo.musicplayer.desktop.system.NativeFileDialogs
 import com.exo.musicplayer.desktop.system.Platform
 import com.exo.musicplayer.desktop.system.WindowsGraphicsGuard
 import androidx.compose.foundation.VerticalScrollbar
@@ -1759,10 +1760,9 @@ private fun ProxySettings(controller: DesktopController) {
 private fun chooseImage(): File? = choosePictureFile("Choose a wallpaper")
 
 /** System picture chooser dialog shared by Wallpaper and Profile photo controls. */
-internal fun choosePictureFile(title: String = "Choose a picture"): File? {
-    val dialog = java.awt.FileDialog(null as java.awt.Frame?, title, java.awt.FileDialog.LOAD)
-    dialog.file = "*.jpg;*.jpeg;*.png;*.webp;*.bmp"
-    dialog.isVisible = true
-    val name = dialog.file ?: return null
-    return File(dialog.directory, name)
-}
+internal fun choosePictureFile(title: String = "Choose a picture"): File? =
+    NativeFileDialogs.chooseOpenFile(
+        title = title,
+        extensions = listOf("jpg", "jpeg", "png", "webp", "bmp"),
+        filterLabel = "Pictures"
+    )

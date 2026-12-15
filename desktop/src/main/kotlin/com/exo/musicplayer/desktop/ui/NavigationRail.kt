@@ -164,8 +164,12 @@ internal fun NavigationRail(
             )
     ) {
         Backdrop(
-            style = controller.backdrop,
-            color = Palette.Stars,
+            style = controller.effectiveBackdrop,
+            color = if (controller.isChristmasVisualActive && controller.effectiveBackdrop == BackdropStyle.SNOW) {
+                Color(0xFFEAF4FF)
+            } else {
+                Palette.Stars
+            },
             spectrum = controller.engine.spectrum,
             graph = controller.songGraph,
             beat = controller.engine.beat,

@@ -42,6 +42,10 @@ data class ThemeState(
             palette
         }
 
+    /** True whenever Christmas visuals (snow & corner lights) should render on Android. */
+    val isChristmasActive: Boolean
+        get() = effectivePalette == AppPalette.CHRISTMAS && !dynamicColor
+
     /** Whether any custom colour override is currently in use (so Edit colours stays visible). */
     val hasCustomColours: Boolean
         get() = palette == AppPalette.CUSTOM ||

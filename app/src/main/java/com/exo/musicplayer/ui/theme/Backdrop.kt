@@ -668,13 +668,13 @@ private fun DrawScope.fireflies(t: Float, color: Color, motes: List<Mote>) {
 }
 
 private fun DrawScope.snow(t: Float, color: Color, motes: List<Mote>) {
-    val flake = lerp(color, Color.White, 0.65f)
+    val flake = lerp(color, Color.White, 0.80f)
     for (m in motes) {
         val center = Offset(
             wrap(m.x + 0.012f * sin(t * 0.7f * m.speed + m.phase)) * size.width,
             wrap(m.y + t * 0.025f * m.speed) * size.height
         )
-        drawCircle(flake.copy(alpha = 0.18f + m.size * 0.45f), (0.7f + m.size * 1.9f) * density, center)
+        drawCircle(flake.copy(alpha = 0.22f + m.size * 0.50f), (0.75f + m.size * 2.0f) * density, center)
     }
 }
 

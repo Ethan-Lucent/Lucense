@@ -5,6 +5,8 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.runtime.CompositionLocalProvider
 import com.exo.musicplayer.desktop.ui.LinuxFrame
+import com.exo.musicplayer.desktop.system.LinuxDialogResult
+import com.exo.musicplayer.desktop.system.NativeFileDialogs
 import com.exo.musicplayer.desktop.ui.NativeFrame
 import com.exo.musicplayer.desktop.ui.WindowEdges
 import com.exo.musicplayer.desktop.ui.LocalBackdropMotion
@@ -770,81 +772,9 @@ private fun installMacDesktopHandlers(
     }
 }
 
-private sealed interface LinuxDialogResult {
-    data class Selected(val file: File) : LinuxDialogResult
-    data object Cancelled : LinuxDialogResult
-    data object Unavailable : LinuxDialogResult
-}
-
-private fun runLinuxNativeFileDialog(
-    title: String,
-    directory: Boolean = false,
-    save: Boolean = false,
-    suggestedName: String? = null,
-    kdialogFilter: String? = null,
-    zenityFilter: String? = null
-): LinuxDialogResult {
-    if (!Platform.isLinux) return LinuxDialogResult.Unavailable
-    val startDir = System.getProperty("user.home").orEmpty().ifBlank { "/" }
-    val initialPath = if (suggestedName.isNullOrBlank()) startDir else File(startDir, suggestedName).absolutePath
-
-    Platform.onPath("kdialog")?.let { kdialog ->
-        val cmd = buildList {
-            add(kdialog.absolutePath)
-            add("--title"); add(title)
-            when {
-                directory -> {
-                    add("--getexistingdirectory"); add(startDir)
-                }
-                save -> {
-                    add("--getsavefilename"); add(initialPath)
-                    kdialogFilter?.let { add(it) }
-                }
-                else -> {
-                    add("--getopenfilename"); add(startDir)
-                    kdialogFilter?.let { add(it) }
-                }
-            }
-        }
-        val res = runNativeDialogProcess(cmd)
-        if (res != LinuxDialogResult.Unavailable) return res
-    }
-
-    Platform.onPath("zenity")?.let { zenity ->
-        val cmd = buildList {
-            add(zenity.absolutePath)
-            add("--file-selection")
-            add("--title=$title")
-            if (directory) add("--directory")
-            if (save) {
-                add("--save"); add("--confirm-overwrite")
-                if (!suggestedName.isNullOrBlank()) add("--filename=$initialPath")
-            }
-            zenityFilter?.let { add("--file-filter=$it") }
-        }
-        val res = runNativeDialogProcess(cmd)
-        if (res != LinuxDialogResult.Unavailable) return res
-    }
-
-    return LinuxDialogResult.Unavailable
-}
-
-private fun runNativeDialogProcess(command: List<String>): LinuxDialogResult = runCatching {
-    val process = ProcessBuilder(command)
-        .redirectError(ProcessBuilder.Redirect.DISCARD)
-        .start()
-    val output = process.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }.trim()
-    val code = process.waitFor()
-    when {
-        code == 0 && output.isNotBlank() -> LinuxDialogResult.Selected(File(output))
-        code == 1 || (code == 0 && output.isBlank()) -> LinuxDialogResult.Cancelled
-        else -> LinuxDialogResult.Unavailable
-    }
-}.getOrDefault(LinuxDialogResult.Unavailable)
-
 private fun chooseMediaFile(): File? {
     if (Platform.isLinux) {
-        when (val res = runLinuxNativeFileDialog(
+        when (val res = NativeFileDialogs.runLinuxNativeFileDialog(
             title = "Choose audio or video to identify",
             kdialogFilter = "*.mp3 *.flac *.wav *.ogg *.opus *.m4a *.aac *.wma *.aiff *.alac *.mp4 *.mkv *.webm *.mov *.avi *.m4v *.3gp *.flv *.wmv *.mpg *.mpeg|Audio and video (*.*)",
             zenityFilter = "Audio and video | *.mp3 *.flac *.wav *.ogg *.opus *.m4a *.aac *.wma *.aiff *.alac *.mp4 *.mkv *.webm *.mov *.avi"
@@ -881,7 +811,7 @@ private fun chooseMediaFile(): File? {
 
 private fun chooseBackupFile(): File? {
     if (Platform.isLinux) {
-        when (val res = runLinuxNativeFileDialog(
+        when (val res = NativeFileDialogs.runLinuxNativeFileDialog(
             title = "Import Lucense backup",
             kdialogFilter = "*.zip *.txt|Lucense backups (*.zip *.txt)",
             zenityFilter = "Lucense backups | *.zip *.txt"
@@ -914,7 +844,7 @@ private fun chooseBackupFile(): File? {
 private fun chooseAudioTrackFile(suggestedName: String): File? {
     val title = if (suggestedName.isBlank()) "Locate audio file" else "Locate file for \"$suggestedName\""
     if (Platform.isLinux) {
-        when (val res = runLinuxNativeFileDialog(
+        when (val res = NativeFileDialogs.runLinuxNativeFileDialog(
             title = title,
             kdialogFilter = "*.mp3 *.flac *.wav *.ogg *.opus *.m4a *.aac *.wma *.aiff *.alac *.wv *.ape|Audio files",
             zenityFilter = "Audio files | *.mp3 *.flac *.wav *.ogg *.opus *.m4a *.aac *.wma *.aiff *.alac *.wv *.ape"
@@ -959,7 +889,7 @@ private fun choosePlaylistFile(save: Boolean, suggested: String): File? {
         it.replace(Regex("""[\/:*?"<>|]"""), "_") + ".txt"
     }
     if (Platform.isLinux) {
-        when (val res = runLinuxNativeFileDialog(
+        when (val res = NativeFileDialogs.runLinuxNativeFileDialog(
             title = if (save) "Export playlist" else "Import a playlist",
             save = save,
             suggestedName = if (save) cleanSuggested else null,
@@ -1012,7 +942,7 @@ private fun choosePlaylistFile(save: Boolean, suggested: String): File? {
 
 private fun chooseFolder(): File? {
     if (Platform.isLinux) {
-        when (val res = runLinuxNativeFileDialog(
+        when (val res = NativeFileDialogs.runLinuxNativeFileDialog(
             title = "Choose a folder",
             directory = true
         )) {
