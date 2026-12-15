@@ -307,12 +307,20 @@ fun PlayerScreen(
                         RefGlassPill(
                             label = if (!fx.isDefault) "Effects · On" else "Effects",
                             selected = showEffectsSheet || !fx.isDefault,
-                            onClick = { showEffectsSheet = true }
+                            onClick = {
+                                val next = !showEffectsSheet
+                                showEffectsSheet = next
+                                if (next) showLyrics = false
+                            }
                         )
                         RefGlassPill(
                             label = "Lyrics",
                             selected = showLyrics,
-                            onClick = { showLyrics = !showLyrics }
+                            onClick = {
+                                val next = !showLyrics
+                                showLyrics = next
+                                if (next) showEffectsSheet = false
+                            }
                         )
                     }
 
@@ -426,8 +434,8 @@ fun PlayerScreen(
                     }
                 }
 
-                if (showLyrics) {
-                    Box(
+                when {
+                    showLyrics -> Box(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
@@ -451,7 +459,26 @@ fun PlayerScreen(
                             }
                         )
                     }
-                } else {
+
+                    showEffectsSheet -> Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                    ) {
+                        EffectsSheet(
+                            state = fx,
+                            remembered = fxRemembered,
+                            hasSong = track != null,
+                            controls = fxControls,
+                            outputs = outputs,
+                            selectedOutputs = selectedOutputs,
+                            mirrorOutputs = mirrorOutputs,
+                            playing = state.isPlaying
+                        )
+                    }
+
+                    else -> {
                     // Main Player Column
                     Column(
                         modifier = Modifier
@@ -766,6 +793,7 @@ fun PlayerScreen(
                             fontWeight = FontWeight.Medium
                         )
                     }
+                    }
                 }
             }
 
@@ -880,46 +908,6 @@ fun PlayerScreen(
                     }
                     item { Spacer(Modifier.height(24.dp)) }
                 }
-            }
-        }
-    }
-
-    // Effects & EQ Modal Bottom Sheet
-    if (showEffectsSheet) {
-        val fxSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
-            onDismissRequest = { showEffectsSheet = false },
-            sheetState = fxSheetState,
-            containerColor = Color(0xF5121214),
-            contentColor = Color.White,
-            shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
-            dragHandle = {
-                Box(
-                    Modifier
-                        .padding(top = 10.dp, bottom = 6.dp)
-                        .width(40.dp)
-                        .height(5.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.30f))
-                )
-            }
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(560.dp)
-                    .padding(horizontal = 16.dp)
-            ) {
-                EffectsSheet(
-                    state = fx,
-                    remembered = fxRemembered,
-                    hasSong = track != null,
-                    controls = fxControls,
-                    outputs = outputs,
-                    selectedOutputs = selectedOutputs,
-                    mirrorOutputs = mirrorOutputs,
-                    playing = state.isPlaying
-                )
             }
         }
     }

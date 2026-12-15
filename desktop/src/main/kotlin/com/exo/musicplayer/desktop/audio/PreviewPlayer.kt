@@ -93,6 +93,7 @@ class PreviewPlayer(
         label: PreviewLabel? = null,
         found: () -> PreviewLabel? = { null },
         clip: LongRange? = null,
+        clips: List<LongRange>? = null,
         retry: (suspend (String) -> String?)? = null,
         resolve: suspend (String) -> String?
     ) {
@@ -101,7 +102,7 @@ class PreviewPlayer(
             if (current.paused) pauseOrResume() else stop()
             return
         }
-        start(key, label, found, clip, retry, resolve)
+        start(key, label, found, clip, clips, retry, resolve)
     }
 
     /**
@@ -119,10 +120,11 @@ class PreviewPlayer(
         label: PreviewLabel?,
         found: () -> PreviewLabel?,
         clip: LongRange?,
+        clips: List<LongRange>? = null,
         retry: (suspend (String) -> String?)?,
         resolve: suspend (String) -> String?
     ) {
-        again = { start(key, label, found, clip, retry, resolve) }
+        again = { start(key, label, found, clip, clips, retry, resolve) }
         val previous = job
         // Announced at once, so the small player says what is coming while
         // the old preview is still being torn down.
@@ -164,7 +166,7 @@ class PreviewPlayer(
 
             _state.value = PreviewState(videoId = key, loading = false, playing = true, label = named)
             try {
-                val played = stream(ffmpeg, url, key, clip, quietIfSilent = retry != null)
+                val played = stream(ffmpeg, url, key, clip, clips, quietIfSilent = retry != null)
                 if (played == 0L && retry != null && isActive && _state.value.videoId == key) {
                     // Nothing came from that address: found again, once.
                     _state.value = PreviewState(videoId = key, loading = true, label = named)
@@ -175,7 +177,7 @@ class PreviewPlayer(
                         return@launch
                     }
                     _state.value = PreviewState(videoId = key, loading = false, playing = true, label = named)
-                    stream(ffmpeg, fresh, key, clip)
+                    stream(ffmpeg, fresh, key, clip, clips)
                 }
             } catch (stopped: CancellationException) {
                 // Being stopped is not a failure. Reporting it as one put an
@@ -204,6 +206,7 @@ class PreviewPlayer(
         url: String,
         key: String,
         clip: LongRange? = null,
+        clips: List<LongRange>? = null,
         quietIfSilent: Boolean = false
     ): Long =
         withContext(Dispatchers.IO) {
@@ -219,11 +222,16 @@ class PreviewPlayer(
             // get only the playlist and wait on pieces it couldn't reach.
             val relay = if (!local && isSegmented(url)) ProxyRelay.forFfmpeg(url) else null
             val proxied = !local && relay == null && NetworkProxy.urlFor(url) != null
+            val cleanClips = clips?.filter { it.last > it.first }.orEmpty()
+            val singleClip = clip ?: cleanClips.singleOrNull()
+            val multiLocal = local && cleanClips.size >= 2
             val started = ProcessBuilder(
                 buildList {
                     add(ffmpeg.absolutePath)
                     addAll(listOf("-hide_banner", "-loglevel", "error"))
-                    if (clip != null) addAll(listOf("-ss", "%.3f".format(java.util.Locale.ROOT, clip.first / 1000.0)))
+                    if (!multiLocal && singleClip != null) {
+                        addAll(listOf("-ss", "%.3f".format(java.util.Locale.ROOT, singleClip.first / 1000.0)))
+                    }
                     when {
                         local -> addAll(listOf("-i", url))
                         relay != null -> addAll(listOf("-http_proxy", relay, "-rw_timeout", "15000000", "-i", url))
@@ -231,8 +239,16 @@ class PreviewPlayer(
                         // Keeps a stalled connection from hanging the preview forever.
                         else -> addAll(listOf("-rw_timeout", "15000000", "-i", url))
                     }
-                    if (clip != null) {
-                        addAll(listOf("-t", "%.3f".format(java.util.Locale.ROOT, (clip.last - clip.first) / 1000.0)))
+                    if (multiLocal) {
+                        val graph = com.exo.musicplayer.data.audio.Trim.filterGraphForSegments(cleanClips)
+                        addAll(listOf("-filter_complex", graph, "-map", "[aout]"))
+                    } else if (singleClip != null) {
+                        addAll(
+                            listOf(
+                                "-t",
+                                "%.3f".format(java.util.Locale.ROOT, (singleClip.last - singleClip.first) / 1000.0)
+                            )
+                        )
                     }
                     addAll(
                         listOf(

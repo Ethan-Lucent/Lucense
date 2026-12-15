@@ -3400,29 +3400,67 @@ class DesktopController(parent: CoroutineScope) {
         ) { track.file.absolutePath }
     }
 
+    /** Plays one or two kept stretches (e.g. a cut-out splice or join preview) cleanly. */
+    fun previewTrimSegments(track: DesktopTrack, segments: List<LongRange>, tag: String = "seg") {
+        val clean = segments.filter { it.last > it.first }
+        if (clean.isEmpty()) return
+        if (clean.size == 1) {
+            previewTrim(track, clean[0].first, clean[0].last)
+            return
+        }
+        if (engine.status.value.playing) engine.togglePlay()
+        val sig = clean.joinToString(",") { "${it.first}-${it.last}" }
+        preview.toggle(
+            "${trimKey(track)}#$tag-$sig",
+            PreviewLabel("Trim: ${track.title}", track.displayArtist),
+            clips = clean
+        ) { track.file.absolutePath }
+    }
+
     /**
-     * Saves [startMs] to [endMs] of [track] as a new song beside it, and adds it
-     * to the library: cut rather than encoded again - or, [withEffects], played
-     * through the effects on now and encoded again (EffectTrim).
+     * Saves the trimmed [track] as a new song beside it, and adds it to the library.
+     * Supports both keeping `[startMs..endMs]` and cutting `[startMs..endMs]` out of the song.
      */
     suspend fun saveTrim(
         track: DesktopTrack,
         startMs: Long,
         endMs: Long,
-        withEffects: Boolean = false
+        withEffects: Boolean = false,
+        mode: com.exo.musicplayer.data.audio.TrimMode = com.exo.musicplayer.data.audio.TrimMode.KEEP,
+        lengthMs: Long = track.durationMs
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
             val ffmpeg = ToolPaths.ffmpeg
             check(ffmpeg.isFile) { "ffmpeg is missing, and it does the cutting. The Download page can fetch it." }
             // Beside the original, unless that folder can't be written to.
             val dir = track.file.parentFile?.takeIf { it.canWrite() } ?: File(settings.downloadDir).apply { mkdirs() }
+            val effectiveLen = maxOf(lengthMs, track.durationMs)
+            val kept = Trim.keptRanges(effectiveLen, startMs, endMs, mode)
+            check(kept.isNotEmpty()) { "Nothing left to save." }
             val effects = fx
-            if (withEffects && !effects.isDefault) return@runCatching saveTrimWithEffects(track, startMs, endMs, effects, ffmpeg, dir)
-            val out = File(dir, Trim.outputName(track.file.name) { File(dir, it).exists() })
-            val process = ProcessBuilder(
-                listOf(ffmpeg.absolutePath) +
-                    Trim.ffmpegArgs(track.file.absolutePath, out.absolutePath, startMs, endMs, Trim.title(track.title))
-            ).redirectErrorStream(true).start()
+            if (withEffects && !effects.isDefault) {
+                return@runCatching saveTrimWithEffects(track, kept, effects, ffmpeg, dir)
+            }
+            val args = if (kept.size == 1) {
+                val out = File(dir, Trim.outputName(track.file.name) { File(dir, it).exists() })
+                out to (listOf(ffmpeg.absolutePath) +
+                    Trim.ffmpegArgs(track.file.absolutePath, out.absolutePath, kept[0].first, kept[0].last, Trim.title(track.title)))
+            } else {
+                val ext = EffectTrim.extension(track.file)
+                val baseName = "${track.file.nameWithoutExtension}.$ext"
+                val out = File(dir, Trim.outputName(baseName) { File(dir, it).exists() })
+                out to (listOf(ffmpeg.absolutePath) +
+                    Trim.removeSectionFfmpegArgs(
+                        input = track.file.absolutePath,
+                        output = out.absolutePath,
+                        startMs = startMs,
+                        endMs = endMs,
+                        title = Trim.title(track.title),
+                        lengthMs = effectiveLen
+                    ))
+            }
+            val (out, cmd) = args
+            val process = ProcessBuilder(cmd).redirectErrorStream(true).start()
             val log = process.inputStream.bufferedReader().readText()
             val code = process.waitFor()
             if (code != 0 || !out.isFile || out.length() == 0L) {
@@ -3436,8 +3474,7 @@ class DesktopController(parent: CoroutineScope) {
 
     private fun saveTrimWithEffects(
         track: DesktopTrack,
-        startMs: Long,
-        endMs: Long,
+        segments: List<LongRange>,
         effects: DesktopFxState,
         ffmpeg: File,
         dir: File
@@ -3453,7 +3490,7 @@ class DesktopController(parent: CoroutineScope) {
         // Read as it comes, so ffmpeg never stalls on a full pipe while being fed.
         val log = StringBuilder()
         val reader = kotlin.concurrent.thread(isDaemon = true) { log.append(process.inputStream.bufferedReader().readText()) }
-        val fed = runCatching { process.outputStream.buffered().use { EffectTrim.render(track.file, startMs, endMs, effects, it) } }
+        val fed = runCatching { process.outputStream.buffered().use { EffectTrim.render(track.file, segments, effects, it) } }
         val code = process.waitFor()
         reader.join(2_000)
         if (fed.isFailure || code != 0 || !out.isFile || out.length() == 0L) {

@@ -52,6 +52,15 @@ class EffectTrimTest {
     }
 
     @Test
+    fun splicingTwoSegmentsWithEffectsProducesCombinedAudioLength() {
+        val song = tone(4)
+        val out = ByteArrayOutputStream()
+        val frames = EffectTrim.render(song, listOf(0L..1_000L, 2_500L..3_500L), DesktopFxState(speed = 1f), out)
+        // Two 1s segments with ~15 ms overlap splice -> ~1.985 s (~87,538 frames)
+        assertTrue(frames in 85_000L..90_000L, "expected ~87.5k frames for spliced cut-out, got $frames")
+    }
+
+    @Test
     fun aPresetNamesThePiece() {
         assertEquals("slowed + reverb", EffectTrim.describe(DesktopFxState().applying(EffectPreset.SLOWED_REVERB)))
         assertEquals("with effects", EffectTrim.describe(DesktopFxState(drive = 0.6f)))

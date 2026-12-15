@@ -70,6 +70,7 @@ import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
@@ -1252,6 +1253,7 @@ private fun AppScaffold(
                             librarySection == LibrarySection.ARTISTS) && openGroupPage != null) ||
                             (librarySection == LibrarySection.PLAYLISTS && (openPlaylist != null || openAuto != null))
                         var showAddMenu by remember { mutableStateOf(false) }
+                        var jumpToPlayingTick by remember { mutableStateOf(0) }
 
                         Column(Modifier.fillMaxSize()) {
                             if (!detailOpen) {
@@ -1275,6 +1277,23 @@ private fun AppScaffold(
                                             modifier = Modifier.weight(1f)
                                         )
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            RefIconCircle(
+                                                icon = Icons.Rounded.MyLocation,
+                                                contentDescription = "Jump to playing song",
+                                                active = currentTrack != null,
+                                                enabled = currentTrack != null,
+                                                onClick = {
+                                                    val playing = currentTrack ?: return@RefIconCircle
+                                                    librarySection = LibrarySection.SONGS
+                                                    viewModel.setView(LibraryView.SONGS)
+                                                    if (query.isNotBlank() && results.none { it.id == playing.id }) {
+                                                        viewModel.setQuery("")
+                                                    }
+                                                    jumpToPlayingTick++
+                                                },
+                                                size = 36.dp,
+                                                iconSize = 18.dp
+                                            )
                                             RefIconCircle(
                                                 icon = Icons.Rounded.Build,
                                                 contentDescription = "Library tools",
@@ -1430,7 +1449,8 @@ private fun AppScaffold(
                                                 deleteSelection = true
                                             }
                                         ),
-                                        showHeader = false
+                                        showHeader = false,
+                                        jumpToPlayingTick = jumpToPlayingTick
                                     )
 
                                     LibrarySection.PLAYLISTS -> {

@@ -36,6 +36,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Shuffle
@@ -48,6 +49,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,6 +78,7 @@ import com.exo.musicplayer.ui.theme.RefIconCircle
 import com.exo.musicplayer.ui.theme.RefPrimaryButton
 import com.exo.musicplayer.ui.theme.RefSecondaryButton
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private val BAR_HEIGHT = 54.dp
@@ -151,9 +154,14 @@ fun GroupPage(
     val songs = group.tracks
     val selecting = selectedIds.isNotEmpty()
     val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
     val banner by animateColorAsState(rememberBannerColour(group), tween(400), label = "groupBanner")
 
-    val playingHere = currentTrackId != null && songs.any { it.id == currentTrackId }
+    val playingIndex = remember(songs, currentTrackId) {
+        songs.indexOfFirst { it.id == currentTrackId }
+    }
+    val headerItems = if (!isAlbum && page.albums.isNotEmpty()) 5 else 2
+    val playingHere = playingIndex >= 0
     val onBigPlay = {
         if (playingHere) {
             onTogglePlayPause()
@@ -431,29 +439,45 @@ fun GroupPage(
                 )
             }
             Spacer(Modifier.width(10.dp))
-            AnimatedVisibility(
-                visible = barSolid,
-                enter = fadeIn(tween(150)),
-                exit = fadeOut(tween(120)),
-                modifier = Modifier.weight(1f)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = group.name,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = tokens.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    RefIconCircle(
-                        icon = if (playingHere && isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = if (playingHere && isPlaying) "Pause" else "Play",
-                        onClick = onBigPlay,
-                        size = 34.dp
-                    )
+            Box(Modifier.weight(1f)) {
+                this@Row.AnimatedVisibility(
+                    visible = barSolid,
+                    enter = fadeIn(tween(150)),
+                    exit = fadeOut(tween(120))
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = group.name,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = tokens.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        RefIconCircle(
+                            icon = if (playingHere && isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = if (playingHere && isPlaying) "Pause" else "Play",
+                            onClick = onBigPlay,
+                            size = 34.dp
+                        )
+                    }
                 }
+            }
+            if (playingIndex >= 0) {
+                Spacer(Modifier.width(8.dp))
+                RefIconCircle(
+                    icon = Icons.Rounded.MyLocation,
+                    contentDescription = "Jump to playing song",
+                    size = 34.dp,
+                    iconSize = 17.dp,
+                    active = true,
+                    onClick = {
+                        scope.launch {
+                            listState.animateScrollToItem((playingIndex + headerItems - 2).coerceAtLeast(0))
+                        }
+                    }
+                )
             }
         }
     }

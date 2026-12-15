@@ -2,24 +2,25 @@ package com.exo.musicplayer.desktop.ui
 
 import androidx.compose.ui.input.key.Key
 import com.exo.musicplayer.data.audio.Trim
+import com.exo.musicplayer.data.audio.TrimMode
 
 /*
  * The Trim window's rules, kept apart from its drawing so they can be tested
  * without a window: where a handle may go, what the keys do, when saving is
- * allowed and why not, and where the window opens.
+ * allowed and why not, zoom window math, and where the window opens.
  */
 
 /** How far an arrow key moves the playhead; with Shift, the larger one. */
 internal const val TRIM_STEP_MS = 100L
 internal const val TRIM_BIG_STEP_MS = 1_000L
 
-/** The start handle, kept at least [Trim.MIN_LENGTH_MS] short of the end. */
-internal fun clampStart(ms: Long, endMs: Long): Long =
-    ms.coerceIn(0L, (endMs - Trim.MIN_LENGTH_MS).coerceAtLeast(0L))
+/** The start handle, kept at least [Trim.MIN_LENGTH_MS] short of the end (or [Trim.MIN_CUT_OUT_MS] in Cut-out mode). */
+internal fun clampStart(ms: Long, endMs: Long, minGapMs: Long = Trim.MIN_LENGTH_MS): Long =
+    ms.coerceIn(0L, (endMs - minGapMs).coerceAtLeast(0L))
 
-/** The end handle, kept at least [Trim.MIN_LENGTH_MS] past the start, and inside the song. */
-internal fun clampEnd(ms: Long, startMs: Long, lengthMs: Long): Long =
-    ms.coerceIn((startMs + Trim.MIN_LENGTH_MS).coerceAtMost(lengthMs), lengthMs)
+/** The end handle, kept at least [Trim.MIN_LENGTH_MS] past the start (or [Trim.MIN_CUT_OUT_MS] in Cut-out mode), and inside the song. */
+internal fun clampEnd(ms: Long, startMs: Long, lengthMs: Long, minGapMs: Long = Trim.MIN_LENGTH_MS): Long =
+    ms.coerceIn((startMs + minGapMs).coerceAtMost(lengthMs), lengthMs)
 
 /** [ms] moved one step earlier ([direction] -1) or later (+1), staying inside 0 to [lengthMs]. */
 internal fun nudge(ms: Long, direction: Int, shift: Boolean, lengthMs: Long): Long =
@@ -32,20 +33,82 @@ internal fun markPosition(playheadMs: Long?, cursorMs: Long?, startMs: Long): Lo
  * Why saving isn't on offer, in words for the hover note, or null when it is.
  * The whole song is still worth saving when the effects are going to be baked in.
  */
-internal fun saveBlocker(lengthMs: Long, startMs: Long, endMs: Long, withEffects: Boolean): String? = when {
-    lengthMs <= 0 -> "The song is still being read."
-    endMs - startMs < Trim.MIN_LENGTH_MS -> Notes.TRIM_SAVE_SHORT
-    startMs <= 0 && endMs >= lengthMs && !withEffects -> Notes.TRIM_SAVE_NOTHING
-    else -> null
+internal fun saveBlocker(
+    lengthMs: Long,
+    startMs: Long,
+    endMs: Long,
+    withEffects: Boolean,
+    mode: TrimMode = TrimMode.KEEP
+): String? {
+    if (lengthMs <= 0L) return "The song is still being read."
+    return when (mode) {
+        TrimMode.KEEP -> when {
+            endMs - startMs < Trim.MIN_LENGTH_MS -> Notes.TRIM_SAVE_SHORT
+            startMs <= 0 && endMs >= lengthMs && !withEffects -> Notes.TRIM_SAVE_NOTHING
+            else -> null
+        }
+        TrimMode.REMOVE -> when {
+            endMs - startMs < Trim.MIN_CUT_OUT_MS && !withEffects -> Notes.TRIM_REMOVE_NOTHING
+            Trim.keptDurationMs(lengthMs, startMs, endMs, TrimMode.REMOVE) < Trim.MIN_LENGTH_MS -> Notes.TRIM_SAVE_SHORT
+            else -> null
+        }
+    }
 }
 
-internal fun canSave(lengthMs: Long, startMs: Long, endMs: Long, withEffects: Boolean, saving: Boolean): Boolean =
-    !saving && saveBlocker(lengthMs, startMs, endMs, withEffects) == null
+internal fun canSave(
+    lengthMs: Long,
+    startMs: Long,
+    endMs: Long,
+    withEffects: Boolean,
+    saving: Boolean,
+    mode: TrimMode = TrimMode.KEEP
+): Boolean = !saving && saveBlocker(lengthMs, startMs, endMs, withEffects, mode) == null
 
-/** "removes 0:12.0", or "nothing removed" while the whole song is kept. */
-internal fun removedText(lengthMs: Long, startMs: Long, endMs: Long): String {
-    val removed = lengthMs - (endMs - startMs)
-    return if (removed <= 0) "nothing removed" else "removes ${Trim.clock(removed)}"
+/** Summary of what is removed under the active [mode]. */
+internal fun removedText(lengthMs: Long, startMs: Long, endMs: Long, mode: TrimMode = TrimMode.KEEP): String {
+    val removed = Trim.removedDurationMs(lengthMs, startMs, endMs, mode)
+    return when (mode) {
+        TrimMode.KEEP -> if (removed <= 0) "nothing removed" else "removes ${Trim.clock(removed)}"
+        TrimMode.REMOVE -> if (removed <= 0) "nothing cut out" else "cuts out ${Trim.clock(removed)}"
+    }
+}
+
+/**
+ * Maps elapsed playback time ([playedMs]) from a single- or multi-segment preview
+ * back to the corresponding timestamp in the original song so the waveform playhead
+ * visibly jumps over cut-out sections.
+ */
+internal fun playheadForSegments(segments: List<LongRange>, playedMs: Long): Long? {
+    val clean = segments.filter { it.last > it.first }
+    if (clean.isEmpty()) return null
+    var remaining = playedMs.coerceAtLeast(0L)
+    for (seg in clean) {
+        val len = seg.last - seg.first
+        if (remaining <= len) return seg.first + remaining
+        remaining -= len
+    }
+    return clean.last().last
+}
+
+/** Visible waveform window `[viewStartMs..viewEndMs]` for zoom factor >= 1. */
+internal fun zoomWindow(lengthMs: Long, zoom: Float, centerMs: Long): LongRange {
+    if (lengthMs <= 0L) return 0L..0L
+    val z = zoom.coerceIn(1f, 16f)
+    if (z <= 1.01f) return 0L..lengthMs
+    val span = (lengthMs / z).toLong().coerceAtLeast(minOf(Trim.MIN_LENGTH_MS, lengthMs))
+    val half = span / 2
+    val start = (centerMs - half).coerceIn(0L, (lengthMs - span).coerceAtLeast(0L))
+    return start..(start + span).coerceAtMost(lengthMs)
+}
+
+/** Segments played around the splice point for "Hear the join" in Cut-out mode. */
+internal fun joinPreviewSegments(lengthMs: Long, startMs: Long, endMs: Long): List<LongRange> = buildList {
+    val s = startMs.coerceIn(0L, lengthMs)
+    val e = endMs.coerceIn(s, lengthMs)
+    val beforeFrom = (s - Trim.JOIN_PREVIEW_MS).coerceAtLeast(0L)
+    if (s > beforeFrom) add(beforeFrom..s)
+    val afterTo = (e + Trim.JOIN_PREVIEW_MS).coerceAtMost(lengthMs)
+    if (afterTo > e) add(e..afterTo)
 }
 
 internal enum class TrimKeyAction { PLAY, SET_START, SET_END, EARLIER, LATER, SAVE, CLOSE }
@@ -76,8 +139,8 @@ internal data class TrimBox(val x: Int, val y: Int, val w: Int, val h: Int) {
 
 internal const val TRIM_MIN_W = 560
 internal const val TRIM_MIN_H = 420
-internal const val TRIM_DEFAULT_W = 760
-internal const val TRIM_DEFAULT_H = 600
+internal const val TRIM_DEFAULT_W = 820
+internal const val TRIM_DEFAULT_H = 640
 
 /** Room the main window's side panel takes on the right, which the Trim window opens clear of. */
 private const val SIDE_PANEL_W = 360

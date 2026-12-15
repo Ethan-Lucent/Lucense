@@ -48,7 +48,16 @@ internal object EffectTrim {
      * Streams [startMs]..[endMs] of [file] through [fx] into [out] as 16-bit
      * little-endian stereo at [RATE]; returns the frames written.
      */
-    fun render(file: File, startMs: Long, endMs: Long, fx: DesktopFxState, out: OutputStream): Long {
+    fun render(file: File, startMs: Long, endMs: Long, fx: DesktopFxState, out: OutputStream): Long =
+        render(file, listOf(startMs..endMs), fx, out)
+
+    /**
+     * Streams one or more [segments] of [file] through a single continuous [EffectChain]
+     * into [out], applying a short triangular crossfade at each splice boundary.
+     */
+    fun render(file: File, segments: List<LongRange>, fx: DesktopFxState, out: OutputStream): Long {
+        val clean = segments.filter { it.last > it.first }
+        if (clean.isEmpty()) return 0L
         val chain = EffectChain(RATE).apply { use(fx) }
         var written = 0L
         val bytes = ByteArray(8192 * 4)
@@ -66,15 +75,79 @@ internal object EffectTrim {
             }
             written += samples.size / 2
         }
-        val start = startMs * RATE / 1000
-        var left = (endMs - startMs) * RATE / 1000
-        Decoder.open(file, start, RATE).use { decoder ->
-            while (left > 0) {
-                val block = decoder.read(minOf(4096L, left).toInt()) ?: break
-                left -= block.size / 2
-                write(chain.process(block))
+
+        val fadeFrames = (com.exo.musicplayer.data.audio.Trim.SPLICE_CROSSFADE_MS * RATE / 1000).toInt()
+        var pendingTail: FloatArray? = null
+
+        fun decodeSegmentFrames(range: LongRange, reserveEndFade: Boolean): FloatArray? {
+            if (!reserveEndFade) return null
+            val outBuf = java.util.ArrayList<Float>(fadeFrames * 2 + 4096)
+            val startFrame = range.first * RATE / 1000
+            var left = (range.last - range.first) * RATE / 1000
+            Decoder.open(file, startFrame, RATE).use { decoder ->
+                while (left > 0) {
+                    val block = decoder.read(minOf(4096L, left).toInt()) ?: break
+                    val frames = block.size / 2
+                    val takeFrames = minOf(frames.toLong(), left).toInt()
+                    left -= takeFrames
+                    for (idx in 0 until takeFrames * 2) outBuf.add(block[idx])
+                }
+            }
+            return outBuf.toFloatArray()
+        }
+
+        if (clean.size == 2 && fadeFrames > 0) {
+            val s0 = decodeSegmentFrames(clean[0], reserveEndFade = true) ?: FloatArray(0)
+            val s0Frames = s0.size / 2
+            val spliceCount = minOf(fadeFrames, s0Frames / 3)
+            val keep0Samples = (s0Frames - spliceCount).coerceAtLeast(0) * 2
+            if (keep0Samples > 0) {
+                write(chain.process(s0.copyOfRange(0, keep0Samples)))
+            }
+            pendingTail = s0.copyOfRange(keep0Samples, s0.size)
+
+            val startFrame1 = clean[1].first * RATE / 1000
+            var left1 = (clean[1].last - clean[1].first) * RATE / 1000
+            var fadePos = 0
+            val tailFrames = pendingTail.size / 2
+            Decoder.open(file, startFrame1, RATE).use { decoder ->
+                while (left1 > 0) {
+                    val block = decoder.read(minOf(4096L, left1).toInt()) ?: break
+                    val takeSamples = minOf(block.size.toLong(), left1 * 2).toInt()
+                    val working = block.copyOf(takeSamples)
+                    var f = 0
+                    val blockFrames = takeSamples / 2
+                    while (f < blockFrames && fadePos < tailFrames) {
+                        val alpha = (fadePos + 0.5f) / tailFrames.toFloat()
+                        val idx = f * 2
+                        val tidx = fadePos * 2
+                        working[idx] = pendingTail[tidx] * (1f - alpha) + working[idx] * alpha
+                        working[idx + 1] = pendingTail[tidx + 1] * (1f - alpha) + working[idx + 1] * alpha
+                        f++
+                        fadePos++
+                    }
+                    left1 -= blockFrames
+                    write(chain.process(working))
+                }
+            }
+            if (fadePos < tailFrames) {
+                write(chain.process(pendingTail.copyOfRange(fadePos * 2, pendingTail.size)))
+            }
+        } else {
+            for (seg in clean) {
+                val start = seg.first * RATE / 1000
+                var left = (seg.last - seg.first) * RATE / 1000
+                Decoder.open(file, start, RATE).use { decoder ->
+                    while (left > 0) {
+                        val block = decoder.read(minOf(4096L, left).toInt()) ?: break
+                        val takeSamples = minOf(block.size.toLong(), left * 2).toInt()
+                        left -= takeSamples / 2
+                        write(chain.process(if (takeSamples == block.size) block else block.copyOf(takeSamples)))
+                    }
+                }
             }
         }
+
         // Silence after the cut: a reverb's tail rings out into it, and the
         // stretcher hands over the last of the song it was still holding.
         var tail = when {

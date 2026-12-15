@@ -15,6 +15,7 @@ import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
+import com.exo.musicplayer.data.audio.TrimMode
 import com.exo.musicplayer.desktop.ui.LucenseDesktopTheme
 import com.exo.musicplayer.desktop.ui.Notes
 import com.exo.musicplayer.desktop.ui.TRIM_MIN_H
@@ -26,12 +27,15 @@ import com.exo.musicplayer.desktop.ui.canSave
 import com.exo.musicplayer.desktop.ui.clampEnd
 import com.exo.musicplayer.desktop.ui.clampStart
 import com.exo.musicplayer.desktop.ui.handleNear
+import com.exo.musicplayer.desktop.ui.joinPreviewSegments
 import com.exo.musicplayer.desktop.ui.markPosition
 import com.exo.musicplayer.desktop.ui.nudge
+import com.exo.musicplayer.desktop.ui.playheadForSegments
 import com.exo.musicplayer.desktop.ui.removedText
 import com.exo.musicplayer.desktop.ui.saveBlocker
 import com.exo.musicplayer.desktop.ui.trimKeyAction
 import com.exo.musicplayer.desktop.ui.trimPlacement
+import com.exo.musicplayer.desktop.ui.zoomWindow
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -208,5 +212,42 @@ class TrimPolishTest {
         val image = onRoot().captureToImage().toAwtImage()
         assertNotNull(image)
         javax.imageio.ImageIO.write(image, "png", File("/tmp/trim-after.png"))
+    }
+
+    @Test
+    fun removeModeValidationAndSegmentHelpersWork() {
+        // Removing 0 ms is blocked; removing the whole song leaving < 1s is blocked; removing 20s in middle saves.
+        assertEquals(Notes.TRIM_REMOVE_NOTHING, saveBlocker(song, 30_000, 30_000, withEffects = false, mode = TrimMode.REMOVE))
+        assertEquals(Notes.TRIM_SAVE_SHORT, saveBlocker(song, 0, song - 500, withEffects = false, mode = TrimMode.REMOVE))
+        assertTrue(canSave(song, 30_000, 50_000, withEffects = false, saving = false, mode = TrimMode.REMOVE))
+        assertEquals("cuts out 0:20.0", removedText(song, 30_000, 50_000, mode = TrimMode.REMOVE))
+
+        // Multi-segment playhead skips cleanly over the cut-out stretch
+        val segs = listOf(0L..10_000L, 40_000L..60_000L)
+        assertEquals(5_000L, playheadForSegments(segs, 5_000L))
+        assertEquals(42_000L, playheadForSegments(segs, 12_000L))
+        assertEquals(listOf(27_500L..30_000L, 50_000L..52_500L), joinPreviewSegments(song, 30_000L, 50_000L))
+        assertEquals(45_000L..135_000L, zoomWindow(song, 2f, 90_000L))
+    }
+
+    @Test
+    fun removeModeUiShowsJoinAndCutOutControls() = runComposeUiTest {
+        setContent {
+            LucenseDesktopTheme {
+                TrimPanel(
+                    title = "Midnight City", artist = "M83", bars = wave(), lengthMs = song, reading = false,
+                    startMs = 30_000L, endMs = 50_000L, playheadMs = 15_000L, previewing = false,
+                    effectsOn = false, effectsLabel = "", withEffects = false, saving = false, saved = null,
+                    problem = null, onStart = {}, onEnd = {}, onPlay = {}, onHearEnd = {}, onStop = {},
+                    onReset = {}, onWithEffects = {}, onSave = {}, onClose = {},
+                    mode = TrimMode.REMOVE
+                )
+            }
+        }
+        onNodeWithText("Hear the join").assertIsEnabled()
+        onNodeWithText("Play result").assertIsEnabled()
+        onNodeWithText("Play cut-out").assertIsEnabled()
+        onNodeWithText("Save as new song").assertIsEnabled()
+        onNodeWithText("cuts out 0:20.0").assertExists()
     }
 }

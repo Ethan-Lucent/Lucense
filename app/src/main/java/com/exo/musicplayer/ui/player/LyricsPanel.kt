@@ -433,7 +433,7 @@ private fun LyricsTools(
                 )
                 if (extras.onTryAnotherSource != null) {
                     RefGlassPill(
-                        label = "Try another service",
+                        label = "Next service",
                         selected = false,
                         icon = Icons.Default.SwapHoriz,
                         onClick = extras.onTryAnotherSource
@@ -442,7 +442,7 @@ private fun LyricsTools(
                 if (extras.availableProviders.size > 1 && extras.onCheckProvider != null) {
                     Box {
                         RefGlassPill(
-                            label = "Check service",
+                            label = "Service",
                             selected = serviceMenuOpen,
                             icon = Icons.Rounded.KeyboardArrowDown,
                             onClick = { serviceMenuOpen = true }
@@ -540,11 +540,10 @@ private fun SyncedLyrics(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(CircleShape)
                         .clickable(enabled = onSeekTo != null) {
                             onSeekTo?.invoke(line.timeMs)
                         }
-                        .padding(horizontal = 6.dp, vertical = 10.dp)
+                        .padding(horizontal = 8.dp, vertical = 10.dp)
                         .graphicsLayer {
                             scaleX = scale
                             scaleY = scale
