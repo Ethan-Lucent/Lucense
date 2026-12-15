@@ -84,45 +84,54 @@ fun EffectsSheet(
     val onReset = controls.onReset
     val onPickOutput = controls.onPickOutput
     val onMirrorOutputs = controls.onMirrorOutputs
-        Column(
-            modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 4.dp, vertical = 6.dp)
+    val hPad = Modifier.padding(horizontal = 20.dp)
+    Column(
+        modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(vertical = 6.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(hPad)
+                .padding(bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    Icons.Default.GraphicEq,
-                    contentDescription = null,
-                    tint = LocalUiTokens.current.accent
-                )
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    text = "Effects",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = LocalUiTokens.current.textPrimary,
-                    modifier = Modifier.weight(1f)
-                )
-                AnimatedVisibility(visible = !state.isDefault) {
-                    TextButton(onClick = onReset) {
-                        Icon(Icons.Default.Restore, null, Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Reset")
-                    }
+            Icon(
+                Icons.Default.GraphicEq,
+                contentDescription = null,
+                tint = LocalUiTokens.current.accent
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = "Effects",
+                style = MaterialTheme.typography.titleLarge,
+                color = LocalUiTokens.current.textPrimary,
+                modifier = Modifier.weight(1f)
+            )
+            AnimatedVisibility(visible = !state.isDefault) {
+                TextButton(onClick = onReset) {
+                    Icon(Icons.Default.Restore, null, Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Reset")
                 }
             }
-            SpectrumMeter(playing = playing, modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp))
+        }
+        SpectrumMeter(
+            playing = playing,
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(hPad)
+                .padding(bottom = 14.dp)
+        )
 
         Spacer(Modifier.height(4.dp))
         Text(
             "Speed, pitch, distortion, reverb and the equalizer are independent — stack them however you like.",
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = hPad
         )
 
         // Effects kept for one song, as on Windows: they come back when that
@@ -132,6 +141,7 @@ fun EffectsSheet(
             Row(
                 Modifier
                     .fillMaxWidth()
+                    .then(hPad)
                     .clip(RoundedCornerShape(12.dp))
                     .background(Color.White.copy(alpha = 0.08f))
                     .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
@@ -164,7 +174,8 @@ fun EffectsSheet(
         Text(
             "Output",
             style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold
+            fontWeight = FontWeight.SemiBold,
+            modifier = hPad
         )
         Spacer(Modifier.height(2.dp))
         Text(
@@ -176,7 +187,8 @@ fun EffectsSheet(
                 "Pinned. Tap again to go back to the system default."
             },
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = hPad
         )
         Spacer(Modifier.height(10.dp))
         outputs.forEach { output ->
@@ -188,7 +200,10 @@ fun EffectsSheet(
         }
 
         Spacer(Modifier.height(10.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier.fillMaxWidth().then(hPad),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Column(Modifier.weight(1f)) {
                 Text("Play on several at once", style = MaterialTheme.typography.bodyMedium)
                 Text(
@@ -208,11 +223,15 @@ fun EffectsSheet(
         Text(
             "Effects",
             style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold
+            fontWeight = FontWeight.SemiBold,
+            modifier = hPad
         )
         Spacer(Modifier.height(10.dp))
         Row(
-            Modifier.horizontalScroll(rememberScrollState()),
+            Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .then(hPad),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             FxPreset.entries.forEach { preset ->
@@ -230,11 +249,14 @@ fun EffectsSheet(
             // "Deep" are not self-explanatory, and the chips have no room to be.
             text = FxPreset.entries.firstOrNull { matches(state, it) }?.note ?: "Custom",
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = hPad
         )
 
         Spacer(Modifier.height(20.dp))
-        PitchMeter(semitones = state.pitchSemitones)
+        Box(modifier = Modifier.fillMaxWidth().then(hPad), contentAlignment = Alignment.Center) {
+            PitchMeter(semitones = state.pitchSemitones)
+        }
         LineSlider(
             value = state.pitchSemitones,
             onValueChange = onPitch,
@@ -242,13 +264,17 @@ fun EffectsSheet(
             // 96 stops gives quarter-semitone resolution without free-running drift.
             steps = 95,
             from = 0f,
-            description = "Pitch"
+            description = "Pitch",
+            modifier = hPad
         )
         TickRow(listOf("-12", "-6", "0", "+6", "+12"))
         LabelRow("Pitch", state.pitchLabel)
 
         Spacer(Modifier.height(18.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier.fillMaxWidth().then(hPad),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Icon(
                 Icons.Default.Speed,
                 contentDescription = null,
@@ -270,18 +296,20 @@ fun EffectsSheet(
             valueRange = AudioFxState.MIN_SPEED..AudioFxState.MAX_SPEED,
             steps = 29,
             from = 1f,
-            description = "Speed"
+            description = "Speed",
+            modifier = hPad
         )
         Text(
             text = "Tempo only — pitch stays where you set it above.",
             style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = hPad
         )
 
         Spacer(Modifier.height(20.dp))
-        Text("Distortion", style = MaterialTheme.typography.bodyMedium)
+        Text("Distortion", style = MaterialTheme.typography.bodyMedium, modifier = hPad)
         Spacer(Modifier.height(6.dp))
-        LineSlider(value = state.drive, onValueChange = onDrive, description = "Distortion")
+        LineSlider(value = state.drive, onValueChange = onDrive, description = "Distortion", modifier = hPad)
         LabelRow(
             "Drive",
             when {
@@ -294,24 +322,29 @@ fun EffectsSheet(
         Text(
             text = "Grit without getting louder: the level is evened out to what went in.",
             style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = hPad
         )
 
         // More in the same spirit: each a slider, off at the left.
         CharacterEffect.entries.forEach { effect ->
             Spacer(Modifier.height(16.dp))
-            Text(effect.label, style = MaterialTheme.typography.bodyMedium)
+            Text(effect.label, style = MaterialTheme.typography.bodyMedium, modifier = hPad)
             Spacer(Modifier.height(4.dp))
             LineSlider(
                 value = state.amount(effect),
                 onValueChange = { controls.onCharacter(effect, it) },
-                description = effect.label
+                description = effect.label,
+                modifier = hPad
             )
             LabelRow(effect.note, effect.describe(state.amount(effect)))
         }
 
         Spacer(Modifier.height(20.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier.fillMaxWidth().then(hPad),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Text(
                 "Reverb",
                 style = MaterialTheme.typography.bodyMedium,
@@ -324,7 +357,10 @@ fun EffectsSheet(
             Column {
                 Spacer(Modifier.height(6.dp))
                 Row(
-                    Modifier.horizontalScroll(rememberScrollState()),
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .then(hPad),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     ReverbRoom.entries.forEach { room ->
@@ -339,14 +375,18 @@ fun EffectsSheet(
                 LineSlider(
                     value = state.reverbAmount,
                     onValueChange = onReverbAmount,
-                    description = "Reverb amount"
+                    description = "Reverb amount",
+                    modifier = hPad
                 )
                 LabelRow("Amount", "${(state.reverbAmount * 100).roundToInt()}%")
             }
         }
 
         Spacer(Modifier.height(20.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier.fillMaxWidth().then(hPad),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Column(Modifier.weight(1f)) {
                 Text("Equalizer", style = MaterialTheme.typography.bodyMedium)
                 Text(
@@ -360,7 +400,10 @@ fun EffectsSheet(
         Spacer(Modifier.height(8.dp))
         val matchedEq = matchingEqPreset(state.eqGains)
         Row(
-            Modifier.horizontalScroll(rememberScrollState()),
+            Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .then(hPad),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             EqPreset.entries.forEach { preset ->
@@ -375,7 +418,8 @@ fun EffectsSheet(
         Text(
             text = matchedEq?.note ?: "Custom curve.",
             style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = hPad
         )
         AnimatedVisibility(visible = state.eqEnabled) {
             Column {
@@ -383,13 +427,15 @@ fun EffectsSheet(
                 Text(
                     "AutoEQ headphone profiles",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = hPad
                 )
                 Spacer(Modifier.height(6.dp))
                 androidx.compose.foundation.layout.Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                        .horizontalScroll(rememberScrollState())
+                        .then(hPad),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     com.exo.musicplayer.data.audio.AutoEqPresets.builtIn.forEach { profile ->
@@ -404,7 +450,10 @@ fun EffectsSheet(
                 }
                 Spacer(Modifier.height(6.dp))
                 ToneProcessor.LABELS.forEachIndexed { band, label ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().then(hPad),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Text(
                             label,
                             style = MaterialTheme.typography.labelMedium,
@@ -440,6 +489,7 @@ private fun OutputRow(output: AudioOutput, selected: Boolean, onClick: () -> Uni
     Row(
         Modifier
             .fillMaxWidth()
+            .padding(horizontal = 20.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(if (selected) tokens.accentSoft else tokens.elevated)
             .border(
@@ -486,7 +536,7 @@ private fun OutputRow(output: AudioOutput, selected: Boolean, onClick: () -> Uni
 @Composable
 private fun LabelRow(label: String, value: String) {
     val tokens = LocalUiTokens.current
-    Row(Modifier.fillMaxWidth()) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
         Text(
             label,
             style = MaterialTheme.typography.labelSmall,
@@ -524,7 +574,7 @@ private fun matches(state: AudioFxState, preset: FxPreset): Boolean {
  */
 @Composable
 private fun TickRow(labels: List<String>) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
         labels.forEachIndexed { index, label ->
             Text(
                 text = label,
