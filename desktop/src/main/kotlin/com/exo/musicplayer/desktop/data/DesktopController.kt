@@ -1315,6 +1315,37 @@ class DesktopController(parent: CoroutineScope) {
             settings.sidePanel = value?.name.orEmpty()
         }
 
+    private val userDisplayNameState = mutableStateOf(settings.userDisplayName)
+
+    /** User's display name for personalised greetings and profile badge. */
+    var userDisplayName: String
+        get() = userDisplayNameState.value
+        set(value) {
+            val clean = value.trim()
+            userDisplayNameState.value = clean
+            settings.userDisplayName = clean
+            if (clean.isNotEmpty()) {
+                settings.namePrompted = true
+                showNamePrompt = false
+            }
+        }
+
+    /** Shown once on launch until the user enters a name or skips. */
+    var showNamePrompt by mutableStateOf(shouldPromptForName(settings.userDisplayName, settings.namePrompted))
+
+    fun saveUserDisplayName(name: String) {
+        val clean = name.trim()
+        userDisplayNameState.value = clean
+        settings.userDisplayName = clean
+        settings.namePrompted = true
+        showNamePrompt = false
+    }
+
+    fun dismissNamePrompt() {
+        settings.namePrompted = true
+        showNamePrompt = false
+    }
+
     var accent: AccentChoice
         get() = Palette.choice
         set(value) {

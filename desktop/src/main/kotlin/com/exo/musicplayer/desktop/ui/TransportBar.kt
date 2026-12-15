@@ -193,7 +193,7 @@ internal fun TransportBar(
                 BarRight(
                     narrow = narrow,
                     panel = panel,
-                    lyricsHighlight = controller.lyricsPlain != null,
+                    lyricsHighlight = lyricsToggleHighlighted(controller.lyricsDetached, controller.lyricsFullscreen),
                     effectsHighlight = !controller.fx.isDefault,
                     showOutput = barShows(BarControl.OUTPUT, Advanced.on, outputInUse || panel == SidePanelKind.OUTPUT),
                     outputHighlight = controller.selectedOutputs.size > 1,
@@ -626,6 +626,10 @@ private fun volumeIcon(level: Float): ImageVector = when {
     else -> Icons.AutoMirrored.Filled.VolumeUp
 }
 
+/** Highlights the Lyrics toggle only when lyrics are open in a separate window. */
+internal fun lyricsToggleHighlighted(detached: Boolean, fullscreen: Boolean): Boolean =
+    detached || fullscreen
+
 /** Icon toggle that also shows accent colour when the feature is doing something. */
 @Composable
 private fun BarToggle(
@@ -644,6 +648,7 @@ private fun BarToggle(
         Motion.quick(),
         label = "bar-toggle-tint"
     )
+    val tagKey = label.lowercase().replace(' ', '-')
     Noted(label, note, iconOnly = true) {
         HitSlopBox(
             interactionSource = interaction,
@@ -658,8 +663,6 @@ private fun BarToggle(
                     .background(
                         when {
                             active -> Palette.Accent.copy(alpha = 0.18f)
-                            highlight && hovered -> Palette.Accent.copy(alpha = 0.16f)
-                            highlight -> Palette.Accent.copy(alpha = 0.10f)
                             hovered -> Palette.Hover
                             else -> Color.Transparent
                         }
@@ -667,7 +670,8 @@ private fun BarToggle(
                     .then(
                         if (active) Modifier.border(1.dp, Palette.Accent.copy(alpha = 0.34f), BAR_TOGGLE_SHAPE)
                         else Modifier
-                    ),
+                    )
+                    .testTag("bar-toggle-$tagKey"),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -676,6 +680,17 @@ private fun BarToggle(
                     modifier = Modifier.size(17.dp),
                     tint = tint
                 )
+                if (highlight && !active) {
+                    Box(
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 2.dp)
+                            .size(4.dp)
+                            .clip(CircleShape)
+                            .background(Palette.Accent)
+                            .testTag("bar-toggle-dot-$tagKey")
+                    )
+                }
             }
         }
     }

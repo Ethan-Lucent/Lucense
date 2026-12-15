@@ -44,8 +44,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.runtime.rememberUpdatedState
 import kotlinx.coroutines.delay
 import androidx.compose.material.icons.filled.ChevronRight
@@ -78,6 +80,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.exo.musicplayer.desktop.data.DesktopController
 import com.exo.musicplayer.desktop.data.DownloadEntry
+import com.exo.musicplayer.desktop.data.StoredPlaylist
 import com.exo.musicplayer.desktop.data.bulkChipText
 
 /**
@@ -92,11 +95,17 @@ internal class RailGroup(val label: String?, val pages: List<Destination>, val f
  * music, and the rarely-needed pages tucked under More. Settings sits apart
  * at the bottom. Every page is still one click (or Ctrl+K) away.
  */
+/**
+ * Primary left-sidebar items matching the streamlined Kernl desktop shell.
+ * Sub-views like Albums, Artists, Playlists, Discover, Moods and Stats live
+ * cleanly inside the Library hub tabs and the "Your playlists" quick list below.
+ */
 internal fun railGroups(): List<RailGroup> = listOf(
-    RailGroup(null, listOf(Destination.LIBRARY, Destination.ALBUMS, Destination.ARTISTS, Destination.PLAYLISTS)),
-    RailGroup("Find music", listOf(Destination.DISCOVER, Destination.IDENTIFY, Destination.DOWNLOAD)),
-    RailGroup("More", listOf(Destination.MOODS, Destination.STATS), foldable = true)
+    RailGroup(null, listOf(Destination.HOME, Destination.LIBRARY, Destination.DOWNLOAD, Destination.IDENTIFY))
 )
+
+internal fun sidebarLabel(page: Destination): String =
+    if (page == Destination.DOWNLOAD) "Downloads" else page.label
 
 @Composable
 internal fun NavigationRail(
@@ -151,7 +160,22 @@ internal fun NavigationRail(
             onSearch = { controller.openPalette() },
             onSelect = onSelect,
             onSettings = onSettings,
-            bulk = { RailBulk(controller, compact, bulkOpen, onOpenBulk) }
+            bulk = { RailBulk(controller, compact, bulkOpen, onOpenBulk) },
+            userName = controller.userDisplayName,
+            likedCount = controller.favourites.size,
+            playlists = controller.playlists,
+            onOpenLiked = {
+                controller.favouritesOnly = true
+                onSelect(Destination.LIBRARY)
+            },
+            onOpenPlaylist = { playlist ->
+                controller.show(playlist)
+                onSelect(Destination.PLAYLISTS)
+            },
+            onCreatePlaylist = {
+                controller.show(null)
+                onSelect(Destination.PLAYLISTS)
+            }
         )
     }
 }
@@ -176,9 +200,16 @@ internal fun RailColumn(
     onSettings: () -> Unit,
     bulk: @Composable () -> Unit = {},
     /** Off only to picture the rail as it was, before it had a cue. */
-    scrollCue: Boolean = true
+    scrollCue: Boolean = true,
+    showSearch: Boolean = false,
+    userName: String = "",
+    likedCount: Int = 0,
+    playlists: List<StoredPlaylist> = emptyList(),
+    onOpenLiked: () -> Unit = {},
+    onOpenPlaylist: (StoredPlaylist) -> Unit = {},
+    onCreatePlaylist: () -> Unit = {}
 ) {
-    Column(Modifier.fillMaxSize().padding(vertical = fit.top)) {
+    Column(Modifier.fillMaxSize().padding(top = fit.top, bottom = fit.bottom)) {
         Row(
             Modifier.padding(horizontal = if (compact) 25.dp else 18.dp, vertical = fit.titleGap).height(fit.titleHeight),
             verticalAlignment = Alignment.CenterVertically
@@ -186,59 +217,103 @@ internal fun RailColumn(
             Box(Modifier.size(9.dp).clip(CircleShape).background(Palette.Accent))
             if (!compact) {
                 Spacer(Modifier.width(10.dp))
-                Text("Lucense", style = MaterialTheme.typography.titleLarge, color = Palette.Text)
+                Text(
+                    "Lucense",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Palette.Text
+                )
             }
         }
 
         Spacer(Modifier.height(fit.afterTitle))
-        RailSearch(compact, fit, onSearch)
-        Spacer(Modifier.height(fit.afterSearch))
+        if (showSearch) {
+            RailSearch(compact, fit, onSearch)
+            Spacer(Modifier.height(fit.afterSearch))
+        }
         RailScroll(rememberScrollState(), Modifier.weight(1f), cue = scrollCue) {
-            railGroups().forEachIndexed { index, group ->
-                if (index > 0) RailDivider(fit)
-                // Starts as it was left, and open when you are on one of its pages or
-                // have asked for the advanced options; the heading still folds it.
-                var open by remember { mutableStateOf(moreOpen || current in group.pages || Advanced.on) }
-                if (group.foldable) {
-                    LaunchedEffect(current, Advanced.on) {
-                        if (current in group.pages || Advanced.on) open = true
-                    }
-                }
-                if (!compact && group.label != null) {
-                    if (group.foldable) {
-                        RailFold(group.label, open) {
-                            open = !open
-                            onMoreOpen(open)
-                        }
+            railGroups().forEach { group ->
+                group.pages.forEach { entry ->
+                    val selected = entry == current ||
+                        (entry == Destination.LIBRARY && current != null && current in LIBRARY_HUB_TABS)
+                    val label = sidebarLabel(entry)
+                    if (entry == Destination.DOWNLOAD) {
+                        RailItem(
+                            label = label,
+                            icon = entry.icon,
+                            selected = selected,
+                            badge = downloads.count { !it.done },
+                            shine = shineDownloads,
+                            compact = compact,
+                            pad = fit.item,
+                            note = railNote(entry)
+                        ) { onSelect(entry) }
+                        if (!compact) RailDownloads(downloads) { onSelect(Destination.DOWNLOAD) }
                     } else {
-                        RailLabel(group.label)
+                        RailItem(
+                            label = label,
+                            icon = entry.icon,
+                            selected = selected,
+                            compact = compact,
+                            pad = fit.item,
+                            note = railNote(entry)
+                        ) { onSelect(entry) }
                     }
                 }
-                // The narrow rail has no headings to fold behind, so it shows every page.
-                if (compact || !group.foldable || open) {
-                    group.pages.forEach { entry ->
-                        if (entry == Destination.DOWNLOAD) {
-                            RailItem(
-                                label = entry.label,
-                                icon = entry.icon,
-                                selected = entry == current,
-                                badge = downloads.count { !it.done },
-                                shine = shineDownloads,
-                                compact = compact,
-                                pad = fit.item,
-                                note = railNote(entry)
-                            ) { onSelect(entry) }
-                            if (!compact) RailDownloads(downloads) { onSelect(Destination.DOWNLOAD) }
-                        } else {
-                            RailItem(entry.label, entry.icon, entry == current, compact = compact, pad = fit.item, note = railNote(entry)) { onSelect(entry) }
+            }
+
+            if (!compact) {
+                RailDivider(fit)
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(start = 18.dp, end = 12.dp, top = 2.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "Your playlists",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Palette.TextFaint,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Noted("New playlist", Notes.PL_NEW, iconOnly = true) {
+                        Box(
+                            Modifier
+                                .size(24.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable(role = Role.Button, onClick = onCreatePlaylist),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Default.Add, "New playlist", Modifier.size(14.dp), tint = Palette.TextDim)
                         }
                     }
+                }
+                RailQuickPlaylistRow(
+                    title = "Liked songs",
+                    subtitle = if (likedCount > 0) "$likedCount song${if (likedCount == 1) "" else "s"}" else null,
+                    liked = true,
+                    onClick = onOpenLiked
+                )
+                playlists.forEach { playlist ->
+                    RailQuickPlaylistRow(
+                        title = playlist.name,
+                        subtitle = "${playlist.size} song${if (playlist.size == 1) "" else "s"}",
+                        liked = false,
+                        onClick = { onOpenPlaylist(playlist) }
+                    )
                 }
             }
         }
         bulk()
-        RailItem("Settings", Icons.Default.Settings, settingsOpen, compact = compact, pad = fit.item, note = Notes.RAIL_SETTINGS, onClick = onSettings)
-        Spacer(Modifier.height(fit.bottom))
+        RailDivider(fit)
+        RailSettingsFooter(
+            userName = userName,
+            selected = settingsOpen,
+            compact = compact,
+            pad = fit.item,
+            onClick = onSettings
+        )
     }
 }
 
@@ -493,6 +568,7 @@ private fun RailFold(text: String, open: Boolean, onToggle: () -> Unit) {
 
 /** The line the hover note gives for each page in the sidebar (Settings has its own, [Notes.RAIL_SETTINGS]). */
 internal fun railNote(page: Destination): String = when (page) {
+    Destination.HOME -> Notes.RAIL_HOME
     Destination.LIBRARY -> Notes.RAIL_LIBRARY
     Destination.ALBUMS -> Notes.RAIL_ALBUMS
     Destination.ARTISTS -> Notes.RAIL_ARTISTS
@@ -790,5 +866,131 @@ private fun RailSearch(compact: Boolean, fit: RailFit, onClick: () -> Unit) {
             maxLines = 1,
             softWrap = false
         )
+    }
+}
+
+@Composable
+private fun RailQuickPlaylistRow(
+    title: String,
+    subtitle: String?,
+    liked: Boolean,
+    onClick: () -> Unit
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    Row(
+        Modifier
+            .padding(horizontal = 10.dp, vertical = 1.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (hovered) Palette.Hover else Color.Transparent)
+            .hoverable(interaction)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (liked) {
+            Box(
+                Modifier
+                    .size(24.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Palette.AccentSoft),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Default.Favorite, null, Modifier.size(13.dp), tint = Palette.Accent)
+            }
+            Spacer(Modifier.width(10.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(
+                title,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (hovered) Palette.Text else Palette.TextDim,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Palette.TextFaint,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RailSettingsFooter(
+    userName: String,
+    selected: Boolean,
+    compact: Boolean,
+    pad: Dp,
+    onClick: () -> Unit
+) {
+    val clean = userName.trim()
+    if (compact || clean.isEmpty()) {
+        RailItem("Settings", Icons.Default.Settings, selected, compact = compact, pad = pad, note = Notes.RAIL_SETTINGS, onClick = onClick)
+        return
+    }
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val shape = RoundedCornerShape(9.dp)
+    val initial = clean.first().uppercaseChar().toString()
+    Noted(null, Notes.RAIL_SETTINGS) {
+        Row(
+            Modifier
+                .padding(horizontal = 10.dp, vertical = 1.dp)
+                .fillMaxWidth()
+                .clip(shape)
+                .background(
+                    when {
+                        selected -> Palette.Selected
+                        hovered -> Palette.Hover
+                        else -> Color.Transparent
+                    }
+                )
+                .then(if (selected) Modifier.border(1.dp, Palette.Accent.copy(alpha = 0.24f), shape) else Modifier)
+                .hoverable(interaction)
+                .clickable(onClick = onClick)
+                .padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                Modifier
+                    .size(24.dp)
+                    .clip(CircleShape)
+                    .background(Palette.AccentSoft)
+                    .border(1.dp, Palette.Accent.copy(alpha = 0.4f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    initial,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = Palette.Accent
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "Settings",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                    color = if (selected) Palette.SelectedText else if (hovered) Palette.Text else Palette.TextDim,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    clean,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Palette.TextFaint,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
     }
 }

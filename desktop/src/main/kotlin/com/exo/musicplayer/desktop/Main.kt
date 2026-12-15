@@ -395,10 +395,10 @@ private fun lucense(args: Array<String>) = application {
             LucenseDesktopTheme {
                 // Drawn, not laid out: when the window can't be faded as a whole, the picture is.
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = fade.contentAlpha }) {
-                    // The layout adapts down to about 920 wide (a narrower
-                    // sidebar and panel, buttons as icons); only below that is
-                    // it drawn smaller, and never under 80 %.
-                    ScaledToWindow(designWidth = 920.dp, designHeight = 600.dp, minScale = 0.8f) {
+                    // The layout adapts down to 820x500 without fractional scaling, preserving crisp
+                    // 1:1 text and hairline rendering at 1080p half-screen or tiled window sizes; only
+                    // below that is it drawn smaller, and never under 80 %.
+                    ScaledToWindow(designWidth = MAIN_DESIGN_WIDTH, designHeight = MAIN_DESIGN_HEIGHT, minScale = 0.8f) {
                         AppHost(controller)
                     }
                     // Over everything, but only along the window's edges.
@@ -578,6 +578,9 @@ private fun lucense(args: Array<String>) = application {
     }
 }
 
+internal val MAIN_DESIGN_WIDTH = 820.dp
+internal val MAIN_DESIGN_HEIGHT = 500.dp
+
 /**
  * The sizes the icon is drawn at, the same set as the installer's .ico. Below
  * 128 pixels they show the cat alone, because the wordmark can't be read that
@@ -586,7 +589,21 @@ private fun lucense(args: Array<String>) = application {
 private val ICON_SIZES = listOf(16, 20, 24, 32, 40, 48, 64, 128, 256)
 
 /** What a window shows for the moment before [EveryIconSize] takes over. */
-private const val FALLBACK_ICON = "icons/lucense-64.png"
+private const val FALLBACK_ICON = "icons/lucense-128.png"
+
+/**
+ * Orders window icon variants for the host platform.
+ *
+ * On Linux X11/XWayland, OpenJDK writes `_NET_WM_ICON` in list order and clamps
+ * entries larger than 128 px down to 128x128; placing the largest ≤128 px icon
+ * first prevents docks or window managers that read only the first entry from
+ * grabbing the blurry 16x16 icon.
+ */
+internal fun windowIconsForPlatform(icons: List<BufferedImage>, isLinux: Boolean): List<BufferedImage> {
+    if (!isLinux || icons.isEmpty()) return icons
+    val x11Fit = icons.filter { it.width <= 128 && it.height <= 128 }.ifEmpty { icons }
+    return x11Fit.sortedByDescending { maxOf(it.width, it.height) }
+}
 
 private fun loadIconSize(size: Int): BufferedImage? =
     Thread.currentThread().contextClassLoader
@@ -610,7 +627,8 @@ private val iconImages: List<BufferedImage> by lazy {
 private fun FrameWindowScope.EveryIconSize() {
     LaunchedEffect(Unit) {
         val loaded = withContext(Dispatchers.IO) { iconImages }
-        if (loaded.isNotEmpty()) window.iconImages = loaded
+        val resolved = windowIconsForPlatform(loaded, Platform.isLinux)
+        if (resolved.isNotEmpty()) window.iconImages = resolved
     }
 }
 

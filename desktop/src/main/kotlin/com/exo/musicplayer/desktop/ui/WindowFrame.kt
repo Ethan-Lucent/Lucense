@@ -2,11 +2,15 @@ package com.exo.musicplayer.desktop.ui
 
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,14 +18,21 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CropSquare
 import androidx.compose.material.icons.filled.FilterNone
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerIcon
@@ -40,6 +52,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.sun.jna.Library
 import com.sun.jna.Native
@@ -203,19 +216,41 @@ class WindowFrame(val window: Window, private val onClose: () -> Unit) {
 val LocalWindowFrame = staticCompositionLocalOf<WindowFrame?> { null }
 
 /** Height of the strip along the top. */
-val TITLE_BAR = 34.dp
+val TITLE_BAR = 42.dp
 
 /**
- * The strip along the top: drag it to move the window, double-click it to
- * maximise, and the three buttons at the right. Draws nothing of its own
- * beneath, so it sits over whatever the window shows.
+ * The strip along the top: Back/Forward navigation, an inline search trigger,
+ * a drag region to move or maximise the window, and the window caption buttons.
  */
 @Composable
-fun WindowTitleBar(modifier: Modifier = Modifier, background: Color = Color.Transparent) {
+fun WindowTitleBar(
+    modifier: Modifier = Modifier,
+    background: Color = Color.Transparent,
+    canGoBack: Boolean = false,
+    canGoForward: Boolean = false,
+    onBack: (() -> Unit)? = null,
+    onForward: (() -> Unit)? = null,
+    onSearch: (() -> Unit)? = null
+) {
     val frame = LocalWindowFrame.current
     if (com.exo.musicplayer.desktop.system.Platform.isMac) {
-        // Native macOS traffic lights, drag, double-click zoom, and fullscreen live in the transparent title bar.
-        Box(modifier.fillMaxWidth().height(TITLE_BAR).background(background))
+        Row(
+            modifier.fillMaxWidth().height(TITLE_BAR).background(background),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Spacer(Modifier.width(76.dp))
+            if (onBack != null || onForward != null) {
+                TitleNavButton(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Back", enabled = canGoBack) { onBack?.invoke() }
+                Spacer(Modifier.width(2.dp))
+                TitleNavButton(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Forward", enabled = canGoForward) { onForward?.invoke() }
+                Spacer(Modifier.width(10.dp))
+            }
+            if (onSearch != null) {
+                TitleSearchPill(onClick = onSearch, modifier = Modifier.widthIn(min = 180.dp, max = 420.dp).weight(1f, fill = false))
+            }
+            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.width(12.dp))
+        }
         return
     }
     Row(
@@ -224,15 +259,29 @@ fun WindowTitleBar(modifier: Modifier = Modifier, background: Color = Color.Tran
     ) {
         Box(
             Modifier
+                .width(12.dp)
+                .fillMaxHeight()
+                .then(if (frame != null) Modifier.dragsWindow(frame) else Modifier)
+        )
+        if (onBack != null || onForward != null) {
+            TitleNavButton(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Back", enabled = canGoBack) { onBack?.invoke() }
+            Spacer(Modifier.width(2.dp))
+            TitleNavButton(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Forward", enabled = canGoForward) { onForward?.invoke() }
+            Spacer(Modifier.width(10.dp))
+        }
+        if (onSearch != null) {
+            TitleSearchPill(onClick = onSearch, modifier = Modifier.widthIn(min = 180.dp, max = 420.dp))
+            Spacer(Modifier.width(8.dp))
+        }
+        Box(
+            Modifier
                 .weight(1f)
                 .fillMaxHeight()
                 .then(
                     if (frame != null) {
-                        // From the window's left edge: with glass the strip starts a gap in,
-                        // and that gap is the top of the window too.
                         Modifier.onGloballyPositioned { at ->
                             val strip = at.pixelBounds()
-                            frame.dragArea = Rectangle(0, strip.y, strip.x + strip.width, strip.height)
+                            frame.dragArea = Rectangle(strip.x, strip.y, strip.width, strip.height)
                         }.dragsWindow(frame)
                     } else {
                         Modifier
@@ -248,6 +297,81 @@ fun WindowTitleBar(modifier: Modifier = Modifier, background: Color = Color.Tran
             hoveredByWindows = frame?.takeIf { it.native }?.let { it.maximizeHovered || it.maximizePressed }
         ) { frame?.toggleMaximize() }
         CaptionButton(Icons.Default.Close, "Close", danger = true) { frame?.close() }
+    }
+}
+
+@Composable
+private fun TitleNavButton(
+    icon: ImageVector,
+    description: String,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val shape = RoundedCornerShape(7.dp)
+    Box(
+        Modifier
+            .size(28.dp)
+            .clip(shape)
+            .background(if (enabled && hovered) Palette.Hover else Color.Transparent)
+            .hoverable(interaction)
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            icon,
+            contentDescription = description,
+            modifier = Modifier.size(18.dp),
+            tint = when {
+                !enabled -> Palette.TextFaint.copy(alpha = 0.45f)
+                hovered -> Palette.Text
+                else -> Palette.TextDim
+            }
+        )
+    }
+}
+
+@Composable
+private fun TitleSearchPill(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        modifier
+            .height(28.dp)
+            .clip(shape)
+            .background(if (hovered) Palette.Hover else Palette.Content.copy(alpha = 0.85f))
+            .border(1.dp, if (hovered) Palette.Accent.copy(alpha = 0.35f) else Palette.Line, shape)
+            .hoverable(interaction)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Icon(Icons.Default.Search, null, Modifier.size(14.dp), tint = Palette.TextFaint)
+        Text(
+            "Search songs, artists or a link",
+            style = MaterialTheme.typography.bodySmall,
+            color = Palette.TextDim,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        Box(
+            Modifier
+                .clip(RoundedCornerShape(5.dp))
+                .background(Palette.Raised)
+                .padding(horizontal = 5.dp, vertical = 1.dp)
+        ) {
+            Text(
+                "Ctrl+K",
+                style = MaterialTheme.typography.labelSmall,
+                color = Palette.TextFaint,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
     }
 }
 

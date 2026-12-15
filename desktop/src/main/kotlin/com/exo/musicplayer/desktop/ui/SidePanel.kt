@@ -49,6 +49,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -64,6 +65,7 @@ import com.exo.musicplayer.data.audio.SpectrumAnalyser
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -158,7 +160,8 @@ fun SidePanel(
     narrow: Boolean = false,
     controller: DesktopController,
     track: DesktopTrack?,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    exiting: Boolean = false
 ) {
     val nowPlaying by controller.engine.collectNowPlaying()
     Box(
@@ -172,6 +175,7 @@ fun SidePanel(
                 }
             )
             .fillMaxHeight()
+            .clipToBounds()
             .then(
                 if (Glass.on) {
                     Modifier.glassPane(LocalGlass.current, RoundedCornerShape(Glass.PANE), Palette.Sidebar, 0.4f)
@@ -180,7 +184,7 @@ fun SidePanel(
                 }
             )
     ) {
-    if (kind == SidePanelKind.LYRICS) {
+    if (kind == SidePanelKind.LYRICS && !exiting) {
         Backdrop(
             style = controller.backdrop,
             color = Palette.Stars,
@@ -225,44 +229,45 @@ fun SidePanel(
         // The title and close button sit outside the scroll region: the
         // effects panel is taller than the window on a short display, and
         // scrolling the header away takes the way out with it.
-        Column(
-            Modifier.then(
-                // The lyrics and the queue scroll their own way; a list that
-                // scrolls inside a scrolling column is given infinite height,
-                // which is a crash rather than a layout.
+        // Keyed by kind so switching between Lyrics/Queue and scrollable panels
+        // gives each panel a clean scroll container and stops stale modifiers lingering.
+        Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
+            key(kind) {
                 if (kind == SidePanelKind.LYRICS || kind == SidePanelKind.QUEUE) {
-                    Modifier
+                    Column(Modifier.fillMaxSize()) {
+                        when (kind) {
+                            SidePanelKind.QUEUE -> QueueList(controller)
+                            SidePanelKind.LYRICS -> LyricsAtPosition(controller, track)
+                            else -> Unit
+                        }
+                    }
                 } else {
-                    Modifier.verticalScroll(rememberScrollState())
+                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                        when (kind) {
+                            SidePanelKind.EFFECTS -> EffectsControls(
+                                fx = controller.fx,
+                                dspBypass = controller.dspBypass,
+                                onDspBypass = { controller.dspBypass = it },
+                                spectrum = controller.engine.spectrum,
+                                playing = nowPlaying.playing,
+                                remembered = controller.fxRemembered,
+                                onRemember = { controller.rememberFxForCurrent() },
+                                onForget = { controller.forgetFxForCurrent() },
+                                onFx = { controller.fx = it }
+                            )
+                            SidePanelKind.OUTPUT -> OutputControls(
+                                outputs = controller.outputs,
+                                selected = controller.selectedOutputs,
+                                signalSummary = controller.compat.formatStatus().summary(),
+                                onRefresh = { controller.refreshOutputs(reopenDefaultIfPlaying = false) },
+                                onToggle = controller::toggleOutput
+                            )
+                            SidePanelKind.PARTY -> PartyPanel(controller)
+                            else -> Unit
+                        }
+                    }
                 }
-            )
-        ) {
-        when (kind) {
-            SidePanelKind.QUEUE -> QueueList(controller)
-
-            SidePanelKind.EFFECTS -> {
-                EffectsControls(
-                    fx = controller.fx,
-                    dspBypass = controller.dspBypass,
-                    onDspBypass = { controller.dspBypass = it },
-                    spectrum = controller.engine.spectrum,
-                    playing = nowPlaying.playing,
-                    remembered = controller.fxRemembered,
-                    onRemember = { controller.rememberFxForCurrent() },
-                    onForget = { controller.forgetFxForCurrent() },
-                    onFx = { controller.fx = it }
-                )
             }
-            SidePanelKind.OUTPUT -> OutputControls(
-                outputs = controller.outputs,
-                selected = controller.selectedOutputs,
-                signalSummary = controller.compat.formatStatus().summary(),
-                onRefresh = { controller.refreshOutputs(reopenDefaultIfPlaying = false) },
-                onToggle = controller::toggleOutput
-            )
-            SidePanelKind.LYRICS -> LyricsAtPosition(controller, track)
-            SidePanelKind.PARTY -> PartyPanel(controller)
-        }
         }
     }
     }
@@ -558,15 +563,13 @@ private fun Spectrum(spectrum: SpectrumAnalyser, playing: Boolean) {
     var levels by remember { mutableStateOf(FloatArray(spectrum.bands())) }
 
     DisposableEffect(spectrum) {
-        spectrum.enabled = true
-        onDispose { spectrum.enabled = false }
+        AnalyserDemand.acquire(spectrum, null)
+        onDispose { AnalyserDemand.release(spectrum, null) }
     }
 
     LaunchedEffect(spectrum) {
         val buffer = FloatArray(spectrum.bands())
         while (true) {
-            // A reactive background switches the analyser off when it goes away.
-            spectrum.enabled = true
             val now = spectrum.snapshot(buffer)
             // Only a change is drawn: an idle meter, all at nothing, redraws nothing,
             // and is looked at less often.
