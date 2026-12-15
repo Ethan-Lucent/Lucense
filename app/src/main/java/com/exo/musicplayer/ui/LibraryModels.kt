@@ -4,6 +4,7 @@ import com.exo.musicplayer.data.db.Track
 import com.exo.musicplayer.data.library.GroupKeys
 import com.exo.musicplayer.data.prefs.GroupSort
 import com.exo.musicplayer.data.prefs.LibrarySort
+import com.exo.musicplayer.data.update.Updates
 
 /** Songs gathered under one album or one artist, for the Albums and Artists views. */
 data class TrackGroup(
@@ -83,9 +84,45 @@ sealed interface UpdateState {
     data object Idle : UpdateState
     data object Checking : UpdateState
     data class UpToDate(val version: String) : UpdateState
-    data class Available(val version: String, val url: String) : UpdateState
+    data class Available(
+        val version: String,
+        val url: String,
+        val asset: Updates.Asset? = null,
+        val notes: String = ""
+    ) : UpdateState
+    data class Downloading(
+        val version: String,
+        val url: String,
+        val asset: Updates.Asset,
+        val downloadedBytes: Long,
+        val totalBytes: Long
+    ) : UpdateState {
+        val progress: Float?
+            get() = if (totalBytes > 0L) (downloadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f) else null
+    }
+    data class ReadyToInstall(
+        val version: String,
+        val url: String,
+        val apkPath: String,
+        val apkSizeBytes: Long
+    ) : UpdateState
+    data class Error(
+        val message: String,
+        val version: String? = null,
+        val url: String? = null,
+        val asset: Updates.Asset? = null
+    ) : UpdateState
     data object Failed : UpdateState
 }
+
+val UpdateState.bannerVersion: String?
+    get() = when (this) {
+        is UpdateState.Available -> version
+        is UpdateState.Downloading -> version
+        is UpdateState.ReadyToInstall -> version
+        is UpdateState.Error -> version
+        UpdateState.Idle, UpdateState.Checking, is UpdateState.UpToDate, UpdateState.Failed -> null
+    }
 
 internal object Sorting {
 

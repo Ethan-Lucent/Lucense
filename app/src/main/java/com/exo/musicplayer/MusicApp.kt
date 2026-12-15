@@ -64,6 +64,9 @@ class MusicApp : Application() {
     val youtubeCookies: com.exo.musicplayer.data.download.YouTubeCookies by lazy {
         com.exo.musicplayer.data.download.YouTubeCookies(this)
     }
+    val appUpdater: com.exo.musicplayer.data.update.AndroidAppUpdater by lazy {
+        com.exo.musicplayer.data.update.AndroidAppUpdater(this)
+    }
     /** Shared across Download, Discover, and Identify so runtime init and caches are reused. */
     val downloader: com.exo.musicplayer.data.download.YtDlpDownloader by lazy {
         com.exo.musicplayer.data.download.YtDlpDownloader(this)
@@ -147,6 +150,7 @@ class MusicApp : Application() {
             // preview or download doesn't stall unpacking binaries, and refresh stale
             // yt-dlp silently in the background instead of blocking a download.
             launch(Dispatchers.IO) {
+                appUpdater.cleanupStaleApks(BuildConfig.VERSION_NAME)
                 if (downloader.ensureReady() && downloader.stale) {
                     downloader.updateIfStale()
                 }

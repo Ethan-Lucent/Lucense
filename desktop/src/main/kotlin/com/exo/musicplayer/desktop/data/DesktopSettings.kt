@@ -600,6 +600,28 @@ class DesktopSettings(
         get() = prefs.getBoolean(KEY_NAME_PROMPTED, false)
         set(value) = prefs.putBoolean(KEY_NAME_PROMPTED, value)
 
+    /** Seasonal Christmas theme in December through Jan 5; optional so the user can turn it off anytime. */
+    var christmasThemeEnabled: Boolean
+        get() = prefs.getBoolean(KEY_CHRISTMAS_THEME, true)
+        set(value) = prefs.putBoolean(KEY_CHRISTMAS_THEME, value)
+
+    /** Verifies Discover artists against library tracks and filters out AI/homonym spam releases. */
+    var discoverArtistSafeguard: Boolean
+        get() = prefs.getBoolean(KEY_DISCOVER_SAFEGUARD, true)
+        set(value) = prefs.putBoolean(KEY_DISCOVER_SAFEGUARD, value)
+
+    /** Artist keys manually hidden by the user from Discover's "New from your artists" feed. */
+    var discoverHiddenArtists: Set<String>
+        get() = prefs.get(KEY_DISCOVER_HIDDEN_ARTISTS, "")
+            .split('\n')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .toSet()
+        set(value) = prefs.put(
+            KEY_DISCOVER_HIDDEN_ARTISTS,
+            value.map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString("\n")
+        )
+
     /** Every setting as it stands, for writing into a backup. */
     fun all(): Map<String, String> = runCatching {
         prefs.keys().associateWith { prefs.get(it, "") }
@@ -754,6 +776,9 @@ class DesktopSettings(
         const val KEY_GRAPHICS_RENDERER = "graphics_renderer"
         const val KEY_USER_NAME = "user_display_name"
         const val KEY_NAME_PROMPTED = "user_name_prompted"
+        const val KEY_CHRISTMAS_THEME = "christmas_theme_enabled"
+        const val KEY_DISCOVER_SAFEGUARD = "discover_artist_safeguard"
+        const val KEY_DISCOVER_HIDDEN_ARTISTS = "discover_hidden_artists"
     }
 }
 

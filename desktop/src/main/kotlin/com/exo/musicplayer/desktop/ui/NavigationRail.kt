@@ -74,7 +74,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.foundation.Image
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -96,12 +100,22 @@ internal class RailGroup(val label: String?, val pages: List<Destination>, val f
  * at the bottom. Every page is still one click (or Ctrl+K) away.
  */
 /**
- * Primary left-sidebar items matching the streamlined Kernl desktop shell.
- * Sub-views like Albums, Artists, Playlists, Discover, Moods and Stats live
- * cleanly inside the Library hub tabs and the "Your playlists" quick list below.
+ * Primary left-sidebar items: Home, Library, Discover, Downloads, Identify, Stats.
+ * Albums, Artists, Playlists live in the Library hub tabs and "Your playlists" quick list;
+ * Moods lives inside Stats.
  */
 internal fun railGroups(): List<RailGroup> = listOf(
-    RailGroup(null, listOf(Destination.HOME, Destination.LIBRARY, Destination.DOWNLOAD, Destination.IDENTIFY))
+    RailGroup(
+        null,
+        listOf(
+            Destination.HOME,
+            Destination.LIBRARY,
+            Destination.DISCOVER,
+            Destination.DOWNLOAD,
+            Destination.IDENTIFY,
+            Destination.STATS
+        )
+    )
 )
 
 internal fun sidebarLabel(page: Destination): String =
@@ -113,8 +127,21 @@ internal fun NavigationRail(
     compact: Boolean,
     current: Destination?,
     settingsOpen: Boolean,
+    likedOnlyActive: Boolean = false,
     onSelect: (Destination) -> Unit,
+    onOpenLiked: () -> Unit = {
+        controller.favouritesOnly = true
+        onSelect(Destination.LIBRARY)
+    },
     onSettings: () -> Unit,
+    onOpenPlaylist: (StoredPlaylist) -> Unit = { playlist ->
+        controller.show(playlist)
+        onSelect(Destination.PLAYLISTS)
+    },
+    onCreatePlaylist: () -> Unit = {
+        controller.show(null)
+        onSelect(Destination.PLAYLISTS)
+    },
     /** Whether the Bulk tools dialog is showing (it shows the progress itself, so no chip). */
     bulkOpen: Boolean = false,
     onOpenBulk: () -> Unit = {}
@@ -162,20 +189,13 @@ internal fun NavigationRail(
             onSettings = onSettings,
             bulk = { RailBulk(controller, compact, bulkOpen, onOpenBulk) },
             userName = controller.userDisplayName,
+            userAvatar = controller.userAvatar,
             likedCount = controller.favourites.size,
+            likedOnlyActive = likedOnlyActive,
             playlists = controller.playlists,
-            onOpenLiked = {
-                controller.favouritesOnly = true
-                onSelect(Destination.LIBRARY)
-            },
-            onOpenPlaylist = { playlist ->
-                controller.show(playlist)
-                onSelect(Destination.PLAYLISTS)
-            },
-            onCreatePlaylist = {
-                controller.show(null)
-                onSelect(Destination.PLAYLISTS)
-            }
+            onOpenLiked = onOpenLiked,
+            onOpenPlaylist = onOpenPlaylist,
+            onCreatePlaylist = onCreatePlaylist
         )
     }
 }
@@ -203,7 +223,9 @@ internal fun RailColumn(
     scrollCue: Boolean = true,
     showSearch: Boolean = false,
     userName: String = "",
+    userAvatar: ImageBitmap? = null,
     likedCount: Int = 0,
+    likedOnlyActive: Boolean = false,
     playlists: List<StoredPlaylist> = emptyList(),
     onOpenLiked: () -> Unit = {},
     onOpenPlaylist: (StoredPlaylist) -> Unit = {},
@@ -234,8 +256,12 @@ internal fun RailColumn(
         RailScroll(rememberScrollState(), Modifier.weight(1f), cue = scrollCue) {
             railGroups().forEach { group ->
                 group.pages.forEach { entry ->
-                    val selected = entry == current ||
-                        (entry == Destination.LIBRARY && current != null && current in LIBRARY_HUB_TABS)
+                    val selected = when (entry) {
+                        Destination.LIBRARY -> current != null && current in LIBRARY_HUB_TABS &&
+                            !(current == Destination.LIBRARY && likedOnlyActive)
+                        Destination.STATS -> current != null && current in STATS_HUB_TABS
+                        else -> entry == current
+                    }
                     val label = sidebarLabel(entry)
                     if (entry == Destination.DOWNLOAD) {
                         RailItem(
@@ -293,6 +319,7 @@ internal fun RailColumn(
                     title = "Liked songs",
                     subtitle = if (likedCount > 0) "$likedCount song${if (likedCount == 1) "" else "s"}" else null,
                     liked = true,
+                    selected = current == Destination.LIBRARY && likedOnlyActive,
                     onClick = onOpenLiked
                 )
                 playlists.forEach { playlist ->
@@ -309,6 +336,7 @@ internal fun RailColumn(
         RailDivider(fit)
         RailSettingsFooter(
             userName = userName,
+            userAvatar = userAvatar,
             selected = settingsOpen,
             compact = compact,
             pad = fit.item,
@@ -870,20 +898,72 @@ private fun RailSearch(compact: Boolean, fit: RailFit, onClick: () -> Unit) {
 }
 
 @Composable
+internal fun UserAvatar(
+    bitmap: ImageBitmap?,
+    name: String,
+    size: Dp,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(Palette.AccentSoft)
+            .border(1.dp, Palette.Accent.copy(alpha = 0.42f), CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        if (bitmap != null) {
+            Image(
+                bitmap = bitmap,
+                contentDescription = name.ifBlank { "Profile photo" },
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            val initial = name.trim().firstOrNull()?.uppercaseChar()
+            if (initial != null) {
+                Text(
+                    initial.toString(),
+                    style = if (size >= 40.dp) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = Palette.Accent
+                )
+            } else {
+                Icon(
+                    Icons.Default.Person,
+                    contentDescription = null,
+                    modifier = Modifier.size((size.value * 0.52f).dp),
+                    tint = Palette.Accent
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun RailQuickPlaylistRow(
     title: String,
     subtitle: String?,
     liked: Boolean,
+    selected: Boolean = false,
     onClick: () -> Unit
 ) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
+    val shape = RoundedCornerShape(8.dp)
     Row(
         Modifier
             .padding(horizontal = 10.dp, vertical = 1.dp)
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (hovered) Palette.Hover else Color.Transparent)
+            .clip(shape)
+            .background(
+                when {
+                    selected -> Palette.Selected
+                    hovered -> Palette.Hover
+                    else -> Color.Transparent
+                }
+            )
+            .then(if (selected) Modifier.border(1.dp, Palette.SelectedBorder, shape) else Modifier)
             .hoverable(interaction)
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 6.dp),
@@ -894,10 +974,15 @@ private fun RailQuickPlaylistRow(
                 Modifier
                     .size(24.dp)
                     .clip(RoundedCornerShape(6.dp))
-                    .background(Palette.AccentSoft),
+                    .background(if (selected) Palette.Accent else Palette.AccentSoft),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Default.Favorite, null, Modifier.size(13.dp), tint = Palette.Accent)
+                Icon(
+                    Icons.Default.Favorite,
+                    null,
+                    Modifier.size(13.dp),
+                    tint = if (selected) Palette.OnAccent else Palette.Accent
+                )
             }
             Spacer(Modifier.width(10.dp))
         }
@@ -905,7 +990,8 @@ private fun RailQuickPlaylistRow(
             Text(
                 title,
                 style = MaterialTheme.typography.bodySmall,
-                color = if (hovered) Palette.Text else Palette.TextDim,
+                fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                color = if (selected) Palette.SelectedText else if (hovered) Palette.Text else Palette.TextDim,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -925,70 +1011,60 @@ private fun RailQuickPlaylistRow(
 @Composable
 private fun RailSettingsFooter(
     userName: String,
+    userAvatar: ImageBitmap?,
     selected: Boolean,
     compact: Boolean,
     pad: Dp,
     onClick: () -> Unit
 ) {
     val clean = userName.trim()
-    if (compact || clean.isEmpty()) {
-        RailItem("Settings", Icons.Default.Settings, selected, compact = compact, pad = pad, note = Notes.RAIL_SETTINGS, onClick = onClick)
+    if (compact) {
+        RailItem("Settings", Icons.Default.Settings, selected, compact = true, pad = pad, note = Notes.RAIL_SETTINGS, onClick = onClick)
         return
     }
-    val interaction = remember { MutableInteractionSource() }
-    val hovered by interaction.collectIsHoveredAsState()
-    val shape = RoundedCornerShape(9.dp)
-    val initial = clean.first().uppercaseChar().toString()
-    Noted(null, Notes.RAIL_SETTINGS) {
-        Row(
-            Modifier
-                .padding(horizontal = 10.dp, vertical = 1.dp)
-                .fillMaxWidth()
-                .clip(shape)
-                .background(
-                    when {
-                        selected -> Palette.Selected
-                        hovered -> Palette.Hover
-                        else -> Color.Transparent
-                    }
-                )
-                .then(if (selected) Modifier.border(1.dp, Palette.Accent.copy(alpha = 0.24f), shape) else Modifier)
-                .hoverable(interaction)
-                .clickable(onClick = onClick)
-                .padding(horizontal = 10.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+    val gearInteraction = remember { MutableInteractionSource() }
+    val gearHovered by gearInteraction.collectIsHoveredAsState()
+    val gearShape = RoundedCornerShape(8.dp)
+    Row(
+        Modifier
+            .padding(horizontal = 12.dp, vertical = (pad - 1.dp).coerceAtLeast(3.dp))
+            .fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        UserAvatar(bitmap = userAvatar, name = clean, size = 28.dp)
+        Spacer(Modifier.width(10.dp))
+        Text(
+            clean.ifEmpty { "Profile" },
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium,
+            color = Palette.Text,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        Spacer(Modifier.width(6.dp))
+        Noted("Settings", Notes.RAIL_SETTINGS) {
             Box(
                 Modifier
-                    .size(24.dp)
-                    .clip(CircleShape)
-                    .background(Palette.AccentSoft)
-                    .border(1.dp, Palette.Accent.copy(alpha = 0.4f), CircleShape),
+                    .size(32.dp)
+                    .clip(gearShape)
+                    .background(
+                        when {
+                            selected -> Palette.Selected
+                            gearHovered -> Palette.Hover
+                            else -> Color.Transparent
+                        }
+                    )
+                    .then(if (selected) Modifier.border(1.dp, Palette.SelectedBorder, gearShape) else Modifier)
+                    .hoverable(gearInteraction)
+                    .clickable(onClick = onClick),
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    initial,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = Palette.Accent
-                )
-            }
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    "Settings",
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
-                    color = if (selected) Palette.SelectedText else if (hovered) Palette.Text else Palette.TextDim,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    clean,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Palette.TextFaint,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                Icon(
+                    Icons.Default.Settings,
+                    contentDescription = "Settings",
+                    modifier = Modifier.size(18.dp),
+                    tint = if (selected) Palette.SelectedText else if (gearHovered) Palette.Text else Palette.TextDim
                 )
             }
         }

@@ -1,11 +1,13 @@
 package com.exo.musicplayer.data.prefs
 
-import com.exo.musicplayer.data.ProviderNotes
 import android.content.Context
+import android.net.Uri
+import com.exo.musicplayer.data.ProviderNotes
 import com.exo.musicplayer.data.lyrics.LyricsTerm
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.io.File
 
 /** How the song list is ordered. The same nine, in the same directions, as on Windows. */
 enum class LibrarySort(val label: String) {
@@ -60,7 +62,8 @@ enum class GroupSort(val label: String, val albums: Boolean = true, val artists:
  */
 class AppPrefs(context: Context) {
 
-    private val prefs = context.applicationContext.getSharedPreferences("lucense", Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences("lucense", Context.MODE_PRIVATE)
 
     private val _sort = MutableStateFlow(LibrarySort.of(prefs.getString(KEY_SORT, null)))
     val sort: StateFlow<LibrarySort> = _sort.asStateFlow()
@@ -214,6 +217,12 @@ class AppPrefs(context: Context) {
     fun setSkippedUpdateVersion(value: String) =
         put(_skippedUpdateVersion, value) { putString(KEY_SKIPPED_UPDATE, value) }
 
+    /** Whether Lucense quietly downloads and verifies new APKs on unmetered Wi-Fi. */
+    private val _autoDownloadUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_DOWNLOAD_UPDATES, true))
+    val autoDownloadUpdates: StateFlow<Boolean> = _autoDownloadUpdates.asStateFlow()
+    fun setAutoDownloadUpdates(value: Boolean) =
+        put(_autoDownloadUpdates, value) { putBoolean(KEY_AUTO_DOWNLOAD_UPDATES, value) }
+
     /** Whether we already ran the startup storage/audio permission prompt once. */
     private val _storagePermissionAsked = MutableStateFlow(prefs.getBoolean(KEY_STORAGE_ASKED, false))
     val storagePermissionAsked: StateFlow<Boolean> = _storagePermissionAsked.asStateFlow()
@@ -224,6 +233,72 @@ class AppPrefs(context: Context) {
     val autoScanDownloads: StateFlow<Boolean> = _autoScanDownloads.asStateFlow()
     fun setAutoScanDownloads(value: Boolean) =
         put(_autoScanDownloads, value) { putBoolean(KEY_AUTO_SCAN_DOWNLOADS, value) }
+
+    /** Personalised name shown on Home ("Good morning, <name>") and optional first-launch prompt flag. */
+    private val _userDisplayName = MutableStateFlow(prefs.getString(KEY_USER_DISPLAY_NAME, null).orEmpty())
+    val userDisplayName: StateFlow<String> = _userDisplayName.asStateFlow()
+    fun setUserDisplayName(value: String) {
+        val clean = value.trim().take(48)
+        put(_userDisplayName, clean) { putString(KEY_USER_DISPLAY_NAME, clean) }
+    }
+
+    private val _namePrompted = MutableStateFlow(prefs.getBoolean(KEY_NAME_PROMPTED, false))
+    val namePrompted: StateFlow<Boolean> = _namePrompted.asStateFlow()
+    fun markNamePrompted() = put(_namePrompted, true) { putBoolean(KEY_NAME_PROMPTED, true) }
+
+    /** Optional user profile picture stored in app-private filesDir, version-stamped for cache busting. */
+    val userAvatarFile: File get() = File(appContext.filesDir, "profile-avatar.img")
+    private val _userAvatarVersion = MutableStateFlow(prefs.getLong(KEY_USER_AVATAR, 0L))
+    val userAvatarVersion: StateFlow<Long> = _userAvatarVersion.asStateFlow()
+
+    fun setUserAvatar(uri: Uri) {
+        Thread {
+            val tmp = File(appContext.filesDir, "profile-avatar.tmp")
+            val copied = runCatching {
+                appContext.contentResolver.openInputStream(uri)?.use { input ->
+                    tmp.outputStream().use { input.copyTo(it) }
+                    true
+                } ?: false
+            }.getOrDefault(false)
+            if (copied) {
+                if (!tmp.renameTo(userAvatarFile)) {
+                    runCatching { tmp.copyTo(userAvatarFile, overwrite = true) }
+                    runCatching { tmp.delete() }
+                }
+                val stamp = System.currentTimeMillis()
+                put(_userAvatarVersion, stamp) { putLong(KEY_USER_AVATAR, stamp) }
+            } else {
+                runCatching { tmp.delete() }
+            }
+        }.apply { isDaemon = true }.start()
+    }
+
+    fun clearUserAvatar() {
+        Thread { runCatching { userAvatarFile.delete() } }.apply { isDaemon = true }.start()
+        put(_userAvatarVersion, 0L) { remove(KEY_USER_AVATAR) }
+    }
+
+    /** Filters mismatched/AI-spam releases sharing an artist name in Discover's New from your artists. */
+    private val _discoverArtistSafeguard = MutableStateFlow(prefs.getBoolean(KEY_DISCOVER_ARTIST_SAFEGUARD, true))
+    val discoverArtistSafeguard: StateFlow<Boolean> = _discoverArtistSafeguard.asStateFlow()
+    fun setDiscoverArtistSafeguard(enabled: Boolean) =
+        put(_discoverArtistSafeguard, enabled) { putBoolean(KEY_DISCOVER_ARTIST_SAFEGUARD, enabled) }
+
+    /** Normalised artist keys hidden by the user from Discover's Fresh Releases feed. */
+    private val _discoverHiddenArtists = MutableStateFlow(
+        prefs.getStringSet(KEY_DISCOVER_HIDDEN_ARTISTS, emptySet())?.toSet() ?: emptySet()
+    )
+    val discoverHiddenArtists: StateFlow<Set<String>> = _discoverHiddenArtists.asStateFlow()
+
+    fun hideDiscoverArtist(key: String) {
+        val clean = key.trim().lowercase()
+        if (clean.isEmpty()) return
+        val next = _discoverHiddenArtists.value + clean
+        put(_discoverHiddenArtists, next) { putStringSet(KEY_DISCOVER_HIDDEN_ARTISTS, next) }
+    }
+
+    fun clearHiddenDiscoverArtists() =
+        put(_discoverHiddenArtists, emptySet()) { remove(KEY_DISCOVER_HIDDEN_ARTISTS) }
 
     private inline fun <T> put(
         flow: MutableStateFlow<T>,
@@ -264,7 +339,13 @@ class AppPrefs(context: Context) {
         const val KEY_ADVANCED_MODE = "advanced_mode"
         const val KEY_UPDATE_NOTICE = "update_notice"
         const val KEY_SKIPPED_UPDATE = "skipped_update_version"
+        const val KEY_AUTO_DOWNLOAD_UPDATES = "auto_download_updates"
         const val KEY_STORAGE_ASKED = "storage_permission_asked"
         const val KEY_AUTO_SCAN_DOWNLOADS = "auto_scan_downloads"
+        const val KEY_USER_DISPLAY_NAME = "user_display_name"
+        const val KEY_NAME_PROMPTED = "name_prompted"
+        const val KEY_USER_AVATAR = "user_avatar_version"
+        const val KEY_DISCOVER_ARTIST_SAFEGUARD = "discover_artist_safeguard"
+        const val KEY_DISCOVER_HIDDEN_ARTISTS = "discover_hidden_artists"
     }
 }

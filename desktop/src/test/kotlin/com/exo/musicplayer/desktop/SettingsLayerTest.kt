@@ -4,6 +4,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MusicNote
 import com.exo.musicplayer.desktop.ui.Destination
 import com.exo.musicplayer.desktop.ui.LIBRARY_HUB_TABS
+import com.exo.musicplayer.desktop.ui.STATS_HUB_TABS
 import com.exo.musicplayer.desktop.ui.PaletteItem
 import com.exo.musicplayer.desktop.ui.PaletteSearch
 import com.exo.musicplayer.desktop.ui.PaletteSection
@@ -52,11 +53,13 @@ class SettingsLayerTest {
         val advanced = settingsIndex.filter { it.advanced }.map { it.label }
         listOf("Output sample rate", "Proxy", "Lyrics search", "Lyrics services", "Cover art services", "Edit colours", "Logs")
             .forEach { assertTrue(it in advanced, it) }
-        listOf("Crossfade", "Music folders", "Media keys", "Backups", "Show advanced options", "Your name")
+        listOf("Crossfade", "Music folders", "Media keys", "Backups", "Show advanced options", "Your name", "Christmas theme (seasonal)", "Discover artist safeguard")
             .forEach { name -> assertFalse(settingsIndex.first { it.label == name }.advanced, name) }
         val profile = findSettings("name").first { it.label == "Your name" }
         assertEquals(SettingsTab.APPEARANCE, profile.tab)
         assertFalse(profile.advanced)
+        val safeguard = findSettings("safeguard").first { it.label == "Discover artist safeguard" }
+        assertEquals(SettingsTab.LIBRARY, safeguard.tab)
     }
 
     @Test
@@ -64,13 +67,20 @@ class SettingsLayerTest {
         val groups = railGroups()
         assertEquals(listOf<String?>(null), groups.map { it.label })
         assertEquals(
-            listOf(Destination.HOME, Destination.LIBRARY, Destination.DOWNLOAD, Destination.IDENTIFY),
+            listOf(
+                Destination.HOME,
+                Destination.LIBRARY,
+                Destination.DISCOVER,
+                Destination.DOWNLOAD,
+                Destination.IDENTIFY,
+                Destination.STATS
+            ),
             groups[0].pages
         )
         assertEquals("Downloads", sidebarLabel(Destination.DOWNLOAD))
         assertEquals("Home", sidebarLabel(Destination.HOME))
-        // Every destination remains reachable across the sidebar + Library hub tabs.
-        assertEquals(Destination.entries.toSet(), (groups.flatMap { it.pages } + LIBRARY_HUB_TABS).toSet())
+        // Every destination remains reachable across the sidebar + Library/Stats hub tabs.
+        assertEquals(Destination.entries.toSet(), (groups.flatMap { it.pages } + LIBRARY_HUB_TABS + STATS_HUB_TABS).toSet())
     }
 
     private fun action(title: String) = PaletteItem(PaletteSection.ACTIONS, title, icon = Icons.Default.MusicNote)

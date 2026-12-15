@@ -22,6 +22,9 @@ sealed interface DiscoverPage {
     data class Artist(val artist: DiscoverArtist) : DiscoverPage
     data class Release(val release: DiscoverRelease) : DiscoverPage
     data object Charts : DiscoverPage
+    data object SimilarArtists : DiscoverPage
+    data object FreshReleases : DiscoverPage
+    data object RecommendedGenres : DiscoverPage
 }
 
 /** The two halves of Discover's first page. */
@@ -78,6 +81,9 @@ data class HomeState(
     /** Artists like the library's that aren't in it. */
     val similar: List<DiscoverArtist> = emptyList(),
     val similarBusy: Boolean = false,
+    /** Genres related to the library's own genres that the user doesn't have yet. */
+    val recommendedGenres: List<String> = emptyList(),
+    val recommendedGenresBusy: Boolean = false,
     /** Deezer couldn't be reached, so nothing above could be looked up. */
     val unreachable: Boolean = false,
     val looked: Boolean = false
@@ -175,6 +181,48 @@ class DiscoverBrowser(private val scope: CoroutineScope, private val discovery: 
 
     private var songs: List<LibrarySong> = emptyList()
     private var libraryJob: Job? = null
+    private var artistSafeguard: Boolean = true
+    private var hiddenArtistKeys: Set<String> = emptySet()
+
+    /** Updates AI/homonym artist safeguard and hidden artist filters; refreshes Home only when needed. */
+    fun setSafeguard(enabled: Boolean, hiddenArtists: Set<String> = hiddenArtistKeys) {
+        val safeguardChanged = artistSafeguard != enabled
+        val unhidAny = (hiddenArtistKeys - hiddenArtists).isNotEmpty()
+        val hidMore = (hiddenArtists - hiddenArtistKeys).isNotEmpty()
+        artistSafeguard = enabled
+        hiddenArtistKeys = hiddenArtists
+        if (enabled || hidMore) {
+            val owned = songs.map { Discovery.titleKey(it.title) }.toHashSet()
+            _home.update { state ->
+                state.copy(
+                    fresh = Discovery.filterSafeguardReleases(
+                        releases = state.fresh,
+                        hiddenArtistKeys = hiddenArtists,
+                        libraryTitles = owned,
+                        safeguard = enabled
+                    )
+                )
+            }
+        }
+        if (opened && (safeguardChanged || unhidAny)) loadHome()
+    }
+
+    /** Immediately hides releases from one mismatched artist id/name from the Home feed. */
+    fun hideArtistFromFresh(artistId: Long?, artistName: String) {
+        val key = Discovery.hiddenKey(artistId, artistName)
+        hiddenArtistKeys = hiddenArtistKeys + key
+        val owned = songs.map { Discovery.titleKey(it.title) }.toHashSet()
+        _home.update { state ->
+            state.copy(
+                fresh = Discovery.filterSafeguardReleases(
+                    releases = state.fresh,
+                    hiddenArtistKeys = hiddenArtistKeys,
+                    libraryTitles = owned,
+                    safeguard = artistSafeguard
+                )
+            )
+        }
+    }
 
     /**
      * The library as it is now; called again whenever it changes. What
@@ -200,7 +248,7 @@ class DiscoverBrowser(private val scope: CoroutineScope, private val discovery: 
                 LibraryView(
                     artists = Discovery.rankArtists(library.map { it.artist }),
                     titles = titles,
-                    genres = tagged.entries.sortedByDescending { it.value }.take(16).map { it.key }
+                    genres = tagged.entries.sortedByDescending { it.value }.map { it.key }
                 )
             }
             libraryRead.value = true
@@ -223,7 +271,17 @@ class DiscoverBrowser(private val scope: CoroutineScope, private val discovery: 
             _genresFailed.value = all.isEmpty()
             // "Your genres" are the library's that are genres here too, so
             // they can only be told once this list has arrived.
-            if (all.isNotEmpty() && libraryRead.value) setLibrary(songs)
+            if (all.isNotEmpty() && libraryRead.value) {
+                setLibrary(songs)
+                libraryJob?.join()
+                val homeNow = _home.value
+                val libGenres = _library.value.genres
+                if (homeNow.looked && !homeNow.recommendedGenresBusy && homeNow.recommendedGenres.isEmpty() && libGenres.isNotEmpty()) {
+                    _home.update { it.copy(recommendedGenresBusy = true) }
+                    val recGenres = discovery.recommendedGenres(libGenres, homeNow.similar)
+                    _home.update { it.copy(recommendedGenres = recGenres, recommendedGenresBusy = false) }
+                }
+            }
         }
     }
 
@@ -234,12 +292,27 @@ class DiscoverBrowser(private val scope: CoroutineScope, private val discovery: 
             // The first library snapshot arrives a moment after the page does.
             libraryRead.first { it }
             val artists = _library.value.artists
+            val snapshotSongs = songs
             if (artists.isEmpty()) {
                 _home.value = HomeState(looked = true)
                 return@launch
             }
-            _home.update { it.copy(freshBusy = true, similarBusy = true, unreachable = false, freshDone = 0, freshOf = 0) }
-            val fresh = discovery.newFrom(artists) { found, done, of ->
+            _home.update {
+                it.copy(
+                    freshBusy = true,
+                    similarBusy = true,
+                    recommendedGenresBusy = true,
+                    unreachable = false,
+                    freshDone = 0,
+                    freshOf = 0
+                )
+            }
+            val fresh = discovery.newFrom(
+                libraryArtists = artists,
+                librarySongs = snapshotSongs,
+                safeguard = artistSafeguard,
+                hiddenArtistKeys = hiddenArtistKeys
+            ) { found, done, of ->
                 _home.update { it.copy(fresh = found, freshDone = done, freshOf = of) }
             }
             // Nothing at all usually means nothing could be asked, not that
@@ -251,6 +324,9 @@ class DiscoverBrowser(private val scope: CoroutineScope, private val discovery: 
             _home.update { it.copy(fresh = fresh, freshBusy = false, looked = true) }
             val similar = discovery.similarTo(artists)
             _home.update { it.copy(similar = similar, similarBusy = false) }
+            val currentLibraryGenres = _library.value.genres
+            val recGenres = discovery.recommendedGenres(currentLibraryGenres, similar)
+            _home.update { it.copy(recommendedGenres = recGenres, recommendedGenresBusy = false) }
         }
     }
 
@@ -258,7 +334,7 @@ class DiscoverBrowser(private val scope: CoroutineScope, private val discovery: 
     fun refresh() {
         if (_genres.value.isEmpty()) loadGenres()
         when (val page = _stack.value.last()) {
-            DiscoverPage.Home -> loadHome()
+            DiscoverPage.Home, DiscoverPage.SimilarArtists, DiscoverPage.FreshReleases, DiscoverPage.RecommendedGenres -> loadHome()
             is DiscoverPage.Genres -> Unit
             is DiscoverPage.Genre -> loadGenre(page.name)
             is DiscoverPage.Artist -> loadArtist(page.artist)
@@ -343,6 +419,12 @@ class DiscoverBrowser(private val scope: CoroutineScope, private val discovery: 
         push(DiscoverPage.Charts)
         if (_chart.value.tracks.isEmpty()) loadChart(_chart.value.genreId)
     }
+
+    fun openSimilarArtists() = push(DiscoverPage.SimilarArtists)
+
+    fun openFreshReleases() = push(DiscoverPage.FreshReleases)
+
+    fun openRecommendedGenres() = push(DiscoverPage.RecommendedGenres)
 
     // ---- Genres --------------------------------------------------------------------
 

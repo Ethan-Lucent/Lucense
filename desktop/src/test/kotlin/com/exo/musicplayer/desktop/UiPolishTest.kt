@@ -133,8 +133,8 @@ class UiPolishTest {
         }
         // Settings stays inside the rail, under the last page.
         compact = false; h = 489.dp; waitForIdle()
-        assertTrue(onNodeWithText("Settings").getBoundsInRoot().bottom <= 489.dp)
-        assertTrue(onNodeWithText("Identify").getBoundsInRoot().bottom <= onNodeWithText("Settings").getBoundsInRoot().top)
+        assertTrue(onNodeWithContentDescription("Settings").getBoundsInRoot().bottom <= 489.dp)
+        assertTrue(onNodeWithText("Identify").getBoundsInRoot().bottom <= onNodeWithContentDescription("Settings").getBoundsInRoot().top)
     }
 
     /** Too short even when tight: the thumb shows, and the wheel scrolls the pages from anywhere over the rail. */

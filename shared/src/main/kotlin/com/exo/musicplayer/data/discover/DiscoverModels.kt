@@ -33,7 +33,8 @@ data class DiscoverRelease(
     val date: String,
     /** "single", "album" or "ep". */
     val kind: String,
-    val coverUrl: String?
+    val coverUrl: String?,
+    val artistId: Long? = null
 )
 
 /** One genre: who plays it, and which genres sit next to it. */

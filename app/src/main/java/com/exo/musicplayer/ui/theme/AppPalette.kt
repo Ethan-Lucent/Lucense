@@ -489,6 +489,17 @@ enum class AppPalette(
         dark = schemeFrom(ThemeSpec("IVORY_DARK", "Ivory", "Ivory", false, "Lucent Audio", 0xFFEEEAE2, 0xFF060605, 0xFF10100E, 0xFF131311, 0xFF1F1F1C, 0xFF2B2B27, 0xFF3C3C37, 0xFFF5F1E9, 0xFFC2BEB6, 0xFF96928A)),
         credit = "Lucent Audio",
         publishedFamily = true
+    ),
+    CHRISTMAS(
+        label = "Christmas",
+        swatch = Color(ThemeSpecs.CHRISTMAS.accent),
+        accent = Color(ThemeSpecs.CHRISTMAS.accent),
+        starsByDefault = true,
+        light = schemeFrom(ThemeSpecs.CHRISTMAS_LIGHT),
+        dark = schemeFrom(ThemeSpecs.CHRISTMAS),
+        credit = ThemeSpecs.CHRISTMAS.credit,
+        publishedFamily = true,
+        showInPicker = true
     );
 
     companion object {

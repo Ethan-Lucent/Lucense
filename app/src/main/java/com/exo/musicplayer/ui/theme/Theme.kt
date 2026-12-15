@@ -161,9 +161,11 @@ fun MusicPlayerTheme(
     coverArt: String? = null,
     content: @Composable () -> Unit
 ) {
+    val effectivePalette = theme.effectivePalette
+
     // A published scheme is light or dark by design; the setting only steers
     // the palettes that have both, and Material You.
-    val dark = theme.palette.fixedDark?.takeUnless { theme.dynamicColor } ?: when (theme.mode) {
+    val dark = effectivePalette.fixedDark?.takeUnless { theme.dynamicColor } ?: when (theme.mode) {
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
@@ -174,7 +176,7 @@ fun MusicPlayerTheme(
         theme.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
             if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
 
-        theme.palette == AppPalette.CUSTOM ->
+        effectivePalette == AppPalette.CUSTOM ->
             customColorScheme(
                 com.exo.musicplayer.data.theme.ThemeSpecs.customFrom(
                     primary = theme.customPrimary,
@@ -184,8 +186,8 @@ fun MusicPlayerTheme(
                 )
             )
 
-        dark -> theme.palette.dark
-        else -> theme.palette.light
+        dark -> effectivePalette.dark
+        else -> effectivePalette.light
     }
 
     // Colours from the cover, after Riff (github.com/rootscripts/riff, MIT):

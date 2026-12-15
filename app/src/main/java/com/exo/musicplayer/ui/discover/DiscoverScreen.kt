@@ -145,6 +145,9 @@ fun DiscoverScreen(
     queued: Map<String, QueuedDownload>,
     download: DownloadUiState,
     actions: DiscoverActions,
+    safeguardEnabled: Boolean = true,
+    onToggleSafeguard: (Boolean) -> Unit = {},
+    onHideArtist: (DiscoverRelease) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val stack by viewModel.stack.collectAsStateWithLifecycle()
@@ -219,12 +222,28 @@ fun DiscoverScreen(
             holder.SaveableStateProvider(stateKey) {
                 when {
                     page == DiscoverPage.Home && showForYou -> ForYouPage(forYou, shared)
-                    page == DiscoverPage.Home -> HomePage(viewModel, genres, shared)
+                    page == DiscoverPage.Home -> HomePage(
+                        viewModel = viewModel,
+                        genres = genres,
+                        shared = shared,
+                        safeguardEnabled = safeguardEnabled,
+                        onToggleSafeguard = onToggleSafeguard,
+                        onHideArtist = onHideArtist
+                    )
                     page is DiscoverPage.Genres -> GenresPage(page, genres, shared)
                     page is DiscoverPage.Genre -> GenrePage(page.name, viewModel, shared)
                     page is DiscoverPage.Artist -> ArtistPage(page.artist, viewModel, shared)
                     page is DiscoverPage.Release -> ReleasePage(page.release, viewModel, shared)
                     page == DiscoverPage.Charts -> ChartsPage(viewModel, shared)
+                    page == DiscoverPage.SimilarArtists -> SimilarArtistsPage(viewModel, shared)
+                    page == DiscoverPage.FreshReleases -> FreshReleasesPage(
+                        viewModel = viewModel,
+                        shared = shared,
+                        safeguardEnabled = safeguardEnabled,
+                        onToggleSafeguard = onToggleSafeguard,
+                        onHideArtist = onHideArtist
+                    )
+                    page == DiscoverPage.RecommendedGenres -> RecommendedGenresPage(viewModel, shared)
                 }
             }
         }
@@ -235,12 +254,20 @@ fun DiscoverScreen(
 // ---- Home ---------------------------------------------------------------------------
 
 @Composable
-private fun HomePage(viewModel: DiscoverBrowser, genres: List<String>, shared: DiscoverShared) {
+private fun HomePage(
+    viewModel: DiscoverBrowser,
+    genres: List<String>,
+    shared: DiscoverShared,
+    safeguardEnabled: Boolean,
+    onToggleSafeguard: (Boolean) -> Unit,
+    onHideArtist: (DiscoverRelease) -> Unit
+) {
     val home by viewModel.home.collectAsStateWithLifecycle()
     val search by viewModel.search.collectAsStateWithLifecycle()
     val genresFailed by viewModel.genresFailed.collectAsStateWithLifecycle()
     val surprising by viewModel.surprising.collectAsStateWithLifecycle()
     var showAllFresh by rememberSaveable { mutableStateOf(false) }
+    var showAllLibraryGenres by rememberSaveable { mutableStateOf(false) }
     val focus = LocalFocusManager.current
 
     val query = search.query.trim()
@@ -339,14 +366,77 @@ private fun HomePage(viewModel: DiscoverBrowser, genres: List<String>, shared: D
             }
 
             if (shared.library.genres.isNotEmpty()) {
-                item(key = "your-genres-title") { SectionTitle("Your genres", "From the songs you have") }
+                val libGenres = shared.library.genres
+                val shownLibGenres = if (showAllLibraryGenres || libGenres.size <= 18) {
+                    libGenres
+                } else {
+                    libGenres.take(18)
+                }
+                item(key = "your-genres-title") {
+                    SectionTitle(
+                        title = "Your genres",
+                        note = "From the songs you have",
+                        trailing = if (libGenres.size > 18) {
+                            {
+                                TextButton(onClick = { showAllLibraryGenres = !showAllLibraryGenres }) {
+                                    Text(if (showAllLibraryGenres) "Show fewer" else "Show all ${libGenres.size}")
+                                }
+                            }
+                        } else {
+                            null
+                        }
+                    )
+                }
                 item(key = "your-genres") {
-                    ChipFlow { shared.library.genres.forEach { GenreChip(it) { shared.openGenre(it) } } }
+                    ChipFlow { shownLibGenres.forEach { GenreChip(it) { shared.openGenre(it) } } }
+                }
+            }
+
+            if (home.recommendedGenres.isNotEmpty() || home.recommendedGenresBusy) {
+                item(key = "rec-genres-title") {
+                    SectionTitle(
+                        title = "Genres you might like",
+                        note = "Adjacent styles beyond your library",
+                        trailing = if (home.recommendedGenres.size > 16) {
+                            { TextButton(onClick = viewModel::openRecommendedGenres) { Text("See all") } }
+                        } else {
+                            null
+                        }
+                    )
+                }
+                item(key = "rec-genres") {
+                    if (home.recommendedGenres.isEmpty()) {
+                        Busy("Finding adjacent genres…")
+                    } else {
+                        ChipFlow {
+                            home.recommendedGenres.take(16).forEach { GenreChip(it) { shared.openGenre(it) } }
+                        }
+                    }
                 }
             }
 
             // ---- New from the library's artists -----------------------------------
-            item(key = "fresh-title") { SectionTitle("New from your artists", "The last four months") }
+            item(key = "fresh-title") {
+                SectionTitle(
+                    title = "New from your artists",
+                    note = "The last four months",
+                    trailing = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            RefPillChip(
+                                label = if (safeguardEnabled) "Safeguard: On" else "Safeguard: Off",
+                                selected = safeguardEnabled,
+                                onClick = { onToggleSafeguard(!safeguardEnabled) }
+                            )
+                            if (home.fresh.size > FRESH_SHOWN) {
+                                TextButton(onClick = viewModel::openFreshReleases) { Text("See all") }
+                            }
+                        }
+                    }
+                )
+            }
             when {
                 home.unreachable -> item(key = "fresh-unreachable") {
                     Problem(DiscoverWords.UNREACHABLE_HOME, onRetry = viewModel::refresh)
@@ -365,7 +455,9 @@ private fun HomePage(viewModel: DiscoverBrowser, genres: List<String>, shared: D
                         }
                     }
                     val fresh = if (showAllFresh) home.fresh else home.fresh.take(FRESH_SHOWN)
-                    items(fresh, key = { "fresh-${it.id}" }) { ReleaseRow(it, shared) }
+                    items(fresh, key = { "fresh-${it.id}" }) { release ->
+                        ReleaseRow(release, shared, onHideArtist = { onHideArtist(release) })
+                    }
                     if (home.fresh.size > FRESH_SHOWN) {
                         item(key = "fresh-more") {
                             TextButton(
@@ -382,7 +474,17 @@ private fun HomePage(viewModel: DiscoverBrowser, genres: List<String>, shared: D
 
             // ---- Artists like the library's ---------------------------------------
             if (home.similar.isNotEmpty() || home.similarBusy) {
-                item(key = "similar-title") { SectionTitle("You might like", "Artists like yours that you don't have") }
+                item(key = "similar-title") {
+                    SectionTitle(
+                        title = "You might like",
+                        note = "Artists like yours that you don't have",
+                        trailing = if (home.similar.isNotEmpty()) {
+                            { TextButton(onClick = viewModel::openSimilarArtists) { Text("See all") } }
+                        } else {
+                            null
+                        }
+                    )
+                }
                 item(key = "similar") {
                     if (home.similar.isEmpty()) Busy("Finding artists like yours…")
                     else ArtistStrip(home.similar, shared)
@@ -793,6 +895,99 @@ private fun ChartsPage(viewModel: DiscoverBrowser, shared: DiscoverShared) {
         }
         itemsIndexed(chart.tracks, key = { index, track -> "chart-$index-${track.id}" }) { index, track ->
             SongRow(track, shared, showArtist = true, number = index + 1)
+        }
+    }
+}
+
+@Composable
+private fun SimilarArtistsPage(viewModel: DiscoverBrowser, shared: DiscoverShared) {
+    val home by viewModel.home.collectAsStateWithLifecycle()
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 20.dp)) {
+        item(key = "header") {
+            PageHeader(
+                title = "You might like",
+                subtitle = "Artists like yours that you don't have",
+                shared = shared
+            )
+        }
+        if (home.similarBusy && home.similar.isEmpty()) {
+            item(key = "busy") { Busy("Finding artists like yours…") }
+        } else if (home.similar.isEmpty()) {
+            item(key = "empty") { Hint("No artist recommendations yet.") }
+        } else {
+            items(home.similar, key = { "similar-${it.deezerId ?: it.name}" }) { artist ->
+                ArtistRow(artist, shared)
+            }
+        }
+    }
+}
+
+@Composable
+private fun FreshReleasesPage(
+    viewModel: DiscoverBrowser,
+    shared: DiscoverShared,
+    safeguardEnabled: Boolean,
+    onToggleSafeguard: (Boolean) -> Unit,
+    onHideArtist: (DiscoverRelease) -> Unit
+) {
+    val home by viewModel.home.collectAsStateWithLifecycle()
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 20.dp)) {
+        item(key = "header") {
+            PageHeader(
+                title = "New from your artists",
+                subtitle = "Last four months",
+                shared = shared
+            )
+        }
+        item(key = "safeguard-toggle") {
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                RefPillChip(
+                    label = if (safeguardEnabled) "Artist safeguard: On" else "Artist safeguard: Off",
+                    selected = safeguardEnabled,
+                    onClick = { onToggleSafeguard(!safeguardEnabled) }
+                )
+            }
+        }
+        if (home.freshBusy) {
+            item(key = "busy") {
+                Progress(
+                    if (home.freshOf > 0) "Checking your artists… ${home.freshDone} of ${home.freshOf}"
+                    else "Checking your artists…",
+                    if (home.freshOf > 0) home.freshDone.toFloat() / home.freshOf else null
+                )
+            }
+        }
+        if (home.fresh.isEmpty() && !home.freshBusy) {
+            item(key = "empty") { Hint("Nothing new from your artists in the last four months.") }
+        } else {
+            items(home.fresh, key = { "fresh-full-${it.id}" }) { release ->
+                ReleaseRow(release, shared, onHideArtist = { onHideArtist(release) })
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecommendedGenresPage(viewModel: DiscoverBrowser, shared: DiscoverShared) {
+    val home by viewModel.home.collectAsStateWithLifecycle()
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 20.dp)) {
+        item(key = "header") {
+            PageHeader(
+                title = "Genres you might like",
+                subtitle = "Adjacent styles beyond your library",
+                shared = shared
+            )
+        }
+        if (home.recommendedGenresBusy && home.recommendedGenres.isEmpty()) {
+            item(key = "busy") { Busy("Finding adjacent genres…") }
+        } else if (home.recommendedGenres.isEmpty()) {
+            item(key = "empty") { Hint("No genre recommendations yet.") }
+        } else {
+            item(key = "chips") {
+                ChipFlow {
+                    home.recommendedGenres.forEach { GenreChip(it) { shared.openGenre(it) } }
+                }
+            }
         }
     }
 }

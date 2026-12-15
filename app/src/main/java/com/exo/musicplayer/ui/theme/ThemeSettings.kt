@@ -30,8 +30,18 @@ data class ThemeState(
     val customTertiary: Int = DEFAULT_CUSTOM_TERTIARY,
     val customButton: Int = DEFAULT_CUSTOM_BUTTON,
     /** Custom colour for the animated background effect; null follows the theme. */
-    val backdropColor: Int? = null
+    val backdropColor: Int? = null,
+    /** Automatically applies the seasonal Christmas palette between Dec 1 and Jan 5. */
+    val christmasThemeEnabled: Boolean = true
 ) {
+    /** Runtime palette accounting for the seasonal Christmas theme toggle. */
+    val effectivePalette: AppPalette
+        get() = if (christmasThemeEnabled && com.exo.musicplayer.data.HomeGreetings.isChristmasSeason()) {
+            AppPalette.CHRISTMAS
+        } else {
+            palette
+        }
+
     /** Whether any custom colour override is currently in use (so Edit colours stays visible). */
     val hasCustomColours: Boolean
         get() = palette == AppPalette.CUSTOM ||
@@ -107,7 +117,8 @@ class ThemeSettings(context: Context) {
             customSecondary = prefs.getInt(KEY_CUSTOM_SECONDARY, ThemeState.DEFAULT_CUSTOM_SECONDARY),
             customTertiary = prefs.getInt(KEY_CUSTOM_TERTIARY, ThemeState.DEFAULT_CUSTOM_TERTIARY),
             customButton = prefs.getInt(KEY_CUSTOM_BUTTON, ThemeState.DEFAULT_CUSTOM_BUTTON),
-            backdropColor = if (prefs.contains(KEY_BACKDROP_COLOR)) prefs.getInt(KEY_BACKDROP_COLOR, 0) else null
+            backdropColor = if (prefs.contains(KEY_BACKDROP_COLOR)) prefs.getInt(KEY_BACKDROP_COLOR, 0) else null,
+            christmasThemeEnabled = prefs.getBoolean(KEY_CHRISTMAS_THEME, true)
         )
     )
     val state: StateFlow<ThemeState> = _state.asStateFlow()
@@ -115,8 +126,20 @@ class ThemeSettings(context: Context) {
     fun setPalette(palette: AppPalette) {
         val starsTouched = prefs.contains(KEY_STARS)
         val stars = if (starsTouched) _state.value.stars else palette.starsByDefault
-        prefs.edit().putString(KEY_PALETTE, palette.name).putBoolean(KEY_DYNAMIC, false).apply()
-        _state.value = _state.value.copy(palette = palette, stars = stars, dynamicColor = false)
+        val disableSeasonal = palette != AppPalette.CHRISTMAS &&
+            _state.value.christmasThemeEnabled &&
+            com.exo.musicplayer.data.HomeGreetings.isChristmasSeason()
+        prefs.edit().apply {
+            putString(KEY_PALETTE, palette.name)
+            putBoolean(KEY_DYNAMIC, false)
+            if (disableSeasonal) putBoolean(KEY_CHRISTMAS_THEME, false)
+        }.apply()
+        _state.value = _state.value.copy(
+            palette = palette,
+            stars = stars,
+            dynamicColor = false,
+            christmasThemeEnabled = if (disableSeasonal) false else _state.value.christmasThemeEnabled
+        )
     }
 
     fun setMode(mode: ThemeMode) {
@@ -125,8 +148,17 @@ class ThemeSettings(context: Context) {
     }
 
     fun setDynamicColor(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_DYNAMIC, enabled).apply()
-        _state.value = _state.value.copy(dynamicColor = enabled)
+        val disableSeasonal = enabled &&
+            _state.value.christmasThemeEnabled &&
+            com.exo.musicplayer.data.HomeGreetings.isChristmasSeason()
+        prefs.edit().apply {
+            putBoolean(KEY_DYNAMIC, enabled)
+            if (disableSeasonal) putBoolean(KEY_CHRISTMAS_THEME, false)
+        }.apply()
+        _state.value = _state.value.copy(
+            dynamicColor = enabled,
+            christmasThemeEnabled = if (disableSeasonal) false else _state.value.christmasThemeEnabled
+        )
     }
 
     fun setCoverColours(enabled: Boolean) {
@@ -193,17 +225,21 @@ class ThemeSettings(context: Context) {
     }
 
     fun setCustomTheme(primary: Int, secondary: Int, tertiary: Int, button: Int) {
-        prefs.edit()
-            .putString(KEY_PALETTE, AppPalette.CUSTOM.name)
-            .putBoolean(KEY_DYNAMIC, false)
-            .putInt(KEY_CUSTOM_PRIMARY, primary)
-            .putInt(KEY_CUSTOM_SECONDARY, secondary)
-            .putInt(KEY_CUSTOM_TERTIARY, tertiary)
-            .putInt(KEY_CUSTOM_BUTTON, button)
-            .apply()
+        val disableSeasonal = _state.value.christmasThemeEnabled &&
+            com.exo.musicplayer.data.HomeGreetings.isChristmasSeason()
+        prefs.edit().apply {
+            putString(KEY_PALETTE, AppPalette.CUSTOM.name)
+            putBoolean(KEY_DYNAMIC, false)
+            putInt(KEY_CUSTOM_PRIMARY, primary)
+            putInt(KEY_CUSTOM_SECONDARY, secondary)
+            putInt(KEY_CUSTOM_TERTIARY, tertiary)
+            putInt(KEY_CUSTOM_BUTTON, button)
+            if (disableSeasonal) putBoolean(KEY_CHRISTMAS_THEME, false)
+        }.apply()
         _state.value = _state.value.copy(
             palette = AppPalette.CUSTOM,
             dynamicColor = false,
+            christmasThemeEnabled = if (disableSeasonal) false else _state.value.christmasThemeEnabled,
             customPrimary = primary,
             customSecondary = secondary,
             customTertiary = tertiary,
@@ -214,6 +250,11 @@ class ThemeSettings(context: Context) {
     fun setBackdropColor(argb: Int?) {
         prefs.edit().apply { if (argb == null) remove(KEY_BACKDROP_COLOR) else putInt(KEY_BACKDROP_COLOR, argb) }.apply()
         _state.value = _state.value.copy(backdropColor = argb)
+    }
+
+    fun setChristmasThemeEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_CHRISTMAS_THEME, enabled).apply()
+        _state.value = _state.value.copy(christmasThemeEnabled = enabled)
     }
 
     private companion object {
@@ -234,6 +275,7 @@ class ThemeSettings(context: Context) {
         const val KEY_CUSTOM_TERTIARY = "custom_tertiary"
         const val KEY_CUSTOM_BUTTON = "custom_button"
         const val KEY_BACKDROP_COLOR = "backdrop_color"
+        const val KEY_CHRISTMAS_THEME = "christmas_theme_enabled"
         const val KEY_UI_V2_MIGRATED = "ui_v2_obsidian_migrated"
     }
 }

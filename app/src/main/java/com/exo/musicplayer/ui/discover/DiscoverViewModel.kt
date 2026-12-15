@@ -10,6 +10,7 @@ import com.exo.musicplayer.data.discover.YouTubeForYou
 import com.exo.musicplayer.data.download.YtDlpDownloader
 import com.exo.musicplayer.musicApp
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.launch
 import java.io.File
@@ -23,6 +24,7 @@ import java.io.File
 @OptIn(FlowPreview::class)
 class DiscoverViewModel(application: Application) : AndroidViewModel(application) {
 
+    private val prefs = application.musicApp.prefs
     private val discovery = Discovery(File(application.cacheDir, "discover"))
     private val downloader = YtDlpDownloader(application)
 
@@ -37,6 +39,14 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
     )
 
     init {
+        browser.setSafeguard(prefs.discoverArtistSafeguard.value, prefs.discoverHiddenArtists.value)
+        viewModelScope.launch {
+            combine(prefs.discoverArtistSafeguard, prefs.discoverHiddenArtists) { safeguard, hidden ->
+                safeguard to hidden
+            }.collect { (safeguard, hidden) ->
+                browser.setSafeguard(safeguard, hidden)
+            }
+        }
         viewModelScope.launch {
             // The library changes a song at a time during an import; Discover
             // is told once it has settled.
@@ -44,5 +54,14 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
                 browser.setLibrary(tracks.map { LibrarySong(it.title, it.artist, it.genre) })
             }
         }
+    }
+
+    fun setSafeguardEnabled(enabled: Boolean) {
+        prefs.setDiscoverArtistSafeguard(enabled)
+    }
+
+    fun hideArtistFromFresh(artistId: Long?, artistName: String) {
+        browser.hideArtistFromFresh(artistId, artistName)
+        prefs.hideDiscoverArtist(Discovery.hiddenKey(artistId, artistName))
     }
 }

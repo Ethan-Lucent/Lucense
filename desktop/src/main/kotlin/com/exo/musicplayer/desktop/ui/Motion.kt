@@ -1,9 +1,15 @@
 package com.exo.musicplayer.desktop.ui
 
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.TweenSpec
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -61,6 +67,18 @@ object Motion {
 
     /** Ease-out: arrives fast, settles gently. */
     fun <T> firstFrame(): TweenSpec<T> = tween(FIRST_FRAME_FADE_MS, easing = LinearOutSlowInEasing)
+
+    /** Smooth top-level page/tab transition: subtle vertical glide with crisp cross-dissolve. */
+    fun pageTransition(): ContentTransform =
+        (fadeIn(tween(145, easing = LinearOutSlowInEasing)) +
+            slideInVertically(tween(165, easing = FastOutSlowInEasing)) { height ->
+                (height / 32).coerceIn(6, 20)
+            })
+            .togetherWith(fadeOut(tween(90, easing = FastOutSlowInEasing)))
+            .apply {
+                // Keep header height transitions unclipped so overlapping frames don't pop or scissor.
+            }
+            .let { ContentTransform(it.targetContentEnter, it.initialContentExit, sizeTransform = SizeTransform(clip = false)) }
 }
 
 /**

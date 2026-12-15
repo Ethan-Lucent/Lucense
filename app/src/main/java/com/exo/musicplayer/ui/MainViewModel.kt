@@ -5,6 +5,7 @@ import android.content.Context
 import android.app.Application
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.exo.musicplayer.BuildConfig
@@ -56,6 +57,8 @@ import com.exo.musicplayer.data.recognition.MusicBrainzProvider
 import com.exo.musicplayer.data.recognition.MusicMatch
 import com.exo.musicplayer.data.recognition.RecognitionResult
 import com.exo.musicplayer.data.recognition.YouTubeSearchProvider
+import com.exo.musicplayer.data.download.DownloadProxy
+import com.exo.musicplayer.data.update.AndroidAppUpdater
 import com.exo.musicplayer.data.update.Updates
 import com.exo.musicplayer.data.weather.Affinity
 import com.exo.musicplayer.data.weather.WeatherAffinity
@@ -439,6 +442,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         .stateIn(viewModelScope, started, emptyList())
 
     // ---- Moods (weather matching) ---------------------------------------------
+
+    val currentWeather: StateFlow<WeatherSnapshot?> = weather.current
+
+    fun refreshWeatherQuiet() {
+        if (!weather.hasLocationPermission()) return
+        viewModelScope.launch { runCatching { weather.currentWeather(false) } }
+    }
 
     private val _mood = MutableStateFlow<MoodState>(MoodState.Loading)
     val mood: StateFlow<MoodState> = _mood.asStateFlow()
@@ -2100,26 +2110,147 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     // ---- Updates ----------------------------------------------------------------------------
 
+    enum class InstallResult {
+        LAUNCHED,
+        NEEDS_PERMISSION,
+        MISSING_FILE,
+        FAILED
+    }
+
     private val _update = MutableStateFlow<UpdateState>(UpdateState.Idle)
     val update: StateFlow<UpdateState> = _update.asStateFlow()
 
-    fun checkForUpdate() {
-        if (_update.value == UpdateState.Checking) return
+    private var updateDownloadJob: Job? = null
+    private var pendingInstallAfterPermission = false
+
+    fun checkForUpdate(manual: Boolean = false) {
+        val current = _update.value
+        if (current is UpdateState.Checking || current is UpdateState.Downloading) return
         _update.value = UpdateState.Checking
         viewModelScope.launch {
-            val newest = withContext(Dispatchers.IO) { runCatching { Updates.newest() }.getOrNull() }
-            _update.value = when {
-                newest == null -> UpdateState.Failed
-                Updates.isNewer(newest.version, BuildConfig.VERSION_NAME) ->
-                    UpdateState.Available(newest.version, newest.url)
-                else -> UpdateState.UpToDate(BuildConfig.VERSION_NAME)
+            val proxy = DownloadProxy.javaProxy(app.prefs.downloadProxy.value)
+            val abis = Build.SUPPORTED_ABIS.toList()
+            val (newest, asset, cached) = withContext(Dispatchers.IO) {
+                val found = runCatching { Updates.newestDetailed(proxy) }.getOrNull()
+                if (found == null || !Updates.isNewer(found.version, BuildConfig.VERSION_NAME)) {
+                    return@withContext Triple(found, null, null)
+                }
+                val apkAsset = Updates.selectAndroidApk(found.assets, abis)
+                val cachedApk = apkAsset?.let { app.appUpdater.findCachedValidApk(found.version, it) }
+                Triple(found, apkAsset, cachedApk)
+            }
+            when {
+                newest == null -> _update.value = UpdateState.Failed
+                !Updates.isNewer(newest.version, BuildConfig.VERSION_NAME) ->
+                    _update.value = UpdateState.UpToDate(BuildConfig.VERSION_NAME)
+                cached != null ->
+                    _update.value = UpdateState.ReadyToInstall(
+                        version = newest.version,
+                        url = newest.url,
+                        apkPath = cached.absolutePath,
+                        apkSizeBytes = cached.length()
+                    )
+                else -> {
+                    _update.value = UpdateState.Available(newest.version, newest.url, asset, newest.notes)
+                    val canAutoDownload = !manual &&
+                        asset != null &&
+                        app.prefs.autoDownloadUpdates.value &&
+                        newest.version != app.prefs.skippedUpdateVersion.value &&
+                        AndroidAppUpdater.isOnUnmeteredNetwork(app)
+                    if (canAutoDownload) {
+                        downloadUpdate()
+                    }
+                }
             }
         }
     }
 
+    fun downloadUpdate() {
+        val (version, url, asset) = when (val state = _update.value) {
+            is UpdateState.Available -> Triple(state.version, state.url, state.asset)
+            is UpdateState.Error -> Triple(
+                state.version ?: return,
+                state.url ?: return,
+                state.asset
+            )
+            else -> return
+        }
+        if (asset == null) return
+
+        updateDownloadJob?.cancel()
+        val proxy = DownloadProxy.javaProxy(app.prefs.downloadProxy.value)
+        _update.value = UpdateState.Downloading(
+            version = version,
+            url = url,
+            asset = asset,
+            downloadedBytes = 0L,
+            totalBytes = asset.size
+        )
+        updateDownloadJob = viewModelScope.launch {
+            try {
+                val file = app.appUpdater.downloadApk(version, asset, proxy) { downloaded, total ->
+                    val active = _update.value
+                    if (active is UpdateState.Downloading && active.version == version) {
+                        _update.value = active.copy(downloadedBytes = downloaded, totalBytes = total)
+                    }
+                }
+                _update.value = UpdateState.ReadyToInstall(
+                    version = version,
+                    url = url,
+                    apkPath = file.absolutePath,
+                    apkSizeBytes = file.length()
+                )
+            } catch (_: CancellationException) {
+                val active = _update.value
+                if (active is UpdateState.Downloading && active.version == version) {
+                    _update.value = UpdateState.Available(version, url, asset)
+                }
+            } catch (t: Throwable) {
+                _update.value = UpdateState.Error(
+                    message = t.message ?: "Update download failed.",
+                    version = version,
+                    url = url,
+                    asset = asset
+                )
+            }
+        }
+    }
+
+    fun cancelUpdateDownload() {
+        val current = _update.value as? UpdateState.Downloading ?: return
+        updateDownloadJob?.cancel()
+        updateDownloadJob = null
+        _update.value = UpdateState.Available(current.version, current.url, current.asset)
+    }
+
+    fun installDownloadedUpdate(context: Context): InstallResult {
+        val ready = _update.value as? UpdateState.ReadyToInstall ?: return InstallResult.FAILED
+        val apkFile = File(ready.apkPath)
+        if (!apkFile.isFile) {
+            checkForUpdate(manual = true)
+            return InstallResult.MISSING_FILE
+        }
+        if (!AndroidAppUpdater.canRequestPackageInstalls(context)) {
+            pendingInstallAfterPermission = true
+            AndroidAppUpdater.openUnknownAppSourcesSettings(context)
+            return InstallResult.NEEDS_PERMISSION
+        }
+        pendingInstallAfterPermission = false
+        val result = AndroidAppUpdater.installApk(context, apkFile)
+        return if (result.isSuccess) InstallResult.LAUNCHED else InstallResult.FAILED
+    }
+
+    fun resumePendingInstallIfPermitted(context: Context): InstallResult? {
+        if (!pendingInstallAfterPermission) return null
+        if (_update.value !is UpdateState.ReadyToInstall) return null
+        if (!AndroidAppUpdater.canRequestPackageInstalls(context)) return null
+        pendingInstallAfterPermission = false
+        return installDownloadedUpdate(context)
+    }
+
     init {
         // Once a launch, quietly, as on Windows.
-        checkForUpdate()
+        checkForUpdate(manual = false)
     }
 
     companion object {

@@ -63,10 +63,14 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
@@ -117,6 +121,8 @@ import com.exo.musicplayer.data.prefs.LibraryView
 import com.exo.musicplayer.share.ShareTracks
 import com.exo.musicplayer.ui.MainViewModel
 import com.exo.musicplayer.ui.MoodState
+import com.exo.musicplayer.ui.UpdateState
+import com.exo.musicplayer.ui.bannerVersion
 import com.exo.musicplayer.ui.common.AddToPlaylistDialog
 import com.exo.musicplayer.ui.common.BulkImportDialog
 import com.exo.musicplayer.ui.common.ConfirmDeleteDialog
@@ -188,6 +194,9 @@ private enum class BottomTab(val label: String, val icon: ImageVector) {
     HOME("Home", Icons.Rounded.Home),
     SEARCH("Search", Icons.Rounded.Search),
     LIBRARY("Library", Icons.Rounded.LibraryMusic),
+    DISCOVER("Discover", Icons.Rounded.Explore),
+    IDENTIFY("Identify", Icons.Rounded.GraphicEq),
+    STATS("Stats", Icons.Rounded.BarChart),
     DOWNLOADS("Downloads", Icons.Rounded.Download)
 }
 
@@ -195,11 +204,12 @@ private enum class LibrarySection(val label: String) {
     SONGS("Songs"),
     PLAYLISTS("Playlists"),
     ALBUMS("Albums"),
-    ARTISTS("Artists"),
-    DISCOVER("Discover"),
-    IDENTIFY("Identify"),
-    MOODS("Moods"),
-    STATS("Stats")
+    ARTISTS("Artists")
+}
+
+private enum class StatsSection(val label: String) {
+    STATS("Stats"),
+    MOODS("Moods")
 }
 
 private sealed interface LaunchCommand {
@@ -375,6 +385,7 @@ private fun AppScaffold(
         mutableStateOf(BottomTab.entries.firstOrNull { it.name == savedTab } ?: BottomTab.HOME)
     }
     var librarySection by rememberSaveable { mutableStateOf(LibrarySection.SONGS) }
+    var statsSection by rememberSaveable { mutableStateOf(StatsSection.STATS) }
     LaunchedEffect(tab) { viewModel.rememberTab(tab.name) }
 
     // Set when Discover's "Search on YouTube" opened Identify, so Back goes
@@ -413,7 +424,15 @@ private fun AppScaffold(
     }
     val advancedMode by context.musicApp.prefs.advancedMode.collectAsStateWithLifecycle()
     val updateNoticeEnabled by context.musicApp.prefs.updateNotice.collectAsStateWithLifecycle()
+    val autoDownloadUpdates by context.musicApp.prefs.autoDownloadUpdates.collectAsStateWithLifecycle()
     val skippedUpdateVersion by context.musicApp.prefs.skippedUpdateVersion.collectAsStateWithLifecycle()
+    val userDisplayName by context.musicApp.prefs.userDisplayName.collectAsStateWithLifecycle()
+    val namePrompted by context.musicApp.prefs.namePrompted.collectAsStateWithLifecycle()
+    val userAvatarVersion by context.musicApp.prefs.userAvatarVersion.collectAsStateWithLifecycle()
+    val discoverArtistSafeguard by context.musicApp.prefs.discoverArtistSafeguard.collectAsStateWithLifecycle()
+    val discoverHiddenArtists by context.musicApp.prefs.discoverHiddenArtists.collectAsStateWithLifecycle()
+    val currentWeather by viewModel.currentWeather.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { viewModel.refreshWeatherQuiet() }
     var updateDismissedForSession by rememberSaveable { mutableStateOf(false) }
     // A cookies.txt exported from a browser, for when Google won't sign in inside the app.
     val cookieFileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -570,8 +589,7 @@ private fun AppScaffold(
             LaunchCommand.OpenIdentify -> {
                 settingsRoute = null
                 playerOpen = false
-                tab = BottomTab.LIBRARY
-                librarySection = LibrarySection.IDENTIFY
+                tab = BottomTab.IDENTIFY
                 onLaunchCommandHandled()
             }
             is LaunchCommand.OpenDownload -> {
@@ -663,6 +681,31 @@ private fun AppScaffold(
         }
     }
     var diagnosticsReport by remember { mutableStateOf<com.exo.musicplayer.compat.SystemDiagnosticsReport?>(null) }
+    fun handleInstallResult(result: MainViewModel.InstallResult?) {
+        when (result) {
+            MainViewModel.InstallResult.NEEDS_PERMISSION -> Toast.makeText(
+                context,
+                "Allow Lucense to install updates, then return here.",
+                Toast.LENGTH_LONG
+            ).show()
+            MainViewModel.InstallResult.MISSING_FILE -> Toast.makeText(
+                context,
+                "Downloaded update expired — checking again.",
+                Toast.LENGTH_SHORT
+            ).show()
+            MainViewModel.InstallResult.FAILED -> Toast.makeText(
+                context,
+                "Couldn't launch Android installer — open GitHub to install manually.",
+                Toast.LENGTH_LONG
+            ).show()
+            MainViewModel.InstallResult.LAUNCHED, null -> Unit
+        }
+    }
+
+    fun triggerInstallUpdate() {
+        handleInstallResult(viewModel.installDownloadedUpdate(context))
+    }
+
     LaunchedEffect(settingsRoute) {
         if (settingsRoute == SettingsRoute.HOME) {
             hasAudioPermission = com.exo.musicplayer.data.ingest.DeviceAudioScanner.hasAudioPermission(context)
@@ -674,6 +717,7 @@ private fun AppScaffold(
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         backgroundAllowed = BackgroundPlay.allowed(context)
         hasAudioPermission = com.exo.musicplayer.data.ingest.DeviceAudioScanner.hasAudioPermission(context)
+        handleInstallResult(viewModel.resumePendingInstallIfPermitted(context))
         if (settingsRoute == SettingsRoute.HOME) {
             diagnosticsReport = context.musicApp.compat.diagnostics()
         }
@@ -800,8 +844,8 @@ private fun AppScaffold(
     val byHour by viewModel.listeningByHour.collectAsStateWithLifecycle()
     val byWeather by viewModel.listeningByWeather.collectAsStateWithLifecycle()
 
-    LaunchedEffect(tab, librarySection) {
-        if (tab == BottomTab.LIBRARY && librarySection == LibrarySection.MOODS) {
+    LaunchedEffect(tab, statsSection) {
+        if (tab == BottomTab.STATS && statsSection == StatsSection.MOODS) {
             viewModel.refreshMood()
         }
     }
@@ -837,7 +881,7 @@ private fun AppScaffold(
             Toast.makeText(context, "Those files are missing from storage.", Toast.LENGTH_SHORT).show()
         } else {
             context.startActivity(
-                Intent.createChooser(intent, if (songs.size == 1) "Share song" else "Share ${songs.size} songs")
+                Intent.createChooser(intent, ShareTracks.chooserTitle(songs))
             )
         }
     }
@@ -902,20 +946,27 @@ private fun AppScaffold(
             contentColor = onContainerColor,
             bottomBar = {
                 Column {
-                    val availableUpdate = update as? com.exo.musicplayer.ui.UpdateState.Available
-                    val shownUpdate = availableUpdate?.takeIf {
+                    val updateVersion = update.bannerVersion
+                    val showUpdateBanner = updateVersion != null &&
                         updateNoticeEnabled &&
-                            !updateDismissedForSession &&
-                            it.version != skippedUpdateVersion
-                    }
+                        updateVersion != skippedUpdateVersion &&
+                        (
+                            !updateDismissedForSession ||
+                                update is UpdateState.Downloading ||
+                                update is UpdateState.ReadyToInstall
+                        )
                     com.exo.musicplayer.ui.common.UpdateNoticeCard(
-                        version = shownUpdate?.version,
-                        onGetIt = { shownUpdate?.let { openUrl(context, it.url) } },
+                        state = update.takeIf { showUpdateBanner },
+                        onDownload = {
+                            updateDismissedForSession = false
+                            viewModel.downloadUpdate()
+                        },
+                        onCancelDownload = viewModel::cancelUpdateDownload,
+                        onInstall = ::triggerInstallUpdate,
+                        onOpenReleasePage = { url -> openUrl(context, url) },
                         onLater = { updateDismissedForSession = true },
-                        onSkip = {
-                            shownUpdate?.let {
-                                context.musicApp.prefs.setSkippedUpdateVersion(it.version)
-                            }
+                        onSkip = { version ->
+                            context.musicApp.prefs.setSkippedUpdateVersion(version)
                         }
                     )
                     // Whatever is being previewed, from Identify or Discover,
@@ -952,15 +1003,17 @@ private fun AppScaffold(
                         translucent = starry,
                         onSelect = { entry ->
                             if (tab == entry) {
-                                if (entry == BottomTab.LIBRARY) {
-                                    when (librarySection) {
+                                when (entry) {
+                                    BottomTab.LIBRARY -> when (librarySection) {
                                         LibrarySection.PLAYLISTS -> {
                                             viewModel.showPlaylist(null)
                                             openAuto = null
                                         }
-                                        LibrarySection.DISCOVER -> discover.browser.home()
                                         else -> viewModel.clearGroups()
                                     }
+                                    BottomTab.DISCOVER -> discover.browser.home()
+                                    BottomTab.STATS -> statsSection = StatsSection.STATS
+                                    else -> Unit
                                 }
                             }
                             returnToDiscover = false
@@ -977,7 +1030,7 @@ private fun AppScaffold(
                     .fillMaxSize()
                     .padding(padding)
             ) {
-                val darkNow = theme.palette.fixedDark?.takeUnless { theme.dynamicColor } ?: when (theme.mode) {
+                val darkNow = theme.effectivePalette.fixedDark?.takeUnless { theme.dynamicColor } ?: when (theme.mode) {
                     com.exo.musicplayer.ui.theme.ThemeMode.SYSTEM -> androidx.compose.foundation.isSystemInDarkTheme()
                     com.exo.musicplayer.ui.theme.ThemeMode.LIGHT -> false
                     com.exo.musicplayer.ui.theme.ThemeMode.DARK -> true
@@ -1045,19 +1098,29 @@ private fun AppScaffold(
                             tab = BottomTab.LIBRARY
                         },
                         onOpenSection = { shortcut ->
-                            val target = when (shortcut) {
-                                HomeShortcut.DISCOVER -> LibrarySection.DISCOVER
-                                HomeShortcut.IDENTIFY -> LibrarySection.IDENTIFY
-                                HomeShortcut.MOODS -> LibrarySection.MOODS
-                                HomeShortcut.STATS -> LibrarySection.STATS
-                                HomeShortcut.PLAYLISTS -> LibrarySection.PLAYLISTS
+                            returnToDiscover = false
+                            when (shortcut) {
+                                HomeShortcut.DISCOVER -> tab = BottomTab.DISCOVER
+                                HomeShortcut.IDENTIFY -> tab = BottomTab.IDENTIFY
+                                HomeShortcut.MOODS -> {
+                                    statsSection = StatsSection.MOODS
+                                    tab = BottomTab.STATS
+                                }
+                                HomeShortcut.STATS -> {
+                                    statsSection = StatsSection.STATS
+                                    tab = BottomTab.STATS
+                                }
+                                HomeShortcut.PLAYLISTS -> navigateToLibrarySection(LibrarySection.PLAYLISTS)
                             }
-                            navigateToLibrarySection(target)
                         },
                         onOpenSettings = { settingsRoute = SettingsRoute.HOME },
                         onOpenParty = { showPartyDialog = true },
                         onImportFiles = { audioImportLauncher.launchOrExplain(AUDIO_MIME_TYPES, context) },
-                        onScanDownloads = { triggerDeviceScan(true) }
+                        onScanDownloads = { triggerDeviceScan(true) },
+                        userName = userDisplayName,
+                        avatarFile = context.musicApp.prefs.userAvatarFile,
+                        avatarVersion = userAvatarVersion,
+                        weather = currentWeather
                     )
 
                     BottomTab.SEARCH -> SearchEverythingScreen(
@@ -1081,10 +1144,24 @@ private fun AppScaffold(
                             onCancelSleep = viewModel::cancelSleep,
                             onOpenLibrary = { navigateToLibrarySection(LibrarySection.SONGS) },
                             onOpenPlaylists = { navigateToLibrarySection(LibrarySection.PLAYLISTS) },
-                            onOpenMoods = { navigateToLibrarySection(LibrarySection.MOODS) },
-                            onOpenIdentify = { navigateToLibrarySection(LibrarySection.IDENTIFY) },
-                            onOpenDiscover = { navigateToLibrarySection(LibrarySection.DISCOVER) },
-                            onOpenStats = { navigateToLibrarySection(LibrarySection.STATS) },
+                            onOpenMoods = {
+                                returnToDiscover = false
+                                statsSection = StatsSection.MOODS
+                                tab = BottomTab.STATS
+                            },
+                            onOpenIdentify = {
+                                returnToDiscover = false
+                                tab = BottomTab.IDENTIFY
+                            },
+                            onOpenDiscover = {
+                                returnToDiscover = false
+                                tab = BottomTab.DISCOVER
+                            },
+                            onOpenStats = {
+                                returnToDiscover = false
+                                statsSection = StatsSection.STATS
+                                tab = BottomTab.STATS
+                            },
                             onOpenDownload = { tab = BottomTab.DOWNLOADS },
                             onOpenSettings = { settingsRoute = SettingsRoute.HOME },
                             onOpenTools = { showTools = true },
@@ -1137,8 +1214,7 @@ private fun AppScaffold(
                                 recognition.setMode(SearchMode.LINK)
                                 recognition.setQuery(url)
                                 recognition.identifyLink(url)
-                                librarySection = LibrarySection.IDENTIFY
-                                tab = BottomTab.LIBRARY
+                                tab = BottomTab.IDENTIFY
                             },
                             onFilterLibrary = { q ->
                                 viewModel.clearGroups()
@@ -1152,15 +1228,13 @@ private fun AppScaffold(
                                 recognition.setArtist("")
                                 recognition.setTitle(q)
                                 recognition.searchByName()
-                                librarySection = LibrarySection.IDENTIFY
-                                tab = BottomTab.LIBRARY
+                                tab = BottomTab.IDENTIFY
                             },
                             onSearchYouTube = { q ->
                                 recognition.setMode(SearchMode.YOUTUBE)
                                 recognition.setQuery(q)
                                 recognition.searchYouTube()
-                                librarySection = LibrarySection.IDENTIFY
-                                tab = BottomTab.LIBRARY
+                                tab = BottomTab.IDENTIFY
                             },
                             onRememberSearch = { q ->
                                 viewModel.setQuery(q)
@@ -1432,180 +1506,213 @@ private fun AppScaffold(
                                         }
                                     }
 
-                                    LibrarySection.DISCOVER -> {
-                                        val preview by recognition.preview.state.collectAsStateWithLifecycle()
-                                        val queued by download.queued.collectAsStateWithLifecycle()
-                                        val dlState by download.state.collectAsStateWithLifecycle()
+                                    else -> Unit
+                                }
+                            }
+                        }
+                    }
 
-                                        fun hear(
-                                            key: String,
-                                            label: PreviewLabel,
-                                            found: () -> PreviewLabel? = { null },
-                                            address: suspend (String) -> String?
-                                        ) {
-                                            if (recognition.preview.state.value.videoId != key && isPlaying) viewModel.togglePlayPause()
-                                            recognition.preview.toggle(key, label, found, resolve = address)
-                                        }
+                    BottomTab.DISCOVER -> {
+                        val preview by recognition.preview.state.collectAsStateWithLifecycle()
+                        val queued by download.queued.collectAsStateWithLifecycle()
+                        val dlState by download.state.collectAsStateWithLifecycle()
 
-                                        DiscoverScreen(
-                                            viewModel = discover.browser,
-                                            forYou = discover.forYou,
-                                            preview = preview,
-                                            queued = queued,
-                                            download = dlState,
-                                            actions = DiscoverActions(
-                                                onPreview = { track ->
-                                                    hear(
-                                                        DiscoverBrowser.previewKey(track),
-                                                        PreviewLabel(track.title, track.artist, track.coverUrl)
-                                                    ) { track.previewUrl }
-                                                },
-                                                onSample = { artist ->
-                                                    val key = DiscoverBrowser.sampleKey(artist)
-                                                    hear(
-                                                        key,
-                                                        PreviewLabel(artist.name, "Finding a song…", artist.pictureUrl),
-                                                        found = {
-                                                            discover.browser.samples.value[key]?.let {
-                                                                PreviewLabel(it.title, it.artist, it.coverUrl ?: artist.pictureUrl)
-                                                            }
-                                                        }
-                                                    ) { discover.browser.sample(artist) }
-                                                },
-                                                onSampleGenre = { genre ->
-                                                    val key = DiscoverBrowser.genreSampleKey(genre)
-                                                    hear(
-                                                        key,
-                                                        PreviewLabel(genre, "Finding a song…"),
-                                                        found = {
-                                                            discover.browser.samples.value[key]?.let {
-                                                                PreviewLabel(it.title, "${it.artist} · $genre", it.coverUrl)
-                                                            }
-                                                        }
-                                                    ) { discover.browser.sampleGenre(genre) }
-                                                },
-                                                onDownload = { track ->
-                                                    download.enqueue(
-                                                        DiscoverBrowser.previewKey(track),
-                                                        DownloadRequest(null, track.artist, track.title, track.durationMs)
-                                                    )
-                                                },
-                                                onPreviewYouTube = { video ->
-                                                    if (recognition.preview.state.value.videoId != video.id && isPlaying) {
-                                                        viewModel.togglePlayPause()
-                                                    }
-                                                    recognition.previewYouTube(video)
-                                                },
-                                                onDownloadYouTube = { video ->
-                                                    download.enqueue(
-                                                        "yt:${video.id}",
-                                                        DownloadRequest(video.watchUrl, null, video.title, null)
-                                                    )
-                                                },
-                                                onStreamYouTube = { title, videos ->
-                                                    recognition.stream(
-                                                        StreamQueue.ofVideos(title, videos),
-                                                        pauseLibrary = { if (isPlaying) viewModel.togglePlayPause() }
-                                                    )
-                                                },
-                                                onOpenYouTubeSignIn = { signingInToYouTube = true },
-                                                onYouTube = { text ->
-                                                    recognition.setMode(SearchMode.YOUTUBE)
-                                                    recognition.setQuery(text)
-                                                    recognition.searchYouTube()
-                                                    returnToDiscover = true
-                                                    librarySection = LibrarySection.IDENTIFY
-                                                },
-                                                onOpenDownloads = { tab = BottomTab.DOWNLOADS }
-                                            )
-                                        )
-                                    }
+                        fun hear(
+                            key: String,
+                            label: PreviewLabel,
+                            found: () -> PreviewLabel? = { null },
+                            address: suspend (String) -> String?
+                        ) {
+                            if (recognition.preview.state.value.videoId != key && isPlaying) viewModel.togglePlayPause()
+                            recognition.preview.toggle(key, label, found, resolve = address)
+                        }
 
-                                    LibrarySection.IDENTIFY -> {
-                                        val rmode by recognition.mode.collectAsStateWithLifecycle()
-                                        val openTab = recognition.tab(rmode)
-                                        val stage by openTab.stage.collectAsStateWithLifecycle()
-                                        val result by openTab.result.collectAsStateWithLifecycle()
-                                        val rquery by openTab.query.collectAsStateWithLifecycle()
-                                        val label by openTab.sourceLabel.collectAsStateWithLifecycle()
-                                        val rartist by recognition.artist.collectAsStateWithLifecycle()
-                                        val rtitle by recognition.title.collectAsStateWithLifecycle()
-                                        val youtubeResults by recognition.youtubeResults.collectAsStateWithLifecycle()
-                                        val youtubeStatus by recognition.youtubeStatus.collectAsStateWithLifecycle()
-                                        val preview by recognition.preview.state.collectAsStateWithLifecycle()
-
-                                        RecognitionScreen(
-                                            stage = stage,
-                                            result = result,
-                                            query = rquery,
-                                            sourceLabel = label,
-                                            onQueryChange = recognition::setQuery,
-                                            artist = rartist,
-                                            onArtistChange = recognition::setArtist,
-                                            title = rtitle,
-                                            onTitleChange = recognition::setTitle,
-                                            onSearch = recognition::runSearch,
-                                            mode = rmode,
-                                            onModeChange = recognition::setMode,
-                                            onPickVideo = { identifyVideoLauncher.launchOrExplain(VIDEO_MIME_TYPES, context) },
-                                            onPickAudio = { identifyAudioLauncher.launchOrExplain(AUDIO_MIME_TYPES, context) },
-                                            onFindInLibrary = { match ->
-                                                viewModel.setQuery(match.title)
-                                                viewModel.setView(LibraryView.SONGS)
-                                                librarySection = LibrarySection.SONGS
-                                            },
-                                            onDownload = { match ->
-                                                download.downloadMatch(
-                                                    downloadUrl = match.downloadUrl,
-                                                    artist = match.artist,
-                                                    title = match.title,
-                                                    durationMs = match.durationMs
-                                                )
-                                                tab = BottomTab.DOWNLOADS
-                                            },
-                                            youtubeResults = youtubeResults,
-                                            youtubeStatus = youtubeStatus,
-                                            preview = preview,
-                                            onPreviewYouTube = recognition::previewYouTube,
-                                            onStreamAll = { recognition.streamResults { if (isPlaying) viewModel.togglePlayPause() } },
-                                            onDownloadYouTube = { video ->
-                                                download.downloadMatch(
-                                                    downloadUrl = video.watchUrl,
-                                                    artist = null,
-                                                    title = video.title,
-                                                    durationMs = null
-                                                )
-                                                recognition.stopPreview()
-                                                tab = BottomTab.DOWNLOADS
-                                            },
-                                            onDownloadMany = { matches, videos ->
-                                                download.downloadAll(
-                                                    matches.map { DownloadRequest(it.downloadUrl, it.artist, it.title, it.durationMs) } +
-                                                        videos.map { DownloadRequest(it.watchUrl, null, it.title, null) }
-                                                )
-                                                recognition.stopPreview()
-                                                tab = BottomTab.DOWNLOADS
-                                            },
-                                            onCopy = { match ->
-                                                copyToClipboard(context, match.display)
-                                                Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
+                        DiscoverScreen(
+                            viewModel = discover.browser,
+                            forYou = discover.forYou,
+                            preview = preview,
+                            queued = queued,
+                            download = dlState,
+                            actions = DiscoverActions(
+                                onPreview = { track ->
+                                    hear(
+                                        DiscoverBrowser.previewKey(track),
+                                        PreviewLabel(track.title, track.artist, track.coverUrl)
+                                    ) { track.previewUrl }
+                                },
+                                onSample = { artist ->
+                                    val key = DiscoverBrowser.sampleKey(artist)
+                                    hear(
+                                        key,
+                                        PreviewLabel(artist.name, "Finding a song…", artist.pictureUrl),
+                                        found = {
+                                            discover.browser.samples.value[key]?.let {
+                                                PreviewLabel(it.title, it.artist, it.coverUrl ?: artist.pictureUrl)
                                             }
-                                        )
-                                    }
-
-                                    LibrarySection.MOODS -> MoodsScreen(
-                                        state = mood,
-                                        currentTrackId = currentTrackId,
-                                        isPlaying = isPlaying,
-                                        onRequestPermission = { locationLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION) },
-                                        onRefresh = { viewModel.refreshMood(force = true) },
-                                        onPlayMix = viewModel::playMood,
-                                        onPlayFrom = { index ->
-                                            (mood as? MoodState.Ready)?.let { viewModel.playFrom(it.tracks, index) }
                                         }
+                                    ) { discover.browser.sample(artist) }
+                                },
+                                onSampleGenre = { genre ->
+                                    val key = DiscoverBrowser.genreSampleKey(genre)
+                                    hear(
+                                        key,
+                                        PreviewLabel(genre, "Finding a song…"),
+                                        found = {
+                                            discover.browser.samples.value[key]?.let {
+                                                PreviewLabel(it.title, "${it.artist} · $genre", it.coverUrl)
+                                            }
+                                        }
+                                    ) { discover.browser.sampleGenre(genre) }
+                                },
+                                onDownload = { track ->
+                                    download.enqueue(
+                                        DiscoverBrowser.previewKey(track),
+                                        DownloadRequest(null, track.artist, track.title, track.durationMs)
                                     )
+                                },
+                                onPreviewYouTube = { video ->
+                                    if (recognition.preview.state.value.videoId != video.id && isPlaying) {
+                                        viewModel.togglePlayPause()
+                                    }
+                                    recognition.previewYouTube(video)
+                                },
+                                onDownloadYouTube = { video ->
+                                    download.enqueue(
+                                        "yt:${video.id}",
+                                        DownloadRequest(video.watchUrl, null, video.title, null)
+                                    )
+                                },
+                                onStreamYouTube = { title, videos ->
+                                    recognition.stream(
+                                        StreamQueue.ofVideos(title, videos),
+                                        pauseLibrary = { if (isPlaying) viewModel.togglePlayPause() }
+                                    )
+                                },
+                                onOpenYouTubeSignIn = { signingInToYouTube = true },
+                                onYouTube = { text ->
+                                    recognition.setMode(SearchMode.YOUTUBE)
+                                    recognition.setQuery(text)
+                                    recognition.searchYouTube()
+                                    returnToDiscover = true
+                                    tab = BottomTab.IDENTIFY
+                                },
+                                onOpenDownloads = { tab = BottomTab.DOWNLOADS }
+                            ),
+                            safeguardEnabled = discoverArtistSafeguard,
+                            onToggleSafeguard = discover::setSafeguardEnabled,
+                            onHideArtist = { release ->
+                                discover.hideArtistFromFresh(release.artistId, release.artist)
+                            }
+                        )
+                    }
 
-                                    LibrarySection.STATS -> StatsScreen(
+                    BottomTab.IDENTIFY -> {
+                        val rmode by recognition.mode.collectAsStateWithLifecycle()
+                        val openTab = recognition.tab(rmode)
+                        val stage by openTab.stage.collectAsStateWithLifecycle()
+                        val result by openTab.result.collectAsStateWithLifecycle()
+                        val rquery by openTab.query.collectAsStateWithLifecycle()
+                        val label by openTab.sourceLabel.collectAsStateWithLifecycle()
+                        val rartist by recognition.artist.collectAsStateWithLifecycle()
+                        val rtitle by recognition.title.collectAsStateWithLifecycle()
+                        val youtubeResults by recognition.youtubeResults.collectAsStateWithLifecycle()
+                        val youtubeStatus by recognition.youtubeStatus.collectAsStateWithLifecycle()
+                        val preview by recognition.preview.state.collectAsStateWithLifecycle()
+
+                        RecognitionScreen(
+                            stage = stage,
+                            result = result,
+                            query = rquery,
+                            sourceLabel = label,
+                            onQueryChange = recognition::setQuery,
+                            artist = rartist,
+                            onArtistChange = recognition::setArtist,
+                            title = rtitle,
+                            onTitleChange = recognition::setTitle,
+                            onSearch = recognition::runSearch,
+                            mode = rmode,
+                            onModeChange = recognition::setMode,
+                            onPickVideo = { identifyVideoLauncher.launchOrExplain(VIDEO_MIME_TYPES, context) },
+                            onPickAudio = { identifyAudioLauncher.launchOrExplain(AUDIO_MIME_TYPES, context) },
+                            onFindInLibrary = { match ->
+                                viewModel.setQuery(match.title)
+                                viewModel.setView(LibraryView.SONGS)
+                                librarySection = LibrarySection.SONGS
+                                tab = BottomTab.LIBRARY
+                            },
+                            onDownload = { match ->
+                                download.downloadMatch(
+                                    downloadUrl = match.downloadUrl,
+                                    artist = match.artist,
+                                    title = match.title,
+                                    durationMs = match.durationMs
+                                )
+                                tab = BottomTab.DOWNLOADS
+                            },
+                            youtubeResults = youtubeResults,
+                            youtubeStatus = youtubeStatus,
+                            preview = preview,
+                            onPreviewYouTube = recognition::previewYouTube,
+                            onStreamAll = { recognition.streamResults { if (isPlaying) viewModel.togglePlayPause() } },
+                            onDownloadYouTube = { video ->
+                                download.downloadMatch(
+                                    downloadUrl = video.watchUrl,
+                                    artist = null,
+                                    title = video.title,
+                                    durationMs = null
+                                )
+                                recognition.stopPreview()
+                                tab = BottomTab.DOWNLOADS
+                            },
+                            onDownloadMany = { matches, videos ->
+                                download.downloadAll(
+                                    matches.map { DownloadRequest(it.downloadUrl, it.artist, it.title, it.durationMs) } +
+                                        videos.map { DownloadRequest(it.watchUrl, null, it.title, null) }
+                                )
+                                recognition.stopPreview()
+                                tab = BottomTab.DOWNLOADS
+                            },
+                            onCopy = { match ->
+                                copyToClipboard(context, match.display)
+                                Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
+                            }
+                        )
+                    }
+
+                    BottomTab.STATS -> {
+                        Column(Modifier.fillMaxSize()) {
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                StatsSection.entries.forEach { sec ->
+                                    RefPillChip(
+                                        label = sec.label,
+                                        selected = statsSection == sec,
+                                        onClick = { statsSection = sec }
+                                    )
+                                }
+                                Spacer(Modifier.weight(1f))
+                                RefIconCircle(
+                                    icon = Icons.Rounded.Settings,
+                                    contentDescription = "Settings",
+                                    onClick = { settingsRoute = SettingsRoute.HOME },
+                                    size = 36.dp,
+                                    iconSize = 19.dp
+                                )
+                            }
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(0.6.dp)
+                                    .background(uiTokens.hairline)
+                            )
+                            Box(Modifier.weight(1f).fillMaxWidth()) {
+                                when (statsSection) {
+                                    StatsSection.STATS -> StatsScreen(
                                         totalListenedMs = totalMs,
                                         totalPlays = totalPlays,
                                         distinctTracks = distinctPlayed,
@@ -1616,6 +1723,17 @@ private fun AppScaffold(
                                         byWeather = byWeather,
                                         currentTrackId = currentTrackId,
                                         onPlayTrack = { list, index -> viewModel.playFrom(list, index) }
+                                    )
+                                    StatsSection.MOODS -> MoodsScreen(
+                                        state = mood,
+                                        currentTrackId = currentTrackId,
+                                        isPlaying = isPlaying,
+                                        onRequestPermission = { locationLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION) },
+                                        onRefresh = { viewModel.refreshMood(force = true) },
+                                        onPlayMix = viewModel::playMood,
+                                        onPlayFrom = { index ->
+                                            (mood as? MoodState.Ready)?.let { viewModel.playFrom(it.tracks, index) }
+                                        }
                                     )
                                 }
                             }
@@ -1778,7 +1896,14 @@ private fun AppScaffold(
                                 onLyricsActive = themeSettings::setLyricsActive,
                                 onLyricsInactive = themeSettings::setLyricsInactive,
                                 onEditColours = { settingsRoute = SettingsRoute.THEME_EDITOR },
-                                advancedMode = advancedMode
+                                advancedMode = advancedMode,
+                                userDisplayName = userDisplayName,
+                                userAvatarFile = context.musicApp.prefs.userAvatarFile,
+                                userAvatarVersion = userAvatarVersion,
+                                onUserDisplayName = context.musicApp.prefs::setUserDisplayName,
+                                onPickAvatar = context.musicApp.prefs::setUserAvatar,
+                                onClearAvatar = context.musicApp.prefs::clearUserAvatar,
+                                onChristmasThemeEnabled = themeSettings::setChristmasThemeEnabled
                             )
 
                             SettingsRoute.THEME_EDITOR -> com.exo.musicplayer.ui.settings.ThemeEditorScreen(
@@ -1824,7 +1949,10 @@ private fun AppScaffold(
                                     hasAudioPermission = hasAudioPermission,
                                     autoScanDownloads = autoScanDownloads,
                                     advancedMode = advancedMode,
-                                    updateNotice = updateNoticeEnabled
+                                    updateNotice = updateNoticeEnabled,
+                                    autoDownloadUpdates = autoDownloadUpdates,
+                                    discoverArtistSafeguard = discoverArtistSafeguard,
+                                    hiddenDiscoverArtistsCount = discoverHiddenArtists.size
                                 ),
                                 actions = SettingsActions(
                                     onBack = { settingsRoute = null },
@@ -1896,9 +2024,18 @@ private fun AppScaffold(
                                     onScanDownloads = { triggerDeviceScan(true) },
                                     onScanAllAudio = { triggerDeviceScan(false) },
                                     onAutoScanDownloads = context.musicApp.prefs::setAutoScanDownloads,
-                                    onCheckUpdate = viewModel::checkForUpdate,
+                                    onCheckUpdate = { viewModel.checkForUpdate(manual = true) },
                                     onOpenUpdate = { openUrl(context, it) },
+                                    onDownloadUpdate = {
+                                        updateDismissedForSession = false
+                                        viewModel.downloadUpdate()
+                                    },
+                                    onCancelUpdateDownload = viewModel::cancelUpdateDownload,
+                                    onInstallUpdate = ::triggerInstallUpdate,
                                     onUpdateNotice = context.musicApp.prefs::setUpdateNotice,
+                                    onAutoDownloadUpdates = context.musicApp.prefs::setAutoDownloadUpdates,
+                                    onDiscoverArtistSafeguard = context.musicApp.prefs::setDiscoverArtistSafeguard,
+                                    onClearHiddenDiscoverArtists = context.musicApp.prefs::clearHiddenDiscoverArtists,
                                     onAdvancedMode = context.musicApp.prefs::setAdvancedMode,
                                     onShareLogs = {
                                         if (!com.exo.musicplayer.util.AppLogs.share(context)) {
@@ -1914,6 +2051,79 @@ private fun AppScaffold(
         }
 
         // ---- Dialogs ----------------------------------------------------------
+
+        if (userDisplayName.isBlank() && !namePrompted) {
+            var draftName by remember { mutableStateOf("") }
+            val welcomeAvatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+                if (uri != null) context.musicApp.prefs.setUserAvatar(uri)
+            }
+            AlertDialog(
+                onDismissRequest = { context.musicApp.prefs.markNamePrompted() },
+                title = { Text("Welcome to Lucense") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("What should we call you on Home? You can change your name or add a photo anytime in Appearance.")
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(androidx.compose.foundation.shape.CircleShape)
+                                    .background(MaterialTheme.colorScheme.primaryContainer)
+                                    .clickable { welcomeAvatarPicker.launchOrExplain("image/*", context) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (userAvatarVersion > 0L) {
+                                    val req = remember(userAvatarVersion) {
+                                        coil.request.ImageRequest.Builder(context)
+                                            .data(context.musicApp.prefs.userAvatarFile)
+                                            .memoryCacheKey("avatar-$userAvatarVersion")
+                                            .diskCachePolicy(coil.request.CachePolicy.DISABLED)
+                                            .build()
+                                    }
+                                    coil.compose.AsyncImage(
+                                        model = req,
+                                        contentDescription = "Profile photo",
+                                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize().clip(androidx.compose.foundation.shape.CircleShape)
+                                    )
+                                } else {
+                                    Icon(
+                                        Icons.Rounded.Person,
+                                        contentDescription = "Add photo",
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                }
+                            }
+                            TextButton(onClick = { welcomeAvatarPicker.launchOrExplain("image/*", context) }) {
+                                Text(if (userAvatarVersion > 0L) "Change photo" else "Add photo")
+                            }
+                        }
+                        androidx.compose.material3.OutlinedTextField(
+                            value = draftName,
+                            onValueChange = { if (it.length <= 48) draftName = it },
+                            singleLine = true,
+                            label = { Text("Your name") },
+                            placeholder = { Text("e.g. Ethan") },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            context.musicApp.prefs.setUserDisplayName(draftName)
+                            context.musicApp.prefs.markNamePrompted()
+                        }
+                    ) { Text("Continue") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { context.musicApp.prefs.markNamePrompted() }) { Text("Skip") }
+                }
+            )
+        }
 
         // The first time music plays, once: battery saving is what stops it with the screen off.
         if (isPlaying && !backgroundAllowed && !backgroundAsked) {
@@ -2355,8 +2565,8 @@ private fun AppScaffold(
 
     // Of the handlers that are enabled, the one declared last gets the press.
     BackHandler(enabled = tab != BottomTab.HOME) {
-        if (returnToDiscover && tab == BottomTab.LIBRARY && librarySection == LibrarySection.IDENTIFY) {
-            librarySection = LibrarySection.DISCOVER
+        if (returnToDiscover && tab == BottomTab.IDENTIFY) {
+            tab = BottomTab.DISCOVER
             returnToDiscover = false
         } else {
             tab = BottomTab.HOME
@@ -2364,12 +2574,11 @@ private fun AppScaffold(
         }
     }
     BackHandler(enabled = tab == BottomTab.LIBRARY && librarySection != LibrarySection.SONGS) {
-        if (returnToDiscover && librarySection == LibrarySection.IDENTIFY) {
-            librarySection = LibrarySection.DISCOVER
-        } else {
-            librarySection = LibrarySection.SONGS
-        }
+        librarySection = LibrarySection.SONGS
         returnToDiscover = false
+    }
+    BackHandler(enabled = tab == BottomTab.STATS && statsSection != StatsSection.STATS) {
+        statsSection = StatsSection.STATS
     }
     BackHandler(
         enabled = tab == BottomTab.LIBRARY &&
@@ -2380,8 +2589,7 @@ private fun AppScaffold(
         openAuto = null
     }
     BackHandler(
-        enabled = tab == BottomTab.LIBRARY &&
-            librarySection == LibrarySection.DISCOVER &&
+        enabled = tab == BottomTab.DISCOVER &&
             discoverStack.size > 1
     ) { discover.browser.back() }
     BackHandler(enabled = playerOpen) { playerOpen = false }
@@ -2420,7 +2628,7 @@ private fun LucenseBottomDock(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(52.dp)
-                .padding(horizontal = 4.dp),
+                .padding(horizontal = 2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             BottomTab.entries.forEach { entry ->
@@ -2459,7 +2667,7 @@ private fun LucenseBottomDock(
                         contentDescription = entry.label,
                         tint = contentColor,
                         modifier = Modifier
-                            .size(23.dp)
+                            .size(21.dp)
                             .graphicsLayer {
                                 scaleX = iconScale
                                 scaleY = iconScale
@@ -2469,10 +2677,10 @@ private fun LucenseBottomDock(
                     Text(
                         text = entry.label,
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.5.sp,
-                            lineHeight = 12.sp,
+                            fontSize = 9.5.sp,
+                            lineHeight = 11.sp,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                            letterSpacing = 0.1.sp
+                            letterSpacing = (-0.1).sp
                         ),
                         color = contentColor,
                         maxLines = 1,

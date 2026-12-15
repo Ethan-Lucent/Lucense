@@ -1,5 +1,6 @@
 package com.exo.musicplayer.desktop.ui
 
+import androidx.compose.foundation.VerticalScrollbar
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,9 +15,11 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,8 +27,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -44,6 +50,8 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SmartDisplay
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -61,6 +69,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -205,6 +214,9 @@ fun DiscoverScreen(controller: DesktopController, onOpenSignIn: () -> Unit = {},
                 is DiscoverPage.Artist -> ArtistPage(page.artist, shared)
                 is DiscoverPage.Release -> ReleasePage(page.release, shared)
                 DiscoverPage.Charts -> ChartsPage(shared)
+                DiscoverPage.SimilarArtists -> SimilarArtistsPage(shared)
+                DiscoverPage.FreshReleases -> FreshReleasesPage(shared)
+                DiscoverPage.RecommendedGenres -> RecommendedGenresPage(shared)
             }
         }
     }
@@ -219,7 +231,7 @@ private fun HomePage(genres: List<String>, shared: Shared) {
     val search by browser.search.collectAsState()
     val genresFailed by browser.genresFailed.collectAsState()
     val surprising by browser.surprising.collectAsState()
-    var showAllFresh by remember { mutableStateOf(false) }
+    var showAllYourGenres by remember { mutableStateOf(false) }
 
     val query = search.query.trim()
     val matched = remember(genres, query) {
@@ -228,8 +240,17 @@ private fun HomePage(genres: List<String>, shared: Shared) {
     val families = remember(genres) {
         Discovery.FAMILIES.map { word -> word to genres.count { it.contains(word) } }.filter { it.second >= 3 }
     }
+    val listState = rememberLazyListState()
+    val freshListState = rememberLazyListState()
+    val similarListState = rememberLazyListState()
 
-    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    ScrollingList(listState, Modifier.fillMaxSize()) { mod ->
+    LazyColumn(
+        state = listState,
+        modifier = mod,
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        contentPadding = PaddingValues(end = 10.dp)
+    ) {
         item(key = "ways-in") {
             Panel(Modifier.fillMaxWidth()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -307,21 +328,75 @@ private fun HomePage(genres: List<String>, shared: Shared) {
         } else {
             if (shared.library.genres.isNotEmpty()) {
                 item(key = "your-genres") {
+                    val myGenres = shared.library.genres
+                    val collapsed = !showAllYourGenres && myGenres.size > YOUR_GENRES_COLLAPSED
+                    val shown = if (collapsed) myGenres.take(YOUR_GENRES_COLLAPSED) else myGenres
                     Panel(Modifier.fillMaxWidth()) {
-                        SectionTitle("Your genres")
-                        Hint("From the songs you have.")
+                        SectionTitle("Your genres (${myGenres.size})") {
+                            if (myGenres.size > YOUR_GENRES_COLLAPSED) {
+                                GhostButton(if (showAllYourGenres) "Show fewer" else "Show all ${myGenres.size}") {
+                                    showAllYourGenres = !showAllYourGenres
+                                }
+                            }
+                        }
+                        Hint("From the songs in your library.")
                         Spacer(Modifier.height(10.dp))
-                        ChipFlow { shared.library.genres.forEach { Chip(it) { browser.openGenre(it) } } }
+                        ChipFlow { shown.forEach { Chip(it) { browser.openGenre(it) } } }
+                    }
+                }
+            }
+
+            if (home.recommendedGenres.isNotEmpty() || home.recommendedGenresBusy) {
+                item(key = "recommended-genres") {
+                    Panel(Modifier.fillMaxWidth()) {
+                        SectionTitle(
+                            if (home.recommendedGenres.isEmpty()) "Genres you might like"
+                            else "Genres you might like (${home.recommendedGenres.size})"
+                        ) {
+                            if (home.recommendedGenres.isNotEmpty()) {
+                                GhostButton("See all") { browser.openRecommendedGenres() }
+                            }
+                        }
+                        Hint("Connected to your genres and artists, ready to sample or explore.")
+                        Spacer(Modifier.height(10.dp))
+                        if (home.recommendedGenres.isEmpty()) {
+                            Busy("Finding genres you might like…")
+                        } else {
+                            ChipFlow {
+                                home.recommendedGenres.take(18).forEach { Chip(it) { browser.openGenre(it) } }
+                                if (home.recommendedGenres.size > 18) {
+                                    Chip("More genres…") { browser.openRecommendedGenres() }
+                                }
+                            }
+                        }
                     }
                 }
             }
 
             item(key = "for-you") {
-                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    // ---- New from the library's artists -------------------------
-                    Panel(Modifier.weight(1f)) {
-                        SectionTitle("New from your artists")
-                        Hint("The last four months.")
+                val wide = LocalPaneWidth.current >= 840.dp
+                val freshPanel: @Composable (Modifier) -> Unit = { modifier ->
+                    Panel(modifier) {
+                        SectionTitle(
+                            if (home.fresh.isEmpty()) "New from your artists"
+                            else "New from your artists (${home.fresh.size})"
+                        ) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                GhostButton(
+                                    if (shared.controller.discoverArtistSafeguard) "Safeguard: On" else "Safeguard: Off",
+                                    icon = Icons.Default.VerifiedUser
+                                ) {
+                                    shared.controller.discoverArtistSafeguard = !shared.controller.discoverArtistSafeguard
+                                }
+                                if (home.fresh.isNotEmpty()) {
+                                    GhostButton("See all") { browser.openFreshReleases() }
+                                }
+                            }
+                        }
+                        Hint("The last four months. Hover a release to hide mismatched artists.")
                         Spacer(Modifier.height(8.dp))
                         when {
                             home.unreachable -> Hint(DiscoverWords.UNREACHABLE_HOME)
@@ -337,13 +412,17 @@ private fun HomePage(genres: List<String>, shared: Shared) {
                                     ThinProgress(if (home.freshOf > 0) home.freshDone.toFloat() / home.freshOf else null)
                                     Spacer(Modifier.height(6.dp))
                                 }
-                                (if (showAllFresh) home.fresh else home.fresh.take(FRESH_SHOWN)).forEach {
-                                    ReleaseRow(it, shared, withArtist = true)
-                                }
-                                if (home.fresh.size > FRESH_SHOWN) {
-                                    Spacer(Modifier.height(6.dp))
-                                    GhostButton(if (showAllFresh) "Show fewer" else "Show all ${home.fresh.size}") {
-                                        showAllFresh = !showAllFresh
+                                if (home.fresh.isNotEmpty()) {
+                                    Box(Modifier.fillMaxWidth().heightIn(max = 400.dp).clipToBounds()) {
+                                        LazyColumn(state = freshListState, modifier = Modifier.fillMaxWidth().padding(end = 8.dp)) {
+                                            itemsIndexed(home.fresh, key = { i, r -> "fresh-$i-${r.id}" }) { _, rel ->
+                                                ReleaseRow(rel, shared, withArtist = true, allowHide = true)
+                                            }
+                                        }
+                                        VerticalScrollbar(
+                                            adapter = rememberScrollbarAdapter(freshListState),
+                                            modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight()
+                                        )
                                     }
                                 }
                                 if (home.looked && !home.freshBusy && home.fresh.isEmpty()) {
@@ -352,14 +431,50 @@ private fun HomePage(genres: List<String>, shared: Shared) {
                             }
                         }
                     }
-                    // ---- Artists like the library's -----------------------------
-                    if (home.similar.isNotEmpty() || home.similarBusy) {
-                        Panel(Modifier.width(360.dp)) {
-                            SectionTitle("You might like")
-                            Hint("Artists like yours that you don't have.")
-                            Spacer(Modifier.height(8.dp))
-                            if (home.similar.isEmpty()) Busy("Finding artists like yours…")
-                            else home.similar.take(SIMILAR_SHOWN).forEach { ArtistRow(it, shared) }
+                }
+
+                val similarPanel: @Composable (Modifier) -> Unit = { modifier ->
+                    Panel(modifier) {
+                        SectionTitle(
+                            if (home.similar.isEmpty()) "You might like"
+                            else "You might like (${home.similar.size})"
+                        ) {
+                            if (home.similar.isNotEmpty()) {
+                                GhostButton("See all") { browser.openSimilarArtists() }
+                            }
+                        }
+                        Hint("Artists like yours that you don't have.")
+                        Spacer(Modifier.height(8.dp))
+                        if (home.similar.isEmpty()) {
+                            Busy("Finding artists like yours…")
+                        } else {
+                            Box(Modifier.fillMaxWidth().heightIn(max = 400.dp).clipToBounds()) {
+                                LazyColumn(state = similarListState, modifier = Modifier.fillMaxWidth().padding(end = 8.dp)) {
+                                    itemsIndexed(home.similar, key = { i, a -> "sim-$i-${a.deezerId ?: a.name}" }) { _, artist ->
+                                        ArtistRow(artist, shared)
+                                    }
+                                }
+                                VerticalScrollbar(
+                                    adapter = rememberScrollbarAdapter(similarListState),
+                                    modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight()
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (wide) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.Top) {
+                        freshPanel(Modifier.weight(1f))
+                        if (home.similar.isNotEmpty() || home.similarBusy) {
+                            similarPanel(Modifier.width(380.dp))
+                        }
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        freshPanel(Modifier.fillMaxWidth())
+                        if (home.similar.isNotEmpty() || home.similarBusy) {
+                            similarPanel(Modifier.fillMaxWidth())
                         }
                     }
                 }
@@ -379,6 +494,7 @@ private fun HomePage(genres: List<String>, shared: Shared) {
             }
         }
         item(key = "end") { Spacer(Modifier.height(10.dp)) }
+    }
     }
 }
 
@@ -401,8 +517,10 @@ private fun ForYouPage(shared: Shared, onOpenSignIn: () -> Unit) {
     LaunchedEffect(Unit) { forYou.open() }
     val songs = state.songs
     val others = state.others
+    val forYouListState = rememberLazyListState()
 
-    LazyColumn(Modifier.fillMaxSize()) {
+    ScrollingList(forYouListState, Modifier.fillMaxSize()) { mod ->
+    LazyColumn(state = forYouListState, modifier = mod, contentPadding = PaddingValues(end = 10.dp)) {
         item(key = "fy-head") {
             Panel(Modifier.fillMaxWidth()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -512,6 +630,7 @@ private fun ForYouPage(shared: Shared, onOpenSignIn: () -> Unit) {
         }
         item(key = "fy-end") { Spacer(Modifier.height(20.dp)) }
     }
+    }
 }
 
 /** A suggested video in Identify's own YouTube row: Preview, Download mp3, the video as it is. */
@@ -617,14 +736,22 @@ private fun GenresPage(page: DiscoverPage.Genres, genres: List<String>, shared: 
         }
         Spacer(Modifier.height(12.dp))
         if (shown.isEmpty() && genres.isNotEmpty()) Hint("No genre has \"${filter.trim()}\" in its name.")
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(220.dp),
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            items(shown, key = { it }) { genre -> GenreCell(genre, shared) }
+        val gridState = rememberLazyGridState()
+        Box(Modifier.fillMaxSize()) {
+            LazyVerticalGrid(
+                state = gridState,
+                columns = GridCells.Adaptive(220.dp),
+                modifier = Modifier.fillMaxSize().padding(end = 10.dp),
+                contentPadding = PaddingValues(bottom = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                items(shown, key = { it }) { genre -> GenreCell(genre, shared) }
+            }
+            VerticalScrollbar(
+                adapter = rememberScrollbarAdapter(gridState),
+                modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(vertical = 4.dp)
+            )
         }
     }
 }
@@ -685,9 +812,12 @@ private fun GenrePage(name: String, shared: Shared) {
     val page = state.page
     var showAllFresh by remember { mutableStateOf(false) }
 
+    val artistsListState = rememberLazyListState()
+    val sideListState = rememberLazyListState()
     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         // ---- Who plays it -----------------------------------------------------
-        LazyColumn(Modifier.weight(1f).fillMaxSize()) {
+        ScrollingList(artistsListState, Modifier.weight(1f).fillMaxSize()) { mod ->
+        LazyColumn(state = artistsListState, modifier = mod, contentPadding = PaddingValues(end = 10.dp)) {
             item(key = "title") {
                 Column(Modifier.padding(bottom = 10.dp)) {
                     Text(name, style = MaterialTheme.typography.headlineMedium, color = Palette.Text)
@@ -736,10 +866,12 @@ private fun GenrePage(name: String, shared: Shared) {
             }
             item(key = "end") { Spacer(Modifier.height(20.dp)) }
         }
+        }
 
         // ---- What is next to it, and what is new in it --------------------------
         if (page != null && page.artists.isNotEmpty()) {
-            LazyColumn(Modifier.width(400.dp).fillMaxSize(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            ScrollingList(sideListState, Modifier.width(400.dp).fillMaxSize()) { mod ->
+            LazyColumn(state = sideListState, modifier = mod, verticalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(end = 10.dp)) {
                 if (page.nearby.isNotEmpty()) {
                     item(key = "nearby") {
                         Panel(Modifier.fillMaxWidth()) {
@@ -785,6 +917,7 @@ private fun GenrePage(name: String, shared: Shared) {
                     }
                 }
                 item(key = "end") { Spacer(Modifier.height(10.dp)) }
+            }
             }
         }
     }
@@ -841,8 +974,11 @@ private fun ArtistPage(artist: DiscoverArtist, shared: Shared) {
         state.problem?.let { problem -> Problem(problem) { browser.refresh() } }
 
         if (page != null && page.artist.deezerId != null) {
+            val popularListState = rememberLazyListState()
+            val sideArtistState = rememberLazyListState()
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                LazyColumn(Modifier.weight(1f).fillMaxSize()) {
+                ScrollingList(popularListState, Modifier.weight(1f).fillMaxSize()) { mod ->
+                LazyColumn(state = popularListState, modifier = mod, contentPadding = PaddingValues(end = 10.dp)) {
                     item(key = "popular-title") { Label("Most played", "Click one to hear it") }
                     itemsIndexed(page.popular, key = { index, track -> "popular-$index-${track.id}" }) { _, track ->
                         SongRow(track, shared, withArtist = false)
@@ -850,7 +986,9 @@ private fun ArtistPage(artist: DiscoverArtist, shared: Shared) {
                     if (page.popular.isEmpty()) item(key = "popular-none") { Hint("Deezer lists no songs for this artist.") }
                     item(key = "end") { Spacer(Modifier.height(20.dp)) }
                 }
-                LazyColumn(Modifier.width(400.dp).fillMaxSize(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                }
+                ScrollingList(sideArtistState, Modifier.width(400.dp).fillMaxSize()) { mod ->
+                LazyColumn(state = sideArtistState, modifier = mod, verticalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(end = 10.dp)) {
                     if (page.releases.isNotEmpty()) {
                         item(key = "releases") {
                             Panel(Modifier.fillMaxWidth()) {
@@ -878,6 +1016,7 @@ private fun ArtistPage(artist: DiscoverArtist, shared: Shared) {
                         }
                     }
                     item(key = "end") { Spacer(Modifier.height(10.dp)) }
+                }
                 }
             }
         }
@@ -933,11 +1072,14 @@ private fun ReleasePage(release: DiscoverRelease, shared: Shared) {
         Spacer(Modifier.height(12.dp))
         if (state.loading) Busy("Loading the songs…")
         state.problem?.let { problem -> Problem(problem) { shared.browser.refresh() } }
-        LazyColumn(Modifier.fillMaxSize()) {
-            itemsIndexed(state.tracks, key = { index, track -> "track-$index-${track.id}" }) { index, track ->
-                SongRow(track, shared, withArtist = track.artist != release.artist, number = index + 1)
+        val releaseTracksState = rememberLazyListState()
+        ScrollingList(releaseTracksState, Modifier.fillMaxSize()) { mod ->
+            LazyColumn(state = releaseTracksState, modifier = mod, contentPadding = PaddingValues(end = 10.dp)) {
+                itemsIndexed(state.tracks, key = { index, track -> "track-$index-${track.id}" }) { index, track ->
+                    SongRow(track, shared, withArtist = track.artist != release.artist, number = index + 1)
+                }
+                item(key = "end") { Spacer(Modifier.height(20.dp)) }
             }
-            item(key = "end") { Spacer(Modifier.height(20.dp)) }
         }
     }
 }
@@ -948,6 +1090,7 @@ private fun ReleasePage(release: DiscoverRelease, shared: Shared) {
 private fun ChartsPage(shared: Shared) {
     val browser = shared.browser
     val chart by browser.chart.collectAsState()
+    val chartListState = rememberLazyListState()
 
     Column(Modifier.fillMaxSize()) {
         Panel(Modifier.fillMaxWidth()) {
@@ -965,11 +1108,169 @@ private fun ChartsPage(shared: Shared) {
         Spacer(Modifier.height(12.dp))
         if (chart.loading) Busy("Loading the chart…")
         chart.problem?.let { problem -> Problem(problem) { browser.refresh() } }
-        LazyColumn(Modifier.fillMaxSize()) {
-            itemsIndexed(chart.tracks, key = { index, track -> "chart-$index-${track.id}" }) { index, track ->
-                SongRow(track, shared, withArtist = true, number = index + 1)
+        ScrollingList(chartListState, Modifier.fillMaxSize()) { mod ->
+            LazyColumn(state = chartListState, modifier = mod, contentPadding = PaddingValues(end = 10.dp)) {
+                itemsIndexed(chart.tracks, key = { index, track -> "chart-$index-${track.id}" }) { index, track ->
+                    SongRow(track, shared, withArtist = true, number = index + 1)
+                }
+                item(key = "end") { Spacer(Modifier.height(20.dp)) }
             }
-            item(key = "end") { Spacer(Modifier.height(20.dp)) }
+        }
+    }
+}
+
+// ---- Openable Home Sections -------------------------------------------------------
+
+@Composable
+private fun SimilarArtistsPage(shared: Shared) {
+    val home by shared.browser.home.collectAsState()
+    var filter by remember { mutableStateOf("") }
+    val shown = remember(home.similar, filter) {
+        val q = filter.trim().lowercase()
+        if (q.isEmpty()) home.similar else home.similar.filter { it.name.lowercase().contains(q) }
+    }
+    val gridState = rememberLazyGridState()
+
+    Column(Modifier.fillMaxSize()) {
+        Panel(Modifier.fillMaxWidth()) {
+            SectionTitle("You might like (${home.similar.size})") {
+                TextInput(
+                    value = filter,
+                    onValueChange = { filter = it },
+                    placeholder = "Filter artists",
+                    leading = Icons.Default.Search,
+                    search = true,
+                    modifier = Modifier.width(260.dp)
+                )
+            }
+            Hint("Artists similar to the ones in your library. Click any artist to explore their genres and top songs.")
+        }
+        Spacer(Modifier.height(12.dp))
+        if (home.similarBusy && home.similar.isEmpty()) {
+            Busy("Finding artists like yours…")
+        } else if (shown.isEmpty()) {
+            Hint("No artists match \"$filter\".")
+        } else {
+            Box(Modifier.fillMaxSize()) {
+                LazyVerticalGrid(
+                    state = gridState,
+                    columns = GridCells.Adaptive(260.dp),
+                    modifier = Modifier.fillMaxSize().padding(end = 10.dp),
+                    contentPadding = PaddingValues(bottom = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    items(shown, key = { "sim-page-${it.deezerId ?: it.name}" }) { artist ->
+                        ArtistRow(artist, shared)
+                    }
+                }
+                VerticalScrollbar(
+                    adapter = rememberScrollbarAdapter(gridState),
+                    modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(vertical = 4.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FreshReleasesPage(shared: Shared) {
+    val home by shared.browser.home.collectAsState()
+    var filter by remember { mutableStateOf("") }
+    val shown = remember(home.fresh, filter) {
+        val q = filter.trim().lowercase()
+        if (q.isEmpty()) home.fresh else home.fresh.filter {
+            it.title.lowercase().contains(q) || it.artist.lowercase().contains(q)
+        }
+    }
+    val listState = rememberLazyListState()
+
+    Column(Modifier.fillMaxSize()) {
+        Panel(Modifier.fillMaxWidth()) {
+            SectionTitle("New from your artists (${home.fresh.size})") {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    GhostButton(
+                        if (shared.controller.discoverArtistSafeguard) "Safeguard: On" else "Safeguard: Off",
+                        icon = Icons.Default.VerifiedUser
+                    ) {
+                        shared.controller.discoverArtistSafeguard = !shared.controller.discoverArtistSafeguard
+                    }
+                    TextInput(
+                        value = filter,
+                        onValueChange = { filter = it },
+                        placeholder = "Filter releases or artists",
+                        leading = Icons.Default.Search,
+                        search = true,
+                        modifier = Modifier.width(240.dp)
+                    )
+                }
+            }
+            Hint("Recent releases over the last four months. Hide any homonym or AI lookalike artist in one click.")
+        }
+        Spacer(Modifier.height(12.dp))
+        if (shown.isEmpty()) {
+            Hint(if (home.freshBusy) "Checking your artists…" else "No releases match that filter.")
+        } else {
+            ScrollingList(listState, Modifier.fillMaxSize()) { mod ->
+                LazyColumn(state = listState, modifier = mod, contentPadding = PaddingValues(end = 10.dp)) {
+                    itemsIndexed(shown, key = { i, r -> "fresh-page-$i-${r.id}" }) { _, rel ->
+                        ReleaseRow(rel, shared, withArtist = true, allowHide = true)
+                    }
+                    item(key = "end") { Spacer(Modifier.height(20.dp)) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecommendedGenresPage(shared: Shared) {
+    val home by shared.browser.home.collectAsState()
+    var filter by remember { mutableStateOf("") }
+    val shown = remember(home.recommendedGenres, filter) {
+        if (filter.isBlank()) home.recommendedGenres else Discovery.searchGenres(home.recommendedGenres, filter)
+    }
+    val gridState = rememberLazyGridState()
+
+    Column(Modifier.fillMaxSize()) {
+        Panel(Modifier.fillMaxWidth()) {
+            SectionTitle("Genres you might like (${home.recommendedGenres.size})") {
+                TextInput(
+                    value = filter,
+                    onValueChange = { filter = it },
+                    placeholder = "Filter recommended genres",
+                    leading = Icons.Default.Search,
+                    search = true,
+                    modifier = Modifier.width(260.dp)
+                )
+            }
+            Hint("Connected to your library's genres and similar artists. Click to open or press play to sample.")
+        }
+        Spacer(Modifier.height(12.dp))
+        if (home.recommendedGenresBusy && home.recommendedGenres.isEmpty()) {
+            Busy("Finding genres you might like…")
+        } else if (shown.isEmpty()) {
+            Hint("No recommended genres match \"$filter\".")
+        } else {
+            Box(Modifier.fillMaxSize()) {
+                LazyVerticalGrid(
+                    state = gridState,
+                    columns = GridCells.Adaptive(220.dp),
+                    modifier = Modifier.fillMaxSize().padding(end = 10.dp),
+                    contentPadding = PaddingValues(bottom = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    items(shown, key = { "rec-genre-$it" }) { genre -> GenreCell(genre, shared) }
+                }
+                VerticalScrollbar(
+                    adapter = rememberScrollbarAdapter(gridState),
+                    modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(vertical = 4.dp)
+                )
+            }
         }
     }
 }
@@ -1160,7 +1461,12 @@ private fun ArtistRow(artist: DiscoverArtist, shared: Shared) {
 }
 
 @Composable
-private fun ReleaseRow(release: DiscoverRelease, shared: Shared, withArtist: Boolean) {
+private fun ReleaseRow(
+    release: DiscoverRelease,
+    shared: Shared,
+    withArtist: Boolean,
+    allowHide: Boolean = false
+) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     Row(
@@ -1190,6 +1496,13 @@ private fun ReleaseRow(release: DiscoverRelease, shared: Shared, withArtist: Boo
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+        }
+        if (allowHide && hovered) {
+            IconAction(
+                Icons.Default.VisibilityOff,
+                "Hide ${release.artist} (wrong artist / AI spam)",
+                Palette.TextFaint
+            ) { shared.controller.hideDiscoverArtist(release.artistId, release.artist) }
         }
     }
 }
@@ -1325,6 +1638,7 @@ private fun Problem(text: String, onRetry: () -> Unit) {
 private const val FRESH_SHOWN = 8
 private const val RELEASES_SHOWN = 8
 private const val SIMILAR_SHOWN = 12
+private const val YOUR_GENRES_COLLAPSED = 16
 private const val GENRES_IN_SEARCH = 60
 
 /** From here up, the genre is most of what the artist is. */

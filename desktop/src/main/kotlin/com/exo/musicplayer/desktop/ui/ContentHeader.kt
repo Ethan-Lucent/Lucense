@@ -1,6 +1,7 @@
 package com.exo.musicplayer.desktop.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.onClick
@@ -58,7 +59,8 @@ internal fun ContentHeader(
     onAddFolder: () -> Unit,
     onBulk: () -> Unit,
     onDuplicates: () -> Unit,
-    onSelectDestination: (Destination) -> Unit = {}
+    onSelectDestination: (Destination) -> Unit = {},
+    onToggleFavourites: () -> Unit = { controller.favouritesOnly = !controller.favouritesOnly }
 ) {
     val subtitle = when {
         showSettings -> "Folders, downloads and weather"
@@ -187,6 +189,18 @@ internal fun ContentHeader(
             }
         }
 
+        if (!showSettings && destination in STATS_HUB_TABS) {
+            Box(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 12.dp)) {
+                SegmentedRow(
+                    options = STATS_HUB_TABS,
+                    selected = destination,
+                    label = ::statsTabLabel,
+                    onSelect = onSelectDestination,
+                    scrollWhenTight = true
+                )
+            }
+        }
+
         if (destination == Destination.LIBRARY && !showSettings &&
             controller.query.isBlank() && controller.searchHistory.isNotEmpty()
         ) {
@@ -238,7 +252,7 @@ internal fun ContentHeader(
                     FilterToggle(
                         label = "Favourites",
                         active = controller.favouritesOnly
-                    ) { controller.favouritesOnly = !controller.favouritesOnly }
+                    ) { onToggleFavourites() }
                 }
                 // Outside the scrolling part, so a chip cut off by a narrow
                 // window fades out short of the buttons instead of running
@@ -285,6 +299,7 @@ internal fun tidyUpItems(
 private fun FilterToggle(label: String, active: Boolean, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
+    val shape = RoundedCornerShape(7.dp)
     HitSlopBox(
         interactionSource = interaction,
         slopX = 3.dp,
@@ -293,30 +308,52 @@ private fun FilterToggle(label: String, active: Boolean, onClick: () -> Unit) {
     ) {
         Row(
             Modifier
-                .clip(RoundedCornerShape(7.dp))
+                .clip(shape)
                 .background(
                     when {
-                        active -> Palette.Selected
+                        active -> Palette.Accent
                         hovered -> Palette.Hover
-                        else -> Palette.Content
+                        else -> Palette.Well
                     }
                 )
+                .border(
+                    width = 1.dp,
+                    color = if (active) Palette.Accent else Palette.Line,
+                    shape = shape
+                )
                 .heightIn(min = SEGMENT_ROW_HEIGHT)
-                .padding(horizontal = 11.dp, vertical = 7.dp),
+                .padding(horizontal = 11.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
                 if (active) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                 null,
                 Modifier.size(13.dp),
-                tint = if (active) Palette.Accent else Palette.TextDim
+                tint = if (active) Palette.OnAccent else Palette.TextDim
             )
             Spacer(Modifier.width(7.dp))
             Text(
                 label,
                 style = MaterialTheme.typography.labelMedium,
-                color = if (active) Palette.Text else Palette.TextDim
+                fontWeight = if (active) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Normal,
+                color = if (active) Palette.OnAccent else Palette.TextDim
             )
+            if (active) {
+                Spacer(Modifier.width(6.dp))
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Palette.OnAccent.copy(alpha = 0.2f))
+                        .padding(horizontal = 5.dp, vertical = 1.dp)
+                ) {
+                    Text(
+                        "ON",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                        color = Palette.OnAccent
+                    )
+                }
+            }
         }
     }
 }
