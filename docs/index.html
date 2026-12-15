@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Lucense — Open-Source Cross-Platform Music Player with Liquid Glass UI</title>
-  <meta name="description" content="Lucense is an open-source, local-first music player for Windows, Linux, and Android built with Kotlin and Compose Multiplatform, featuring Hybrid Liquid Glass UI, live DSP, Shazam identification, synced lyrics, and yt-dlp downloads.">
+  <meta name="description" content="Lucense is a 100% free, open-source, local-first music player for Windows, Linux, and Android built by a solo 18-year-old Persian developer. Hybrid Liquid Glass UI, live DSP, Shazam ID, synced lyrics, yt-dlp downloads — zero telemetry, zero data selling, forever.">
   <meta name="author" content="Ethan Lucent">
   <meta name="theme-color" content="#090810">
   <link rel="canonical" href="https://ethan-lucent.github.io/Lucense/">
@@ -15,7 +15,7 @@
   <meta property="og:site_name" content="Lucense">
   <meta property="og:url" content="https://ethan-lucent.github.io/Lucense/">
   <meta property="og:title" content="Lucense — Open-Source Music Player with Liquid Glass UI">
-  <meta property="og:description" content="Local-first music player for Windows, Linux & Android built with Kotlin & Compose Multiplatform. Hybrid Liquid Glass UI, music-grade live DSP, Shazam ID, synced lyrics, and yt-dlp downloads — no accounts, no telemetry.">
+  <meta property="og:description" content="100% free, local-first music player for Windows, Linux & Android built by a solo 18-year-old Persian developer. Hybrid Liquid Glass UI, live DSP, Shazam ID, synced lyrics, and yt-dlp downloads — no accounts, no telemetry, never sold.">
   <meta property="og:image" content="https://ethan-lucent.github.io/Lucense/social-preview.png">
   <meta property="og:image:width" content="1280">
   <meta property="og:image:height" content="640">
@@ -24,7 +24,7 @@
   <!-- Twitter / X Card -->
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Lucense — Open-Source Music Player with Liquid Glass UI">
-  <meta name="twitter:description" content="Local-first Kotlin Multiplatform music player for Windows, Linux & Android with Hybrid Liquid Glass UI, live DSP, Shazam ID, and synced lyrics.">
+  <meta name="twitter:description" content="100% free, local-first Kotlin Multiplatform music player for Windows, Linux & Android built by a solo 18-year-old Persian developer. Hybrid Liquid Glass UI, live DSP, Shazam ID, synced lyrics — zero telemetry, zero data selling.">
   <meta name="twitter:image" content="https://ethan-lucent.github.io/Lucense/social-preview.png">
 
   <!-- Structured Data for Google Rich Results -->
@@ -34,14 +34,14 @@
     "@type": "SoftwareApplication",
     "name": "Lucense",
     "alternateName": "Lucense Music Player",
-    "description": "Open-source, local-first cross-platform music player for Windows, Linux, and Android built with Kotlin and Compose Multiplatform. Features Hybrid Liquid Glass UI, audio-reactive shaders, gapless playback, WSOLA + Kaiser-sinc speed/pitch DSP, 10-band EQ + AutoEQ, Shazam acoustic identification, synced & translated lyrics, yt-dlp downloads, and local Wi-Fi LAN Sync.",
+    "description": "100% free, open-source, local-first cross-platform music player for Windows, Linux, and Android built with Kotlin and Compose Multiplatform by a solo 18-year-old Persian independent developer. Features Hybrid Liquid Glass UI, audio-reactive shaders, gapless playback, WSOLA + Kaiser-sinc speed/pitch DSP, 10-band EQ + AutoEQ, Shazam acoustic identification, synced & translated lyrics, yt-dlp downloads, and local Wi-Fi LAN Sync — with zero telemetry and zero data selling.",
     "url": "https://ethan-lucent.github.io/Lucense/",
     "downloadUrl": "https://github.com/Ethan-Lucent/Lucense/releases/latest",
     "codeRepository": "https://github.com/Ethan-Lucent/Lucense",
     "applicationCategory": "MultimediaApplication",
     "applicationSubCategory": "Music Player",
     "operatingSystem": "Windows 10, Windows 11, Linux, Android",
-    "softwareVersion": "1.59.6",
+    "softwareVersion": "1.62.0",
     "license": "https://opensource.org/licenses/MIT",
     "isAccessibleForFree": true,
     "image": "https://ethan-lucent.github.io/Lucense/social-preview.png",
@@ -63,7 +63,8 @@
       "Shazam peak fingerprinting and 7-catalogue track identification",
       "Synced LRC lyrics with inline local-cached translation",
       "Built-in yt-dlp and spotdl audio downloads with SponsorBlock cut",
-      "Local Wi-Fi LAN Sync between PC and Android without cloud accounts"
+      "Local Wi-Fi LAN Sync between PC and Android without cloud accounts",
+      "Zero telemetry, zero accounts, zero ads, and strict no-data-selling guarantee"
     ]
   }
   </script>
@@ -77,7 +78,7 @@
         "name": "Is Lucense free and open source?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Yes. Lucense is 100% free and MIT-licensed open-source software developed by Ethan Lucent on GitHub, with no accounts, subscriptions, API keys, or telemetry."
+          "text": "Yes. Lucense is 100% free and MIT-licensed open-source software built by a solo 18-year-old Persian developer with no formal tech degree, funded out of pocket. There are no paywalls, subscriptions, accounts, ads, telemetry, or data selling — ever."
         }
       },
       {
@@ -98,10 +99,10 @@
       },
       {
         "@type": "Question",
-        "name": "Does Lucense require an internet connection or account?",
+        "name": "Does Lucense collect or sell user data?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "No. Lucense is local-first and plays audio files stored on your device completely offline. Online features such as lyrics lookup, Shazam identification, Discover, and yt-dlp downloads only contact external services when you invoke them."
+          "text": "Never. Lucense is strictly local-first with zero telemetry, zero analytics, and zero accounts. Your music stays on your device, and external requests only happen when you explicitly invoke online features like lyrics, Shazam peak identification (raw audio never leaves your device), Discover, or downloads."
         }
       }
     ]
@@ -461,7 +462,7 @@
     /* Sections */
     section { padding: 48px 0; }
     .section-head {
-      max-width: 680px;
+      max-width: 720px;
       margin-bottom: 28px;
     }
     .section-kicker {
@@ -480,10 +481,15 @@
     }
     .section-head p { color: var(--muted); }
 
-    /* Feature Grid */
+    /* Grids */
     .grid-3 {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 18px;
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 18px;
     }
     .card {
@@ -506,6 +512,54 @@
       letter-spacing: -0.015em;
     }
     .card p { font-size: 0.94rem; color: var(--muted); }
+
+    /* Manifesto / Solo Dev Story */
+    .manifesto-box {
+      padding: 36px;
+      border: 1px solid rgba(167, 139, 250, 0.35);
+      background: linear-gradient(135deg, rgba(124, 58, 237, 0.16), rgba(34, 211, 238, 0.06) 55%, rgba(22, 19, 38, 0.72));
+    }
+    .manifesto-quote {
+      font-size: clamp(1.35rem, 2.6vw, 1.95rem);
+      font-weight: 700;
+      line-height: 1.28;
+      letter-spacing: -0.02em;
+      margin: 14px 0 22px;
+      color: #ffffff;
+    }
+    .manifesto-grid {
+      display: grid;
+      grid-template-columns: 1.2fr 0.8fr;
+      gap: 28px;
+      align-items: start;
+    }
+    .manifesto-copy p {
+      color: var(--muted);
+      margin-bottom: 14px;
+      font-size: 0.98rem;
+    }
+    .manifesto-copy p:last-child { margin-bottom: 0; }
+    .pledge-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 20px;
+      border-radius: 16px;
+      background: rgba(9, 8, 16, 0.55);
+      border: 1px solid rgba(255, 255, 255, 0.11);
+    }
+    .pledge-list li {
+      font-size: 0.92rem;
+      color: var(--text);
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+    }
+    .pledge-list li span {
+      color: var(--cyan);
+      font-weight: 700;
+    }
 
     /* Platforms / Download */
     .platform-card {
@@ -610,9 +664,10 @@
     .footer-links a:hover { color: var(--text); }
 
     @media (max-width: 900px) {
-      .hero, .arch-box { grid-template-columns: 1fr; }
-      .grid-3 { grid-template-columns: 1fr; }
+      .hero, .arch-box, .manifesto-grid { grid-template-columns: 1fr; }
+      .grid-3, .grid-2 { grid-template-columns: 1fr; }
       .nav-links { display: none; }
+      .manifesto-box { padding: 24px; }
     }
   </style>
 </head>
@@ -632,12 +687,13 @@
         </a>
         <ul class="nav-links">
           <li><a href="#features">Features</a></li>
+          <li><a href="#privacy">Privacy &amp; Safety</a></li>
+          <li><a href="#manifesto">Manifesto</a></li>
           <li><a href="#download">Download</a></li>
-          <li><a href="#architecture">Kotlin Stack</a></li>
           <li><a href="#faq">FAQ</a></li>
           <li><a href="https://github.com/Ethan-Lucent/Lucense" rel="noopener">GitHub</a></li>
         </ul>
-        <a class="nav-cta" id="nav-download" href="https://github.com/Ethan-Lucent/Lucense/releases/latest">Download <span id="nav-ver">v1.59.6</span></a>
+        <a class="nav-cta" id="nav-download" href="https://github.com/Ethan-Lucent/Lucense/releases/latest">Download <span id="nav-ver">v1.62.0</span></a>
       </nav>
     </div>
   </header>
@@ -646,20 +702,20 @@
     <!-- Hero -->
     <section class="hero">
       <div>
-        <div class="eyebrow"><span class="dot"></span> Open-Source · Kotlin Multiplatform · MIT</div>
+        <div class="eyebrow"><span class="dot"></span> 100% Free · Open-Source · Solo-Built · MIT</div>
         <h1>The local-first music player with <span class="gradient-text">Hybrid Liquid Glass UI</span></h1>
         <p class="hero-copy">
-          <strong>Lucense</strong> is a free, open-source cross-platform music player for <strong>Windows</strong>, <strong>Linux</strong>, and <strong>Android</strong> built by Ethan Lucent with Kotlin and Compose Multiplatform. Play the files you own with music-grade live DSP, Shazam acoustic identification, synced lyrics, and built-in <code>yt-dlp</code> downloads — with zero accounts, zero API keys, and zero telemetry.
+          <strong>Lucense</strong> is a completely free, open-source cross-platform music player for <strong>Windows</strong>, <strong>Linux</strong>, and <strong>Android</strong> built by a solo 18-year-old Persian developer. Play the music you own with music-grade live DSP, Shazam acoustic identification, synced lyrics, and built-in <code>yt-dlp</code> downloads — with zero accounts, zero telemetry, and zero data selling, forever.
         </p>
         <div class="hero-actions">
-          <a class="btn btn-primary" id="hero-download" href="https://github.com/Ethan-Lucent/Lucense/releases/latest">Download Latest Release (<span id="hero-ver">v1.59.6</span>)</a>
+          <a class="btn btn-primary" id="hero-download" href="https://github.com/Ethan-Lucent/Lucense/releases/latest">Download Latest Release (<span id="hero-ver">v1.62.0</span>)</a>
           <a class="btn btn-secondary" href="https://github.com/Ethan-Lucent/Lucense" rel="noopener">View Source on GitHub</a>
         </div>
         <div class="hero-meta">
           <span>Windows 10/11</span>
           <span>Linux (.deb / .rpm / .tar.gz)</span>
           <span>Android APK</span>
-          <span>No Account · No Tracking</span>
+          <span>No Account · No Data Selling</span>
         </div>
       </div>
 
@@ -720,7 +776,7 @@
         <article class="glass card">
           <span class="card-tag">Audio Engine</span>
           <h3>Music-Grade Live DSP &amp; Gapless</h3>
-          <p>Gapless playback, configurable crossfade (2–12 s), ReplayGain &amp; Opus R128 loudness levelling, SoundTouch-style WSOLA + 64-tap Kaiser-sinc speed/pitch presets, 10-band EQ + AutoEQ profiles, and sample-locked multi-device output.</p>
+          <p>Gapless playback, configurable crossfade (2–12 s), ReplayGain &amp; Opus R128 loudness levelling, SoundTouch-style WSOLA + 64-tap Kaiser-sinc speed/pitch presets, 10-band EQ + AutoEQ profiles, reverb, distortion, lo-fi, 8D, and sample-locked multi-device output.</p>
         </article>
         <article class="glass card">
           <span class="card-tag">Identification</span>
@@ -740,8 +796,69 @@
         <article class="glass card">
           <span class="card-tag">OS Integration</span>
           <h3>Native Desktop &amp; Mobile Controls</h3>
-          <p>Native Windows SMTC media overlay &amp; media keys, Linux MPRIS + PipeWire sample-rate matching, global Command Palette (<code>Ctrl+K</code>), Discord Rich Presence, Last.fm / ListenBrainz scrobbling, Android Auto, and delta in-app updates.</p>
+          <p>Native Windows SMTC media overlay &amp; media keys, Linux MPRIS + PipeWire sample-rate matching, global Command Palette (<code>Ctrl+K</code>), Discord Rich Presence, Last.fm / ListenBrainz scrobbling, Android Auto, and SHA-256 verified delta updates.</p>
         </article>
+      </div>
+    </section>
+
+    <!-- Safety & Privacy -->
+    <section id="privacy">
+      <div class="section-head">
+        <div class="section-kicker">Safety &amp; Privacy</div>
+        <h2>Your data is worth far more than they want you to realize</h2>
+        <p>In today's world, the behavioral data users hand over to tech companies is worth vastly more than is commonly perceived. Streaming giants don't just charge you rent to listen to music—they harvest your habits, profile you, and bleed both listeners and artists dry. Lucense is built from the ground up so your data never becomes a corporate asset.</p>
+      </div>
+      <div class="grid-2">
+        <article class="glass card">
+          <span class="card-tag">Zero Telemetry</span>
+          <h3>No Accounts. No Trackers. No Data Selling.</h3>
+          <p>Lucense contains zero analytics SDKs, zero ad networks, zero crash-dump spyware, and zero sign-up walls. We do not collect your listening history, device identifiers, or personal files — and <strong>data selling will never be included</strong> in Lucense.</p>
+        </article>
+        <article class="glass card">
+          <span class="card-tag">Local-First Architecture</span>
+          <h3>Offline by Default, Transparent When Online</h3>
+          <p>Your music stays in your own folders and plays completely offline. Network calls only happen when you explicitly ask for them — such as fetching lyrics, covers, Discover previews, or <code>yt-dlp</code> downloads. Even Shazam identification computes acoustic peaks locally so raw audio never leaves your machine.</p>
+        </article>
+        <article class="glass card">
+          <span class="card-tag">Direct Peer Sync</span>
+          <h3>Private Wi-Fi LAN Sync (No Cloud)</h3>
+          <p>Syncing playlists, favourites, ratings, and play counts between your PC and Android phone happens strictly over your own local Wi-Fi network using a temporary 6-digit PIN. Nothing touches a third-party cloud server.</p>
+        </article>
+        <article class="glass card">
+          <span class="card-tag">Verifiable Builds</span>
+          <h3>100% Open Source &amp; SHA-256 Verified</h3>
+          <p>Every line of Lucense is public under the MIT License on GitHub. Releases are built transparently via GitHub Actions, in-app delta updates are verified with SHA-256 checksums, and anyone can audit or compile the app from source.</p>
+        </article>
+      </div>
+    </section>
+
+    <!-- Manifesto & Solo Developer Story -->
+    <section id="manifesto">
+      <div class="glass manifesto-box">
+        <div class="section-kicker">Behind Lucense · Manifesto</div>
+        <blockquote class="manifesto-quote">
+          “Music and art are a human right that no corporation, platform, border, or economy can take away from users.”
+        </blockquote>
+        <div class="manifesto-grid">
+          <div class="manifesto-copy">
+            <p>
+              Lucense isn't backed by venture capital, a corporate board, or a monetization team. It is built and maintained by a <strong>solo 18-year-old Persian developer</strong> (Ethan Lucent) with <strong>no formal academic tech education</strong> — self-taught, coding late into the night, and paying for development costs <strong>out of his own pocket</strong>.
+            </p>
+            <p>
+              This project is my direct attempt to <strong>fuck over the corpos</strong> who try to suck both listeners and artists dry. Subscriptions like Spotify, Apple Music, and SoundCloud aren't just predatory—in countries like <strong>Iran</strong>, they are downright unaffordable or completely unusable due to sanctions, payment blocks, and geo-restrictions.
+            </p>
+            <p>
+              <strong>Politics and economic factors should never limit who gets to listen to music.</strong> Lucense is <strong>completely free</strong>, open source, and built for the people who actually care about music and art. No paywalls. No locked features. No selling your data. Ever.
+            </p>
+          </div>
+          <ul class="pledge-list" aria-label="Lucense core commitments">
+            <li><span>01</span> <strong>100% Free Forever:</strong> Every feature is unlocked for everyone with zero subscriptions or paywalls.</li>
+            <li><span>02</span> <strong>Zero Data Selling:</strong> Your data is far more valuable than corpos admit—we never collect, track, or sell it.</li>
+            <li><span>03</span> <strong>No Borders or Gatekeepers:</strong> Politics, sanctions, and regional economies should never lock you out of music.</li>
+            <li><span>04</span> <strong>Solo &amp; Independent:</strong> Built by one self-taught 18-year-old Persian developer funding costs out of pocket.</li>
+            <li><span>05</span> <strong>True Ownership:</strong> Local files, open formats, and MIT-licensed code that no platform can revoke.</li>
+          </ul>
+        </div>
       </div>
     </section>
 
@@ -827,15 +944,15 @@
       <div class="faq-list">
         <details class="glass" open>
           <summary>Is Lucense completely free and open source?</summary>
-          <p>Yes. Lucense is MIT-licensed open-source software by Ethan Lucent with all source code published on GitHub. There are no paywalls, accounts, telemetry servers, or required API keys.</p>
+          <p>Yes. Lucense is 100% free, MIT-licensed open-source software built by a solo 18-year-old Persian developer with no formal academic tech education, funded out of pocket. There are no paywalls, accounts, telemetry servers, required API keys, or data selling — ever.</p>
         </details>
         <details class="glass">
           <summary>Why does Windows SmartScreen warn on Setup.exe?</summary>
-          <p>Release installers are built transparently via GitHub Actions and verified with SHA-256 checksums, but are not yet Authenticode code-signed. On Windows SmartScreen, choose <strong>More info → Run anyway</strong>, or build directly from source with Gradle.</p>
+          <p>Release installers are built transparently via GitHub Actions and verified with SHA-256 checksums, but are not yet Authenticode code-signed (as code-signing certificates are expensive for an independent solo developer). On Windows SmartScreen, choose <strong>More info → Run anyway</strong>, or build directly from source with Gradle.</p>
         </details>
         <details class="glass">
           <summary>How does Lucense handle privacy and offline playback?</summary>
-          <p>Lucense is local-first: your library stays in your own folders and plays completely offline. Network requests only happen when you explicitly use lyrics lookup, cover lookup, Shazam peak identification (only compact peaks are sent, never raw audio), Discover, or downloads.</p>
+          <p>Lucense is strictly local-first: your library stays in your own folders and plays completely offline. Network requests only happen when you explicitly use lyrics lookup, cover lookup, Shazam peak identification (only compact peaks are sent, never raw audio), Discover, or downloads. Data selling will never be part of Lucense.</p>
         </details>
         <details class="glass">
           <summary>How do I sync playlists, ratings, and favourites between PC and Android?</summary>
@@ -847,7 +964,7 @@
 
   <footer>
     <div class="container footer-inner">
-      <div>© 2026 <strong>Lucense</strong> by <a href="https://github.com/Ethan-Lucent" style="color: var(--text); text-decoration: none;">Ethan Lucent</a> · MIT License</div>
+      <div>© 2026 <strong>Lucense</strong> by <a href="https://github.com/Ethan-Lucent" style="color: var(--text); text-decoration: none;">Ethan Lucent</a> · MIT License · Music &amp; Art Belong to Everyone</div>
       <div class="footer-links">
         <a href="https://github.com/Ethan-Lucent/Lucense">GitHub Repository</a>
         <a href="https://github.com/Ethan-Lucent/Lucense/releases/latest">Releases</a>
