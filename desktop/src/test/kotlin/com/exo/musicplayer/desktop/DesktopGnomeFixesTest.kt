@@ -28,9 +28,11 @@ import com.exo.musicplayer.desktop.ui.DRAG_OUT_MIN_DISTANCE
 import com.exo.musicplayer.desktop.ui.DragOut
 import com.exo.musicplayer.desktop.ui.LucenseDesktopTheme
 import com.exo.musicplayer.desktop.ui.SidePanelKind
+import com.exo.musicplayer.desktop.ui.dragLabelFor
 import com.exo.musicplayer.desktop.ui.dragOutFiles
 import com.exo.musicplayer.desktop.ui.fitScale
 import com.exo.musicplayer.desktop.ui.lyricsToggleHighlighted
+import com.exo.musicplayer.desktop.ui.renderDragBadge
 import com.exo.musicplayer.desktop.ui.shouldBeginFileDrag
 import java.awt.image.BufferedImage
 import java.io.File
@@ -270,5 +272,23 @@ class DesktopGnomeFixesTest {
             DragOut.onBegin = previous
             tempFile.delete()
         }
+    }
+
+    @Test
+    fun dragBadgeFormatsTrackNamesAndRendersNonEmptyArgbImage() {
+        assertEquals("Song", dragLabelFor(emptyList()))
+        assertEquals("Chocolate Matter", dragLabelFor(listOf(File("/tmp/Chocolate Matter.flac"))))
+        assertEquals("3 songs", dragLabelFor(listOf(File("/tmp/a.mp3"), File("/tmp/b.mp3"), File("/tmp/c.mp3"))))
+        val longName = dragLabelFor(listOf(File("/tmp/This Is An Extraordinarily Long Track Title For Testing.mp3")))
+        assertTrue(longName.endsWith("\u2026"))
+        assertTrue(longName.length <= 35)
+
+        val badge = renderDragBadge("Chocolate Matter")
+        assertTrue(badge.width >= 104)
+        assertEquals(34, badge.height)
+        assertEquals(BufferedImage.TYPE_INT_ARGB, badge.type)
+        // Centre pixel has opaque rendered fill/text rather than an empty image.
+        val centerAlpha = (badge.getRGB(badge.width / 2, badge.height / 2) ushr 24) and 0xFF
+        assertTrue(centerAlpha > 0)
     }
 }

@@ -61,10 +61,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.exo.musicplayer.desktop.data.CollectionKind
 import com.exo.musicplayer.desktop.data.DesktopController
+import com.exo.musicplayer.desktop.data.StoredPlaylist
 import com.exo.musicplayer.desktop.library.DesktopTrack
 import kotlinx.coroutines.delay
 import java.io.File
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.shrinkHorizontally
@@ -97,14 +98,32 @@ internal val LIBRARY_HUB_TABS = listOf(
     Destination.LIBRARY,
     Destination.ALBUMS,
     Destination.ARTISTS,
-    Destination.PLAYLISTS,
-    Destination.DISCOVER,
-    Destination.MOODS,
-    Destination.STATS
+    Destination.PLAYLISTS
+)
+
+/** Destinations grouped under Stats in the sidebar (Overview + Moods). */
+internal val STATS_HUB_TABS = listOf(
+    Destination.STATS,
+    Destination.MOODS
 )
 
 internal fun libraryTabLabel(page: Destination): String =
     if (page == Destination.LIBRARY) "Songs" else page.label
+
+internal fun statsTabLabel(page: Destination): String =
+    if (page == Destination.STATS) "Overview" else page.label
+
+/**
+ * Keeps an opened playlist open only if a song belonging to that playlist is currently playing;
+ * otherwise navigating out/back resets Playlists back to the main playlists grid.
+ */
+internal fun shouldKeepOpenPlaylist(
+    openPlaylist: StoredPlaylist?,
+    openPlaylistTracks: List<DesktopTrack>,
+    nowPlaying: DesktopTrack?
+): Boolean = openPlaylist != null &&
+    nowPlaying != null &&
+    openPlaylistTracks.any { it.file.absolutePath == nowPlaying.file.absolutePath }
 
 /**
  * The desktop shell: navigation rail, content pane, docked panel, transport bar.
@@ -126,17 +145,12 @@ fun DesktopApp(
     onChooseBackupFile: () -> File? = { null },
     onChooseTrackFile: (suggestedName: String) -> File? = { null }
 ) {
-    // The page comes back as it was left. Download is the exception: it is a
-    // place you go for a task, not one to land on when the window opens.
-    var destination by remember {
-        mutableStateOf(
-            Destination.entries.firstOrNull { it.name == controller.settings.screen }
-                ?.takeIf { it != Destination.DOWNLOAD }
-                ?: Destination.HOME
-        )
-    }
+    // Every fresh launch opens on Home. Hiding/restoring from the system tray keeps
+    // DesktopApp mounted, so the user returns to the exact state they left.
+    var destination by remember { mutableStateOf(Destination.HOME) }
     LaunchedEffect(destination) { controller.settings.screen = destination.name }
     var showSettings by remember { mutableStateOf(false) }
+    var favouritesFromLikedShortcut by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf<DialogKind?>(null) }
     // Anything that takes the whole window's attention: the card waits until it is closed.
     val modalOpen = dialog != null || controller.paletteOpen || controller.showShortcuts ||
@@ -180,6 +194,19 @@ fun DesktopApp(
     // What is playing, not where in it: see collectNowPlaying.
     val status by controller.engine.collectNowPlaying()
     val visible = controller.visibleTracks
+
+    // Leaving the Playlists page resets any opened playlist back to the playlist overview,
+    // unless the currently playing song belongs to that playlist.
+    var wasOnPlaylists by remember { mutableStateOf(false) }
+    LaunchedEffect(destination, showSettings) {
+        val onPlaylists = !showSettings && destination == Destination.PLAYLISTS
+        if (wasOnPlaylists && !onPlaylists &&
+            !shouldKeepOpenPlaylist(controller.openPlaylist, controller.openPlaylistTracks, status.track)
+        ) {
+            controller.show(null)
+        }
+        wasOnPlaylists = onPlaylists
+    }
 
     // Starting the library's own music stops a preview or leaves a guest Listening Party, rather than playing over it.
     LaunchedEffect(status.playing) {
@@ -255,13 +282,40 @@ fun DesktopApp(
                     compact = !roomy,
                     current = if (showSettings) null else destination,
                     settingsOpen = showSettings,
+                    likedOnlyActive = controller.favouritesOnly,
                     onSelect = {
+                        // Clicking Library while Liked songs toggled Favourites resets Favourites back off.
+                        if (it == Destination.LIBRARY && favouritesFromLikedShortcut) {
+                            controller.favouritesOnly = false
+                            favouritesFromLikedShortcut = false
+                        }
+                        if (it == Destination.PLAYLISTS &&
+                            !shouldKeepOpenPlaylist(controller.openPlaylist, controller.openPlaylistTracks, status.track)
+                        ) {
+                            controller.show(null)
+                        }
                         // Its own item again goes back to the cards from an album or artist open there.
                         if (it == destination && !showSettings) it.collectionKind?.let { kind -> controller.openGroup(kind, null) }
                         destination = it
                         showSettings = false
                     },
+                    onOpenLiked = {
+                        controller.favouritesOnly = true
+                        favouritesFromLikedShortcut = true
+                        destination = Destination.LIBRARY
+                        showSettings = false
+                    },
                     onSettings = { showSettings = !showSettings },
+                    onOpenPlaylist = { playlist ->
+                        controller.show(playlist)
+                        destination = Destination.PLAYLISTS
+                        showSettings = false
+                    },
+                    onCreatePlaylist = {
+                        controller.show(null)
+                        destination = Destination.PLAYLISTS
+                        showSettings = false
+                    },
                     bulkOpen = dialog == DialogKind.BULK,
                     onOpenBulk = { dialog = DialogKind.BULK }
                 )
@@ -311,29 +365,6 @@ fun DesktopApp(
                     Box(Modifier.fillMaxSize().onSizeChanged { paneWidth = with(density) { it.width.toDp() }.steppedAt(PANE_STEPS) }) {
                     CompositionLocalProvider(LocalPaneWidth provides paneWidth) {
                     Column(Modifier.fillMaxSize()) {
-                        // An album's or an artist's page has its own banner in place of the page's title,
-                        // and Home renders its own greeting header.
-                        val groupOpen = !showSettings &&
-                            destination.collectionKind?.let { controller.openGroupKey(it) != null } == true
-                        val isHome = !showSettings && destination == Destination.HOME
-                        if (!groupOpen && !isHome) ContentHeader(
-                            controller = controller,
-                            title = if (showSettings) "Settings" else destination.label,
-                            destination = destination,
-                            showSettings = showSettings,
-                            shownCount = visible.size,
-                            onAddFolder = { onChooseFolder()?.let(controller::addFolder) },
-                            onBulk = { dialog = DialogKind.BULK },
-                            onDuplicates = {
-                                controller.findDuplicates()
-                                dialog = DialogKind.DUPLICATES
-                            },
-                            onSelectDestination = {
-                                destination = it
-                                showSettings = false
-                            }
-                        )
-
                         ArchiveStrip(controller)
 
                         if (controller.scanning) {
@@ -347,19 +378,69 @@ fun DesktopApp(
                         // Each page keeps its scroll position, and whatever else it saves,
                         // while another is shown. Leaving a page used to throw that away,
                         // so the song list was back at the top on every return to it.
-                        Crossfade(if (showSettings) "settings" else destination.name, Modifier.fillMaxSize(), Motion.change(), label = "page") { page ->
+                        // Placing ContentHeader inside AnimatedContent lets the header and body
+                        // glide as one frame without height pops when switching to/from Home or open groups.
+                        AnimatedContent(
+                            targetState = if (showSettings) "settings" else destination.name,
+                            modifier = Modifier.fillMaxSize(),
+                            transitionSpec = { Motion.pageTransition() },
+                            label = "page"
+                        ) { page ->
+                            val isSettingsPage = page == "settings"
                             val at = Destination.entries.firstOrNull { it.name == page }
-                            pages.SaveableStateProvider(page) {
-                            when {
-                                page == "settings" -> SettingsScreen(controller, onChooseFolder, onChooseBackupFile)
-                                at == Destination.HOME -> HomeScreen(
+                            val pageDest = at ?: destination
+                            val groupOpen = !isSettingsPage &&
+                                pageDest.collectionKind?.let { controller.openGroupKey(it) != null } == true
+                            val isHome = !isSettingsPage && pageDest == Destination.HOME
+                            val headerTitle = when {
+                                isSettingsPage -> "Settings"
+                                pageDest in STATS_HUB_TABS -> Destination.STATS.label
+                                else -> pageDest.label
+                            }
+                            Column(Modifier.fillMaxSize()) {
+                                if (!groupOpen && !isHome) ContentHeader(
                                     controller = controller,
-                                    nowPlaying = status.track,
-                                    onGoTo = {
+                                    title = headerTitle,
+                                    destination = pageDest,
+                                    showSettings = isSettingsPage,
+                                    shownCount = visible.size,
+                                    onAddFolder = { onChooseFolder()?.let(controller::addFolder) },
+                                    onBulk = { dialog = DialogKind.BULK },
+                                    onDuplicates = {
+                                        controller.findDuplicates()
+                                        dialog = DialogKind.DUPLICATES
+                                    },
+                                    onSelectDestination = {
+                                        if (it == Destination.LIBRARY && favouritesFromLikedShortcut) {
+                                            controller.favouritesOnly = false
+                                            favouritesFromLikedShortcut = false
+                                        }
+                                        if (it == Destination.PLAYLISTS &&
+                                            !shouldKeepOpenPlaylist(controller.openPlaylist, controller.openPlaylistTracks, status.track)
+                                        ) {
+                                            controller.show(null)
+                                        }
                                         destination = it
                                         showSettings = false
                                     },
-                                    onOpenGroup = openGroup,
+                                    onToggleFavourites = {
+                                        val next = !controller.favouritesOnly
+                                        controller.favouritesOnly = next
+                                        if (!next) favouritesFromLikedShortcut = false
+                                    }
+                                )
+                                Box(Modifier.weight(1f).fillMaxWidth()) {
+                                    pages.SaveableStateProvider(page) {
+                                        when {
+                                            isSettingsPage -> SettingsScreen(controller, onChooseFolder, onChooseBackupFile)
+                                            at == Destination.HOME -> HomeScreen(
+                                                controller = controller,
+                                                nowPlaying = status.track,
+                                                onGoTo = {
+                                                    destination = it
+                                                    showSettings = false
+                                                },
+                                                onOpenGroup = openGroup,
                                     onAddFolder = { onChooseFolder()?.let(controller::addFolder) }
                                 )
                                 at == Destination.LIBRARY ->
@@ -412,7 +493,9 @@ fun DesktopApp(
                                 at == Destination.DOWNLOAD ->
                                     DownloadScreen(controller, onChooseFolder)
                             }
-                        }
+                                    }
+                                }
+                            }
                         }
                     }
                     }
@@ -503,6 +586,8 @@ fun DesktopApp(
         if (controller.showNamePrompt) {
             NamePromptDialog(
                 initialName = controller.userDisplayName,
+                avatar = controller.userAvatar,
+                onChooseAvatar = { choosePictureFile("Choose a profile photo")?.let(controller::setUserAvatar) },
                 onSave = controller::saveUserDisplayName,
                 onSkip = controller::dismissNamePrompt
             )

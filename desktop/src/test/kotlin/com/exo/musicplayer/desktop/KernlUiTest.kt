@@ -27,8 +27,10 @@ import com.exo.musicplayer.desktop.ui.LucenseDesktopTheme
 import com.exo.musicplayer.desktop.ui.NamePromptDialog
 import com.exo.musicplayer.desktop.ui.RailColumn
 import com.exo.musicplayer.desktop.ui.RailFit
+import com.exo.musicplayer.desktop.ui.STATS_HUB_TABS
 import com.exo.musicplayer.desktop.ui.WindowTitleBar
 import com.exo.musicplayer.desktop.ui.buildSpeedDialTracks
+import com.exo.musicplayer.desktop.ui.shouldKeepOpenPlaylist
 import com.exo.musicplayer.desktop.ui.timeOfDayGreeting
 import java.io.File
 import java.util.prefs.Preferences
@@ -178,7 +180,7 @@ class KernlUiTest {
 
         waitForIdle()
         val homeTop = onNodeWithText("Home").getBoundsInRoot().top
-        val settingsTop = onNodeWithText("Settings").getBoundsInRoot().top
+        val settingsTop = onNodeWithContentDescription("Settings").getBoundsInRoot().top
         assertTrue(settingsTop > homeTop)
 
         onNodeWithText("Downloads").performClick()
@@ -189,7 +191,9 @@ class KernlUiTest {
         onNodeWithText("Liked songs").performClick()
         onNodeWithText("Night Drive").performClick()
         onNodeWithText("Ethan").assertExists()
-        onNodeWithText("Settings").performClick()
+        onNodeWithText("Ethan").performClick()
+        assertEquals(0, openedSettings)
+        onNodeWithContentDescription("Settings").performClick()
 
         assertEquals(
             listOf(Destination.DOWNLOAD, Destination.IDENTIFY, Destination.LIBRARY, Destination.HOME),
@@ -235,5 +239,16 @@ class KernlUiTest {
         onNodeWithContentDescription("Back").assertIsEnabled()
         onNodeWithContentDescription("Back").performClick()
         assertEquals(1, back)
+    }
+
+    @Test
+    fun statsHubIncludesMoodsAndPlaylistStaysOpenOnlyForPlayingTrack() {
+        assertEquals(listOf(Destination.STATS, Destination.MOODS), STATS_HUB_TABS)
+        val a = track("Alpha")
+        val b = track("Beta")
+        val pl = StoredPlaylist(1L, "Mix", 1)
+        assertFalse(shouldKeepOpenPlaylist(null, listOf(a), a))
+        assertTrue(shouldKeepOpenPlaylist(pl, listOf(a), a))
+        assertFalse(shouldKeepOpenPlaylist(pl, listOf(a), b))
     }
 }

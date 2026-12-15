@@ -689,6 +689,20 @@ enum class AccentChoice(
         Color(0xFF0E0C15), Color(0xFF14121D), Color(0xFF171422), Color(0xFF211E2E),
         Color(0xFF2B273A), Color(0xFF3C384E),
         Color(0xFFECE8FF), Color(0xFFBDB6DC), Color(0xFF8E86B4)
+    ),
+    CHRISTMAS(
+        "Christmas", "Christmas", false, "Lucense Festive · Evergreen & holly crimson",
+        Color(0xFFF25565),
+        Color(0xFF07120C), Color(0xFF0D1B13), Color(0xFF101F16), Color(0xFF1A2C21),
+        Color(0xFF24392C), Color(0xFF334C3D),
+        Color(0xFFF2FBF5), Color(0xFFB0C7B9), Color(0xFF839D8D)
+    ),
+    CHRISTMAS_LIGHT(
+        "Christmas Light", "Christmas", true, "Lucense Festive (light) · Warm snow & cranberry",
+        Color(0xFFBF243A),
+        Color(0xFFEAE7E0), Color(0xFFF4F1EA), Color(0xFFFAF8F3), Color(0xFFEFECE5),
+        Color(0xFFE3DFD7), Color(0xFFD0CBC2),
+        Color(0xFF192820), Color(0xFF4B5D53), Color(0xFF5F7166)
     );
 
     val colors: ThemeColors
@@ -729,11 +743,15 @@ enum class AccentChoice(
     }
 }
 
-/** A family of themes: its name and its dark and light variants (the same one for Custom). */
+/** Every family of themes: its name and its dark and light variants (the same one for Custom). */
 data class ThemeFamily(val name: String, val dark: AccentChoice, val light: AccentChoice) {
     /** Whether there is a light and a dark to choose between. */
     val hasModes: Boolean get() = dark != light
 }
+
+/** True from December 1 through January 5, when the optional seasonal Christmas theme activates. */
+internal fun isChristmasSeason(date: java.time.LocalDate = java.time.LocalDate.now()): Boolean =
+    com.exo.musicplayer.data.HomeGreetings.isChristmasSeason(date)
 
 @Composable
 // Material's own defaults for the roles not set here (menus, errors) follow the mode too.

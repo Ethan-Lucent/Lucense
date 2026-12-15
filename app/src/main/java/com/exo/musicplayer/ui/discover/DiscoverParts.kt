@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Home
@@ -118,20 +119,33 @@ internal fun PageHeader(title: String, subtitle: String?, shared: DiscoverShared
 }
 
 @Composable
-internal fun SectionTitle(title: String, note: String? = null) {
+internal fun SectionTitle(
+    title: String,
+    note: String? = null,
+    trailing: (@Composable () -> Unit)? = null
+) {
     val tokens = LocalUiTokens.current
-    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp)) {
-        Text(
-            title,
-            style = MaterialTheme.typography.titleLarge,
-            color = tokens.textPrimary
-        )
-        if (note != null) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
             Text(
-                note,
-                style = MaterialTheme.typography.bodySmall,
-                color = tokens.textTertiary
+                title,
+                style = MaterialTheme.typography.titleLarge,
+                color = tokens.textPrimary
             )
+            if (note != null) {
+                Text(
+                    note,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.textTertiary
+                )
+            }
+        }
+        if (trailing != null) {
+            Spacer(Modifier.width(8.dp))
+            trailing()
         }
     }
 }
@@ -402,13 +416,18 @@ internal fun ArtistStrip(artists: List<DiscoverArtist>, shared: DiscoverShared) 
 }
 
 @Composable
-internal fun ReleaseRow(release: DiscoverRelease, shared: DiscoverShared, showArtist: Boolean = true) {
+internal fun ReleaseRow(
+    release: DiscoverRelease,
+    shared: DiscoverShared,
+    showArtist: Boolean = true,
+    onHideArtist: (() -> Unit)? = null
+) {
     val tokens = LocalUiTokens.current
     Row(
         Modifier
             .fillMaxWidth()
             .clickable { shared.openRelease(release) }
-            .padding(horizontal = 16.dp, vertical = 6.dp),
+            .padding(start = 16.dp, end = if (onHideArtist != null) 4.dp else 16.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Picture(release.coverUrl, release.title, 52.dp, round = false)
@@ -429,6 +448,16 @@ internal fun ReleaseRow(release: DiscoverRelease, shared: DiscoverShared, showAr
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+        }
+        if (onHideArtist != null) {
+            IconButton(onClick = onHideArtist) {
+                Icon(
+                    Icons.Default.Close,
+                    contentDescription = "Hide artist from new releases",
+                    tint = tokens.textTertiary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
         }
     }
 }

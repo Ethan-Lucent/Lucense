@@ -7,6 +7,7 @@ import com.exo.musicplayer.data.ProviderNotes
 import com.exo.musicplayer.desktop.system.GraphicsRendererMode
 import com.exo.musicplayer.desktop.system.Platform
 import com.exo.musicplayer.desktop.system.WindowsGraphicsGuard
+import androidx.compose.foundation.VerticalScrollbar
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -52,6 +54,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -72,7 +75,7 @@ import java.io.File
 import java.net.URI
 import java.time.LocalTime
 import com.exo.musicplayer.desktop.system.LogFile
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedContent
 
 /** The Settings page's tabs, in the order they are shown. */
 enum class SettingsTab(val label: String) {
@@ -126,6 +129,7 @@ internal val settingsIndex: List<SettingEntry> = buildList {
     val downloads = SettingsTab.DOWNLOADS
     val links = SettingsTab.INTEGRATIONS
     add(SettingEntry("Music folders", "where your songs are, add or remove a folder", library))
+    add(SettingEntry("Discover artist safeguard", "filter mismatched homonym ai artists in new from your artists", library))
     add(SettingEntry("Lyrics search", "which words are used to look up lyrics", library, true) { it.lyricsOrCoversChanged() })
     add(SettingEntry("Lyrics services", "which sites are asked for lyrics, lrclib kugou netease genius qq music musixmatch", library, true) { it.lyricsOrCoversChanged() })
     add(SettingEntry("Musixmatch user token", "musixmatch token lyrics auth", library, true) { it.musixmatchToken.isNotBlank() })
@@ -150,7 +154,9 @@ internal val settingsIndex: List<SettingEntry> = buildList {
         add(SettingEntry("Game ducking", "turn the music down with a hotkey while gaming", playback, true) { it.duckEnabled })
     }
     add(SettingEntry("Your name", "profile display name greeting welcome home", look))
+    add(SettingEntry("Profile picture", "profile photo avatar image picture", look))
     add(SettingEntry("Theme", "Dark or light, accent colour, swatches, light mode, dark mode", look))
+    add(SettingEntry("Christmas theme (seasonal)", "holiday festive december automatic theme", look))
     add(SettingEntry("Interface size", "zoom, scale, bigger text, smaller", look))
     add(SettingEntry("Liquid glass", "frosted panes, transparency", look))
     add(SettingEntry("Glass see-through", "how much of the background shows through the glass", look, true) {
@@ -255,7 +261,7 @@ fun SettingsScreen(
             }
         }
         if (query.isNotBlank()) {
-            SettingsResults(controller, query) { entry ->
+            SettingsResults(controller, query, Modifier.weight(1f).fillMaxWidth()) { entry ->
                 if (entry.advanced && !Advanced.on && entry.inUse?.invoke(controller) != true) {
                     pending = entry
                 } else {
@@ -267,7 +273,7 @@ fun SettingsScreen(
         }
         // The strip scrolls sideways (fading at the edges, the open tab kept in view) when the
         // pane is too narrow for seven tabs, rather than squeezing the last one into a letter per line.
-        Box(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 12.dp)) {
+        Box(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 10.dp)) {
             SegmentedRow(
                 options = SettingsTab.entries,
                 selected = tab,
@@ -276,38 +282,50 @@ fun SettingsScreen(
                 scrollWhenTight = true
             )
         }
-        Crossfade(tab, Modifier.fillMaxSize(), Motion.change(), label = "settings tab") { shown ->
+        AnimatedContent(
+            targetState = tab,
+            modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds(),
+            transitionSpec = { Motion.pageTransition() },
+            label = "settings tab"
+        ) { shown ->
         tabs.SaveableStateProvider(shown.name) {
-            Column(
-                Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                when (shown) {
-                    SettingsTab.LIBRARY -> {
-                        MusicFoldersSettings(controller, onChooseFolder)
-                        LyricsAndArtworkSettings(controller)
+            val scrollState = rememberScrollState()
+            Box(Modifier.fillMaxSize()) {
+                Column(
+                    Modifier
+                        .fillMaxSize()
+                        .verticalScroll(scrollState)
+                        .padding(start = 24.dp, end = 28.dp, top = 4.dp, bottom = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    when (shown) {
+                        SettingsTab.LIBRARY -> {
+                            MusicFoldersSettings(controller, onChooseFolder)
+                            DiscoverSettings(controller)
+                            LyricsAndArtworkSettings(controller)
+                        }
+                        SettingsTab.PLAYBACK -> {
+                            PlaybackOptionsSettings(controller)
+                            GameDuckingSettings(controller)
+                        }
+                        SettingsTab.APPEARANCE -> AppearanceSettings(controller)
+                        SettingsTab.DOWNLOADS -> {
+                            DownloadsSettings(controller, onChooseFolder)
+                            ProxySettings(controller)
+                        }
+                        SettingsTab.INTEGRATIONS -> {
+                            if (Platform.isLinux || Platform.isMac) DesktopNotificationSettings(controller)
+                            SharingSettings(controller)
+                            ScrobblingSettings(controller)
+                        }
+                        SettingsTab.KEYS -> KeysSettings()
+                        SettingsTab.ABOUT -> AboutSettings(controller, onChooseBackupFile)
                     }
-                    SettingsTab.PLAYBACK -> {
-                        PlaybackOptionsSettings(controller)
-                        GameDuckingSettings(controller)
-                    }
-                    SettingsTab.APPEARANCE -> AppearanceSettings(controller)
-                    SettingsTab.DOWNLOADS -> {
-                        DownloadsSettings(controller, onChooseFolder)
-                        ProxySettings(controller)
-                    }
-                    SettingsTab.INTEGRATIONS -> {
-                        if (Platform.isLinux || Platform.isMac) DesktopNotificationSettings(controller)
-                        SharingSettings(controller)
-                        ScrobblingSettings(controller)
-                    }
-                    SettingsTab.KEYS -> KeysSettings()
-                    SettingsTab.ABOUT -> AboutSettings(controller, onChooseBackupFile)
                 }
-                Spacer(Modifier.height(14.dp))
+                VerticalScrollbar(
+                    adapter = rememberScrollbarAdapter(scrollState),
+                    modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(vertical = 8.dp, horizontal = 3.dp)
+                )
             }
         }
         }
@@ -316,36 +334,47 @@ fun SettingsScreen(
 
 /** The flat list a search shows: each match with its tab in small type, and an Advanced tag where it applies. */
 @Composable
-private fun SettingsResults(controller: DesktopController, query: String, onPick: (SettingEntry) -> Unit) {
+private fun SettingsResults(
+    controller: DesktopController,
+    query: String,
+    modifier: Modifier = Modifier,
+    onPick: (SettingEntry) -> Unit
+) {
     val found = remember(query) { findSettings(query) }
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        if (found.isEmpty()) Hint("No setting matches that. Try another word.")
-        found.forEach { entry ->
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(Palette.Well)
-                    .clickable { onPick(entry) }
-                    .padding(horizontal = 11.dp, vertical = 9.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(entry.label, style = MaterialTheme.typography.bodyMedium, color = Palette.Text)
-                    Hint(entry.hint)
+    val scrollState = rememberScrollState()
+    Box(modifier.clipToBounds()) {
+        Column(
+            Modifier.fillMaxSize().verticalScroll(scrollState).padding(start = 24.dp, end = 28.dp, top = 4.dp, bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            if (found.isEmpty()) Hint("No setting matches that. Try another word.")
+            found.forEach { entry ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Palette.Well)
+                        .clickable { onPick(entry) }
+                        .padding(horizontal = 11.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(entry.label, style = MaterialTheme.typography.bodyMedium, color = Palette.Text)
+                        Hint(entry.hint)
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        if (entry.advanced) "${entry.tab.label} · Advanced" else entry.tab.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Palette.TextFaint
+                    )
                 }
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    if (entry.advanced) "${entry.tab.label} · Advanced" else entry.tab.label,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Palette.TextFaint
-                )
             }
         }
-        Spacer(Modifier.height(14.dp))
+        VerticalScrollbar(
+            adapter = rememberScrollbarAdapter(scrollState),
+            modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(vertical = 8.dp, horizontal = 3.dp)
+        )
     }
 }
 
@@ -406,6 +435,33 @@ private fun MusicFoldersSettings(controller: DesktopController, onChooseFolder: 
 }
 
 @Composable
+private fun DiscoverSettings(controller: DesktopController) {
+    Panel(Modifier.fillMaxWidth()) {
+        SectionTitle("Discover")
+        Spacer(Modifier.height(6.dp))
+        CheckRow(
+            label = "Filter mismatched & AI lookalike artists",
+            checked = controller.discoverArtistSafeguard,
+            note = "Cross-checks library artists against your actual song titles and hides " +
+                "AI-spam floods or homonym artists in New from your artists."
+        ) { controller.discoverArtistSafeguard = it }
+        if (controller.discoverHiddenArtists.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "${controller.discoverHiddenArtists.size} hidden artist${if (controller.discoverHiddenArtists.size == 1) "" else "s"} excluded from New from your artists",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Palette.TextDim,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(Modifier.width(10.dp))
+                GhostButton("Reset hidden") { controller.clearHiddenDiscoverArtists() }
+            }
+        }
+    }
+}
+
+@Composable
 private fun DownloadsSettings(controller: DesktopController, onChooseFolder: () -> File?) {
     Panel(Modifier.fillMaxWidth()) {
         SectionTitle("Downloads")
@@ -446,29 +502,17 @@ private fun AppearanceSettings(controller: DesktopController) {
         var nameDraft by remember(controller.userDisplayName) { mutableStateOf(controller.userDisplayName) }
         val cleanDraft = nameDraft.trim()
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier
-                    .size(42.dp)
-                    .clip(CircleShape)
-                    .background(Palette.AccentSoft)
-                    .border(1.dp, Palette.Accent.copy(alpha = 0.4f), CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                val initial = cleanDraft.firstOrNull()?.uppercaseChar()
-                if (initial != null) {
-                    Text(
-                        initial.toString(),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = Palette.Accent
-                    )
-                } else {
-                    Icon(Icons.Default.Person, null, Modifier.size(20.dp), tint = Palette.Accent)
+            UserAvatar(
+                bitmap = controller.userAvatar,
+                name = cleanDraft,
+                size = 48.dp,
+                modifier = Modifier.clickable {
+                    choosePictureFile("Choose a profile photo")?.let(controller::setUserAvatar)
                 }
-            }
+            )
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text("Your name", style = MaterialTheme.typography.titleMedium, color = Palette.Text)
+                Text("Your name & photo", style = MaterialTheme.typography.titleMedium, color = Palette.Text)
                 Text(
                     if (cleanDraft.isNotEmpty()) {
                         timeOfDayGreeting(LocalTime.now().hour, cleanDraft)
@@ -481,6 +525,19 @@ private fun AppearanceSettings(controller: DesktopController) {
                     overflow = TextOverflow.Ellipsis
                 )
             }
+            Spacer(Modifier.width(10.dp))
+            GhostButton(
+                if (controller.userAvatar == null) "Choose photo" else "Change photo",
+                icon = Icons.Default.Image
+            ) { choosePictureFile("Choose a profile photo")?.let(controller::setUserAvatar) }
+            if (controller.userAvatar != null) {
+                Spacer(Modifier.width(6.dp))
+                GhostButton("Remove") { controller.clearUserAvatar() }
+            }
+        }
+        controller.userAvatarNote?.let { note ->
+            Spacer(Modifier.height(6.dp))
+            Hint(note)
         }
         Spacer(Modifier.height(10.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -552,6 +609,12 @@ private fun AppearanceSettings(controller: DesktopController) {
         }
         Spacer(Modifier.height(8.dp))
         Hint(current.credit)
+        Spacer(Modifier.height(10.dp))
+        CheckRow(
+            label = if (controller.christmasThemeActive) "Christmas theme (active for the holidays)" else "Christmas theme (seasonal)",
+            checked = controller.christmasThemeEnabled,
+            note = "Automatically wears Evergreen & Holly colours in December through Jan 5, then restores your chosen theme when Christmas ends."
+        ) { controller.christmasThemeEnabled = it }
         Spacer(Modifier.height(10.dp))
         Text("Interface size", style = MaterialTheme.typography.bodyMedium, color = Palette.Text)
         Spacer(Modifier.height(6.dp))
@@ -1693,8 +1756,11 @@ private fun ProxySettings(controller: DesktopController) {
 }
 
 /** Windows' own open dialog, filtered to pictures. */
-private fun chooseImage(): File? {
-    val dialog = java.awt.FileDialog(null as java.awt.Frame?, "Choose a wallpaper", java.awt.FileDialog.LOAD)
+private fun chooseImage(): File? = choosePictureFile("Choose a wallpaper")
+
+/** System picture chooser dialog shared by Wallpaper and Profile photo controls. */
+internal fun choosePictureFile(title: String = "Choose a picture"): File? {
+    val dialog = java.awt.FileDialog(null as java.awt.Frame?, title, java.awt.FileDialog.LOAD)
     dialog.file = "*.jpg;*.jpeg;*.png;*.webp;*.bmp"
     dialog.isVisible = true
     val name = dialog.file ?: return null

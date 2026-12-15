@@ -14,6 +14,10 @@
       with the weather features hidden.
     -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Needed to check whether the device is on unmetered Wi-Fi before auto-downloading APK updates. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Solely for Lucense's in-app GitHub self-updater to hand verified APKs to Android's package installer. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-feature android:name="android.hardware.location" android:required="false" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />

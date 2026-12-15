@@ -111,16 +111,18 @@ class Discovery(cacheDir: File?) {
 
     // ---- Artists ---------------------------------------------------------------
 
-    /** The artist on Deezer whose name this is, or null when there isn't exactly one such name. */
-    suspend fun find(name: String): DiscoverArtist? {
+    private suspend fun findCandidates(name: String): List<DiscoverArtist> {
         val wanted = plain(name)
-        if (wanted.isEmpty()) return null
-        val json = deezerJson("/search/artist?limit=8&q=" + encode(name.trim()), 30 * DAY) ?: return null
+        if (wanted.isEmpty()) return emptyList()
+        val json = deezerJson("/search/artist?limit=8&q=" + encode(name.trim()), 30 * DAY) ?: return emptyList()
         return json.optJSONArray("data").objects()
             .filter { plain(it.optString("name")) == wanted }
-            .maxByOrNull { it.optInt("nb_fan") }
-            ?.let(::artistOf)
+            .sortedByDescending { it.optInt("nb_fan") }
+            .map(::artistOf)
     }
+
+    /** The artist on Deezer whose name this is, or null when there isn't an exact match. */
+    suspend fun find(name: String): DiscoverArtist? = findCandidates(name).firstOrNull()
 
     /** Artists by name, for a search box: Deezer's own order, which is the best known first. */
     suspend fun searchArtists(query: String): List<DiscoverArtist> {
@@ -229,7 +231,8 @@ class Discovery(cacheDir: File?) {
                     artist = artist,
                     date = album.optString("release_date").takeIf { DATE.matches(it) }.orEmpty(),
                     kind = album.optString("record_type").ifBlank { "album" },
-                    coverUrl = album.optString("cover_medium").takeIf { it.startsWith("http") }
+                    coverUrl = album.optString("cover_medium").takeIf { it.startsWith("http") },
+                    artistId = id
                 )
             }
             .sortedByDescending { it.date }
@@ -271,6 +274,9 @@ class Discovery(cacheDir: File?) {
         libraryArtists: List<String>,
         days: Int = 120,
         limit: Int = 150,
+        librarySongs: List<LibrarySong> = emptyList(),
+        safeguard: Boolean = true,
+        hiddenArtistKeys: Set<String> = emptySet(),
         onProgress: (found: List<DiscoverRelease>, done: Int, of: Int) -> Unit = { _, _, _ -> }
     ): List<DiscoverRelease> {
         val since = LocalDate.now().minusDays(days.toLong()).toString()
@@ -281,8 +287,30 @@ class Discovery(cacheDir: File?) {
         val next = AtomicInteger(0)
         var done = 0
 
-        // A song by three people is on each of their pages: one release, shown once.
-        fun sorted() = found.sortedByDescending { it.date }.distinctBy { it.id }
+        val songsByArtist = if (safeguard && librarySongs.isNotEmpty()) {
+            val grouped = HashMap<String, MutableList<LibrarySong>>()
+            librarySongs.forEach { entry ->
+                val raw = entry.artist?.trim().orEmpty()
+                if (raw.isNotEmpty()) {
+                    grouped.getOrPut(plain(raw)) { ArrayList() } += entry
+                    split(raw).forEach { part ->
+                        grouped.getOrPut(plain(part)) { ArrayList() } += entry
+                    }
+                }
+            }
+            grouped
+        } else {
+            emptyMap()
+        }
+        val ownedTitleKeys = librarySongs.map { titleKey(it.title) }.filter { it.isNotEmpty() }.toHashSet()
+
+        fun sorted(): List<DiscoverRelease> = filterSafeguardReleases(
+            releases = found,
+            hiddenArtistKeys = hiddenArtistKeys,
+            libraryTitles = ownedTitleKeys,
+            safeguard = safeguard
+        ).sortedByDescending { it.date }
+            .distinctBy { it.id }
             .distinctBy { plain(it.title) + it.date }
 
         // A few artists at a time. The requests still start no closer together
@@ -294,8 +322,14 @@ class Discovery(cacheDir: File?) {
                         val index = next.getAndIncrement()
                         if (index >= names.size) break
                         val fresh = ArrayList<DiscoverRelease>()
-                        for (artist in resolve(names[index])) {
+                        val artists = if (safeguard && songsByArtist.isNotEmpty()) {
+                            resolveVerified(names[index], songsByArtist)
+                        } else {
+                            resolve(names[index])
+                        }
+                        for (artist in artists) {
                             val id = artist.deezerId ?: continue
+                            if ("id:$id" in hiddenArtistKeys || plain(artist.name) in hiddenArtistKeys) continue
                             if (!shared.withLock { seenArtists.add(id) }) continue
                             fresh += releases(id, artist.name).filter { it.date >= since }
                         }
@@ -309,6 +343,67 @@ class Discovery(cacheDir: File?) {
             }
         }
         return sorted()
+    }
+
+    /**
+     * Picks up to [limit] genres related to [libraryGenres] and [similarArtists]
+     * that aren't already in [libraryGenres].
+     */
+    suspend fun recommendedGenres(
+        libraryGenres: List<String>,
+        similarArtists: List<DiscoverArtist>,
+        limit: Int = 24
+    ): List<String> {
+        val owned = libraryGenres.map { it.trim().lowercase(Locale.ROOT) }.filter { it.isNotEmpty() }.toHashSet()
+        val votes = LinkedHashMap<String, Float>()
+        for ((index, seed) in libraryGenres.take(4).withIndex()) {
+            val boost = (4 - index).toFloat()
+            val page = genre(seed) ?: continue
+            page.nearby.forEachIndexed { pos, neighbor ->
+                val clean = neighbor.trim().lowercase(Locale.ROOT)
+                if (clean.isNotEmpty() && clean !in owned) {
+                    votes.merge(clean, boost + (14 - pos).coerceAtLeast(1) * 0.1f, Float::plus)
+                }
+            }
+        }
+        for (artist in similarArtists.take(6)) {
+            val tags = genresOf(artist.name)
+            tags.forEachIndexed { pos, tag ->
+                val clean = tag.trim().lowercase(Locale.ROOT)
+                if (clean.isNotEmpty() && clean !in owned) {
+                    votes.merge(clean, 1.5f + (8 - pos).coerceAtLeast(1) * 0.1f, Float::plus)
+                }
+            }
+        }
+        return votes.entries
+            .sortedByDescending { it.value }
+            .map { it.key }
+            .take(limit)
+    }
+
+    /** Resolves [field] and uses the user's own tracks to disambiguate homonym artists on Deezer. */
+    private suspend fun resolveVerified(
+        field: String,
+        songsByArtist: Map<String, List<LibrarySong>>
+    ): List<DiscoverArtist> {
+        suspend fun verifyOne(name: String): DiscoverArtist? {
+            val candidates = findCandidates(name)
+            if (candidates.isEmpty()) return null
+            if (candidates.size == 1) return candidates.first()
+            val knownSongs = songsByArtist[plain(name)].orEmpty()
+            if (knownSongs.isEmpty()) return candidates.first()
+            for (sampleSong in knownSongs.take(2)) {
+                val track = song(name, sampleSong.title) ?: continue
+                val matchedId = track.artistId ?: continue
+                candidates.firstOrNull { it.deezerId == matchedId }?.let { return it }
+            }
+            // Multiple homonyms exist and none matched the user's tracks: skip rather than pollute Fresh Releases.
+            return null
+        }
+
+        verifyOne(field)?.let { return listOf(it) }
+        val parts = split(field)
+        return if (parts.size < 2) emptyList() else parts.mapNotNull { verifyOne(it) }
     }
 
     /**
@@ -478,6 +573,56 @@ class Discovery(cacheDir: File?) {
         private val MARKS = Regex("""\p{Mn}+""")
         private val NOT_WORD = Regex("""[^\p{L}\p{N}]+""")
         private val JOINS = Regex("""\s*(?:,|;|/|&|\bx\b|\bfeat\.?|\bft\.?|\bwith\b)\s*""", RegexOption.IGNORE_CASE)
+        private val AI_SLOP_MARKERS = listOf(
+            "relaxing sleep", "sleep music", "sleep sound", "rain sounds for", "white noise",
+            "brown noise", "pink noise", "binaural beat", "432 hz", "432hz", "528 hz", "528hz",
+            "healing frequenc", "meditation frequenc", "soundscape for sleep", "lofi study beats",
+            "ai generated", "made with suno", "made with udio"
+        )
+
+        fun hiddenKey(artistId: Long?, artistName: String): String =
+            artistId?.let { "id:$it" } ?: plain(artistName)
+
+        fun isLikelyAiSpamTitle(title: String, libraryTitles: Set<String> = emptySet()): Boolean {
+            val clean = plain(title)
+            if (clean.isEmpty()) return false
+            if (titleKey(title) in libraryTitles) return false
+            return AI_SLOP_MARKERS.any { clean.contains(it) }
+        }
+
+        /**
+         * Removes explicitly hidden artists and, when [safeguard] is on, filters out
+         * obvious AI-generated slop releases and synthetic same-day mass-upload spam bursts.
+         */
+        fun filterSafeguardReleases(
+            releases: List<DiscoverRelease>,
+            hiddenArtistKeys: Set<String> = emptySet(),
+            libraryTitles: Set<String> = emptySet(),
+            safeguard: Boolean = true
+        ): List<DiscoverRelease> {
+            val visible = releases.filterNot { release ->
+                val idKey = release.artistId?.let { "id:$it" }
+                (idKey != null && idKey in hiddenArtistKeys) || plain(release.artist) in hiddenArtistKeys
+            }
+            if (!safeguard) return visible
+
+            val spamArtists = HashSet<String>()
+            visible.groupBy { release -> release.artistId?.let { "id:$it" } ?: plain(release.artist) }
+                .forEach { (key, list) ->
+                    if (list.isEmpty()) return@forEach
+                    val noneOwned = list.none { titleKey(it.title) in libraryTitles }
+                    if (!noneOwned) return@forEach
+                    val sameDayBurst = list.filter { it.date.isNotBlank() }
+                        .groupingBy { it.date }.eachCount().values.any { it >= 4 }
+                    val floodSingles = list.size >= 8 && list.count { it.kind.equals("single", ignoreCase = true) } >= 7
+                    if (sameDayBurst || floodSingles) spamArtists += key
+                }
+
+            return visible.filterNot { release ->
+                val key = release.artistId?.let { "id:$it" } ?: plain(release.artist)
+                key in spamArtists || isLikelyAiSpamTitle(release.title, libraryTitles)
+            }
+        }
 
         /** A name for comparing: lower case, no accents, no punctuation. "SVÄRD" is "svard". */
         fun plain(text: String): String =

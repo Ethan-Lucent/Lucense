@@ -237,7 +237,13 @@ class DesktopController(parent: CoroutineScope) {
         Palette.setStars(ThemeColors.parse(settings.backdropColor))
         Palette.setLyricsActive(ThemeColors.parse(settings.lyricsActiveColor))
         Palette.setLyricsInactive(ThemeColors.parse(settings.lyricsInactiveColor))
-        Palette.use(AccentChoice.fromName(settings.accentName))
+        val savedAccent = AccentChoice.fromName(settings.accentName)
+        val initialAccent = if (settings.christmasThemeEnabled && com.exo.musicplayer.desktop.ui.isChristmasSeason()) {
+            if (savedAccent.light) AccentChoice.CHRISTMAS_LIGHT else AccentChoice.CHRISTMAS
+        } else {
+            savedAccent
+        }
+        Palette.use(initialAccent)
     }
 
     // ---- Providers ----------------------------------------------------------
@@ -1346,11 +1352,51 @@ class DesktopController(parent: CoroutineScope) {
         showNamePrompt = false
     }
 
+    private val christmasThemeEnabledState = mutableStateOf(settings.christmasThemeEnabled)
+
+    val isChristmasSeasonNow: Boolean
+        get() = com.exo.musicplayer.desktop.ui.isChristmasSeason()
+
+    val christmasThemeActive: Boolean
+        get() = christmasThemeEnabledState.value && isChristmasSeasonNow
+
+    var christmasThemeEnabled: Boolean
+        get() = christmasThemeEnabledState.value
+        set(value) {
+            christmasThemeEnabledState.value = value
+            settings.christmasThemeEnabled = value
+            applyConfiguredTheme()
+        }
+
+    private fun applyConfiguredTheme() {
+        val base = AccentChoice.fromName(settings.accentName)
+        val effective = if (christmasThemeActive) {
+            if (base.light) AccentChoice.CHRISTMAS_LIGHT else AccentChoice.CHRISTMAS
+        } else {
+            base
+        }
+        Palette.use(effective)
+        if (coverColours) followCover(engine.status.value.track)
+    }
+
     var accent: AccentChoice
         get() = Palette.choice
         set(value) {
-            Palette.use(value)
-            settings.accentName = value.name
+            if (value == AccentChoice.CHRISTMAS || value == AccentChoice.CHRISTMAS_LIGHT) {
+                christmasThemeEnabledState.value = true
+                settings.christmasThemeEnabled = true
+                val base = AccentChoice.fromName(settings.accentName)
+                val syncedMode = base.variant(value.light)
+                settings.accentName = syncedMode.name
+                Palette.use(if (isChristmasSeasonNow || value == AccentChoice.CHRISTMAS || value == AccentChoice.CHRISTMAS_LIGHT) value else syncedMode)
+            } else {
+                if (christmasThemeEnabledState.value && isChristmasSeasonNow) {
+                    christmasThemeEnabledState.value = false
+                    settings.christmasThemeEnabled = false
+                }
+                Palette.use(value)
+                settings.accentName = value.name
+            }
             // Taken again against the new theme's background, which may be light.
             if (coverColours) followCover(engine.status.value.track)
         }
@@ -1667,6 +1713,50 @@ class DesktopController(parent: CoroutineScope) {
         }.getOrNull() ?: 1920
         val maxEdge = screenMax.coerceIn(1920, 2560)
         return Thumbnails.decodeScaled(file.readBytes(), maxEdge = maxEdge)
+    }
+
+    // ---- Profile avatar -----------------------------------------------------
+
+    var userAvatar by mutableStateOf<ImageBitmap?>(null)
+        private set
+
+    var userAvatarNote by mutableStateOf<String?>(null)
+        private set
+
+    private val userAvatarFile: File get() = File(AppDirs.root, "profile-avatar.img")
+
+    fun setUserAvatar(file: File) {
+        scope.launch {
+            val image = io {
+                runCatching {
+                    val decoded = Thumbnails.decodeScaled(file.readBytes(), maxEdge = 256)
+                        ?: return@runCatching null
+                    if (file.canonicalFile != userAvatarFile.canonicalFile) {
+                        file.copyTo(userAvatarFile, overwrite = true)
+                    }
+                    decoded
+                }.getOrNull()
+            }
+            if (image == null) {
+                userAvatarNote = "Couldn't read that picture. JPEG, PNG, WebP and BMP work."
+                return@launch
+            }
+            userAvatar = image
+            userAvatarNote = null
+        }
+    }
+
+    fun clearUserAvatar() {
+        userAvatar = null
+        userAvatarNote = null
+        scope.launch { io { runCatching { userAvatarFile.delete() } } }
+    }
+
+    private fun loadUserAvatar() {
+        if (!userAvatarFile.isFile) return
+        scope.launch {
+            userAvatar = io { runCatching { Thumbnails.decodeScaled(userAvatarFile.readBytes(), maxEdge = 256) }.getOrNull() }
+        }
     }
 
     // ---- Proxy --------------------------------------------------------------
@@ -3383,7 +3473,40 @@ class DesktopController(parent: CoroutineScope) {
 
     private val discovery = Discovery(File(AppDirs.root, "discover"))
 
-    val discover = DiscoverBrowser(scope, discovery)
+    private val discoverSafeguardState = mutableStateOf(settings.discoverArtistSafeguard)
+    private val discoverHiddenState = mutableStateOf(settings.discoverHiddenArtists)
+
+    var discoverArtistSafeguard: Boolean
+        get() = discoverSafeguardState.value
+        set(value) {
+            discoverSafeguardState.value = value
+            settings.discoverArtistSafeguard = value
+            discover.setSafeguard(value, discoverHiddenState.value)
+        }
+
+    var discoverHiddenArtists: Set<String>
+        get() = discoverHiddenState.value
+        private set(value) {
+            discoverHiddenState.value = value
+            settings.discoverHiddenArtists = value
+        }
+
+    fun hideDiscoverArtist(artistId: Long?, artistName: String) {
+        val key = Discovery.hiddenKey(artistId, artistName)
+        val updated = discoverHiddenState.value + key
+        discoverHiddenArtists = updated
+        discover.hideArtistFromFresh(artistId, artistName)
+        discover.setSafeguard(discoverSafeguardState.value, updated)
+    }
+
+    fun clearHiddenDiscoverArtists() {
+        discoverHiddenArtists = emptySet()
+        discover.setSafeguard(discoverSafeguardState.value, emptySet())
+    }
+
+    val discover = DiscoverBrowser(scope, discovery).also {
+        it.setSafeguard(discoverSafeguardState.value, discoverHiddenState.value)
+    }
 
     /**
      * Discover's "Your YouTube": the songs among what YouTube suggests to the
@@ -6677,6 +6800,7 @@ class DesktopController(parent: CoroutineScope) {
         downloader.updateYtDlpIfStale()
         refreshWeather()
         loadWallpaper()
+        loadUserAvatar()
     }
 
     fun release() {

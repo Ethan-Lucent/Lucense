@@ -52,6 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -1105,6 +1106,8 @@ private fun MissingBackupTrackRow(
 @Composable
 fun NamePromptDialog(
     initialName: String,
+    avatar: ImageBitmap? = null,
+    onChooseAvatar: (() -> Unit)? = null,
     onSave: (String) -> Unit,
     onSkip: () -> Unit
 ) {
@@ -1119,25 +1122,19 @@ fun NamePromptDialog(
     ) {
         Spacer(Modifier.height(6.dp))
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(
-                Modifier
-                    .size(56.dp)
-                    .clip(CircleShape)
-                    .background(Palette.AccentSoft)
-                    .border(1.5.dp, Palette.Accent.copy(alpha = 0.45f), CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                val initial = clean.firstOrNull()?.uppercaseChar()
-                if (initial != null) {
-                    Text(
-                        initial.toString(),
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = Palette.Accent
-                    )
+            UserAvatar(
+                bitmap = avatar,
+                name = clean,
+                size = 64.dp,
+                modifier = if (onChooseAvatar != null) {
+                    Modifier.clickable(onClick = onChooseAvatar)
                 } else {
-                    Icon(Icons.Default.Person, null, Modifier.size(26.dp), tint = Palette.Accent)
+                    Modifier
                 }
+            )
+            if (onChooseAvatar != null) {
+                Spacer(Modifier.height(6.dp))
+                GhostButton(if (avatar == null) "Add photo" else "Change photo") { onChooseAvatar() }
             }
             Spacer(Modifier.height(14.dp))
             TextInput(

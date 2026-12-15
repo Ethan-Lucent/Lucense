@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
@@ -61,16 +62,21 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.CachePolicy
+import coil.request.ImageRequest
+import com.exo.musicplayer.data.HomeGreetings
 import com.exo.musicplayer.data.db.PlaylistSummary
 import com.exo.musicplayer.data.db.Track
 import com.exo.musicplayer.data.db.TrackListenTime
 import com.exo.musicplayer.data.library.AutoPlaylist
+import com.exo.musicplayer.data.weather.WeatherSnapshot
 import com.exo.musicplayer.ui.TrackGroup
 import com.exo.musicplayer.ui.common.Artwork
 import com.exo.musicplayer.ui.theme.LiveEqualizerBars
@@ -80,7 +86,8 @@ import com.exo.musicplayer.ui.theme.RefIconCircle
 import com.exo.musicplayer.ui.theme.RefPillChip
 import com.exo.musicplayer.ui.theme.RefPrimaryButton
 import com.exo.musicplayer.ui.theme.RefSecondaryButton
-import java.util.Calendar
+import java.io.File
+import java.time.LocalDateTime
 
 enum class HomeShortcut(val label: String, val icon: ImageVector) {
     DISCOVER("Discover", Icons.Rounded.Explore),
@@ -114,17 +121,20 @@ fun HomeScreen(
     onOpenParty: () -> Unit,
     onImportFiles: () -> Unit,
     onScanDownloads: () -> Unit,
+    userName: String = "",
+    avatarFile: File? = null,
+    avatarVersion: Long = 0L,
+    weather: WeatherSnapshot? = null,
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalUiTokens.current
-    val greeting = remember {
-        val h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-        when {
-            h < 5 -> "Late night"
-            h < 12 -> "Good morning"
-            h < 18 -> "Good afternoon"
-            else -> "Good evening"
-        }
+    val context = LocalContext.current
+    val now = remember(currentTrack?.id, weather) { LocalDateTime.now() }
+    val greeting = remember(now.hour, userName) {
+        HomeGreetings.timeOfDayGreeting(now.hour, userName)
+    }
+    val subtitleNote = remember(now.month, now.dayOfMonth, now.hour, now.minute, weather) {
+        HomeGreetings.homeSubtitleLine(now, weather)
     }
 
     val topTrackList = remember(topTracks) { topTracks.map { it.first } }
@@ -206,8 +216,61 @@ fun HomeScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            text = subtitleNote,
+                            color = tokens.textSecondary,
+                            fontSize = 13.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(tokens.accentSoft)
+                                .border(0.75.dp, tokens.hairlineStrong, CircleShape)
+                                .clickable(onClick = onOpenSettings),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (avatarVersion > 0L && avatarFile != null) {
+                                val req = remember(avatarFile, avatarVersion) {
+                                    ImageRequest.Builder(context)
+                                        .data(avatarFile)
+                                        .memoryCacheKey("avatar-$avatarVersion")
+                                        .diskCachePolicy(CachePolicy.DISABLED)
+                                        .build()
+                                }
+                                AsyncImage(
+                                    model = req,
+                                    contentDescription = "Profile",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize().clip(CircleShape)
+                                )
+                            } else {
+                                val initial = userName.trim().firstOrNull()?.uppercaseChar()
+                                if (initial != null) {
+                                    Text(
+                                        initial.toString(),
+                                        color = tokens.accent,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                } else {
+                                    Icon(
+                                        Icons.Rounded.Person,
+                                        contentDescription = "Profile",
+                                        tint = tokens.accent,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
                         RefIconCircle(
                             icon = Icons.Rounded.GraphicEq,
                             contentDescription = "Identify",

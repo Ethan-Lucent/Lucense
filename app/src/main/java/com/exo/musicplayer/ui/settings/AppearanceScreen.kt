@@ -29,21 +29,35 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import coil.request.CachePolicy
+import coil.request.ImageRequest
+import com.exo.musicplayer.data.HomeGreetings
 import com.exo.musicplayer.ui.common.LineSlider
+import java.io.File
+import java.time.LocalTime
 import com.exo.musicplayer.ui.common.launchOrExplain
 import com.exo.musicplayer.ui.theme.AppPalette
 import com.exo.musicplayer.ui.theme.BackdropStyle
@@ -79,6 +93,13 @@ fun AppearanceScreen(
     onLyricsInactive: (Int?) -> Unit,
     onEditColours: () -> Unit = {},
     advancedMode: Boolean = false,
+    userDisplayName: String = "",
+    userAvatarFile: File? = null,
+    userAvatarVersion: Long = 0L,
+    onUserDisplayName: (String) -> Unit = {},
+    onPickAvatar: (Uri) -> Unit = {},
+    onClearAvatar: () -> Unit = {},
+    onChristmasThemeEnabled: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalUiTokens.current
@@ -86,6 +107,10 @@ fun AppearanceScreen(
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         uri?.let(onWallpaper)
     }
+    val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        uri?.let(onPickAvatar)
+    }
+    var nameDraft by remember(userDisplayName) { mutableStateOf(userDisplayName) }
     LazyColumn(
         modifier
             .fillMaxSize()
@@ -112,6 +137,105 @@ fun AppearanceScreen(
                     fontWeight = FontWeight.Bold,
                     letterSpacing = (-0.5).sp
                 )
+            }
+        }
+
+        item { SectionLabel("Profile") }
+        item {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(CircleShape)
+                            .background(tokens.accentSoft)
+                            .border(1.dp, tokens.hairlineStrong, CircleShape)
+                            .clickable { avatarPicker.launchOrExplain("image/*", context) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (userAvatarVersion > 0L && userAvatarFile != null) {
+                            val req = remember(userAvatarFile, userAvatarVersion) {
+                                ImageRequest.Builder(context)
+                                    .data(userAvatarFile)
+                                    .memoryCacheKey("avatar-$userAvatarVersion")
+                                    .diskCachePolicy(CachePolicy.DISABLED)
+                                    .build()
+                            }
+                            AsyncImage(
+                                model = req,
+                                contentDescription = "Profile photo",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize().clip(CircleShape)
+                            )
+                        } else {
+                            val initial = nameDraft.trim().firstOrNull()?.uppercaseChar()
+                            if (initial != null) {
+                                Text(
+                                    initial.toString(),
+                                    color = tokens.accent,
+                                    fontSize = 20.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            } else {
+                                Icon(
+                                    Icons.Rounded.Person,
+                                    contentDescription = "Profile",
+                                    tint = tokens.accent,
+                                    modifier = Modifier.size(26.dp)
+                                )
+                            }
+                        }
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            HomeGreetings.timeOfDayGreeting(LocalTime.now().hour, nameDraft),
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = tokens.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            RefSecondaryButton(
+                                label = if (userAvatarVersion > 0L) "Change photo" else "Add photo",
+                                onClick = { avatarPicker.launchOrExplain("image/*", context) },
+                                height = 34.dp
+                            )
+                            if (userAvatarVersion > 0L) {
+                                TextButton(onClick = onClearAvatar) {
+                                    Text("Remove", color = tokens.textSecondary)
+                                }
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = nameDraft,
+                        onValueChange = { if (it.length <= 48) nameDraft = it },
+                        singleLine = true,
+                        label = { Text("Your name") },
+                        placeholder = { Text("Shown on Home") },
+                        modifier = Modifier.weight(1f)
+                    )
+                    RefPrimaryButton(
+                        label = "Save",
+                        onClick = { onUserDisplayName(nameDraft) },
+                        height = 42.dp
+                    )
+                }
             }
         }
 
@@ -145,7 +269,7 @@ fun AppearanceScreen(
                 pair.forEach { palette ->
                     PaletteCard(
                         palette = palette,
-                        selected = theme.palette == palette && !theme.dynamicColor,
+                        selected = theme.effectivePalette == palette && !theme.dynamicColor,
                         dark = theme.resolvedDark(),
                         onClick = { onPalette(palette) },
                         modifier = Modifier.weight(1f)
@@ -166,7 +290,7 @@ fun AppearanceScreen(
                 pair.forEach { palette ->
                     PaletteCard(
                         palette = palette,
-                        selected = theme.palette == palette && !theme.dynamicColor,
+                        selected = theme.effectivePalette == palette && !theme.dynamicColor,
                         dark = theme.resolvedDark(),
                         onClick = { onPalette(palette) },
                         modifier = Modifier.weight(1f)
@@ -215,6 +339,17 @@ fun AppearanceScreen(
                     subtitle = "Follows the artwork of the playing song",
                     checked = theme.coverColours,
                     onCheckedChange = onCoverColours
+                )
+                RefSettingDivider()
+                ToggleRow(
+                    title = "Seasonal Christmas theme",
+                    subtitle = if (HomeGreetings.isChristmasSeason()) {
+                        "Festive evergreen & crimson active for the season — turn off to use your chosen theme"
+                    } else {
+                        "Automatically activates in December and turns itself off after the holidays"
+                    },
+                    checked = theme.christmasThemeEnabled,
+                    onCheckedChange = onChristmasThemeEnabled
                 )
             }
         }

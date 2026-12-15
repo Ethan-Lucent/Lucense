@@ -6,15 +6,22 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.isTertiaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
+import java.awt.BasicStroke
 import java.awt.Component
+import java.awt.Font
+import java.awt.Graphics
+import java.awt.Graphics2D
+import java.awt.GraphicsEnvironment
 import java.awt.KeyboardFocusManager
 import java.awt.MouseInfo
 import java.awt.Point
+import java.awt.RenderingHints
 import java.awt.Window
 import java.awt.datatransfer.DataFlavor
 import java.awt.datatransfer.Transferable
@@ -24,11 +31,19 @@ import java.awt.dnd.DragGestureEvent
 import java.awt.dnd.DragGestureRecognizer
 import java.awt.dnd.DragSource
 import java.awt.dnd.DragSourceAdapter
+import java.awt.dnd.DragSourceDragEvent
 import java.awt.dnd.DragSourceDropEvent
+import java.awt.dnd.DragSourceEvent
+import java.awt.dnd.DragSourceMotionListener
 import java.awt.event.InputEvent
 import java.awt.event.MouseEvent
+import java.awt.geom.RoundRectangle2D
+import java.awt.image.BufferedImage
 import java.io.File
+import javax.swing.JPanel
+import javax.swing.JWindow
 import javax.swing.SwingUtilities
+import javax.swing.Timer
 import com.exo.musicplayer.desktop.system.SandboxShare
 
 /**
@@ -48,11 +63,56 @@ object DragOut {
 
     /** Starts the OS drag; replaced in a test, which can't let one start on a live desktop. */
     internal var start: (DragGestureEvent, Transferable) -> Unit = { gesture, files ->
-        gesture.startDrag(DragSource.DefaultCopyDrop, files, object : DragSourceAdapter() {
+        val rawFiles = (files as? FileList)?.files.orEmpty()
+        val label = dragLabelFor(rawFiles)
+        val badge = runCatching {
+            renderDragBadge(
+                label = label,
+                accentArgb = Palette.Accent.toArgb(),
+                surfaceArgb = Palette.Raised.toArgb(),
+                textArgb = Palette.Text.toArgb()
+            )
+        }.getOrElse { renderDragBadge(label = label) }
+
+        val overlay = if (!DragSource.isDragImageSupported() && !GraphicsEnvironment.isHeadless()) {
+            runCatching { DragGhostOverlay(badge).also { it.showAtCurrentPointer() } }.getOrNull()
+        } else {
+            null
+        }
+
+        val listener = object : DragSourceAdapter() {
+            override fun dragEnter(dsde: DragSourceDragEvent) {
+                dsde.dragSourceContext.cursor =
+                    if (dsde.dropAction != DnDConstants.ACTION_NONE) DragSource.DefaultCopyDrop else DragSource.DefaultCopyNoDrop
+            }
+
+            override fun dragOver(dsde: DragSourceDragEvent) {
+                dsde.dragSourceContext.cursor =
+                    if (dsde.dropAction != DnDConstants.ACTION_NONE) DragSource.DefaultCopyDrop else DragSource.DefaultCopyNoDrop
+            }
+
+            override fun dropActionChanged(dsde: DragSourceDragEvent) {
+                dsde.dragSourceContext.cursor =
+                    if (dsde.dropAction != DnDConstants.ACTION_NONE) DragSource.DefaultCopyDrop else DragSource.DefaultCopyNoDrop
+            }
+
+            override fun dragExit(dse: DragSourceEvent) {
+                dse.dragSourceContext.cursor = DragSource.DefaultCopyNoDrop
+            }
+
             override fun dragDropEnd(event: DragSourceDropEvent) {
                 active = false
+                overlay?.close()
             }
-        })
+        }
+
+        try {
+            val dragImage = if (DragSource.isDragImageSupported()) badge else null
+            gesture.startDrag(DragSource.DefaultCopyDrop, dragImage, Point(-14, -14), files, listener)
+        } catch (t: Throwable) {
+            overlay?.close()
+            throw t
+        }
     }
 
     /** Entry point from [dragOutFiles]; replaced in headless UI tests. */
@@ -89,6 +149,142 @@ object DragOut {
 
         override fun registerListeners() {}
         override fun unregisterListeners() {}
+    }
+}
+
+/** Human-readable label shown on the drag-out badge next to the cursor. */
+internal fun dragLabelFor(files: List<File>): String = when (files.size) {
+    0 -> "Song"
+    1 -> {
+        val f = files.first()
+        val raw = f.nameWithoutExtension.ifBlank { f.name }.ifBlank { "Song" }
+        if (raw.length <= 34) raw else raw.take(33).trimEnd() + "\u2026"
+    }
+    else -> "${files.size} songs"
+}
+
+/** Renders a crisp floating pill badge showing the track name / count being dragged out. */
+internal fun renderDragBadge(
+    label: String,
+    accentArgb: Int = 0xFFB078FF.toInt(),
+    surfaceArgb: Int = 0xFF1A1A22.toInt(),
+    textArgb: Int = 0xFFF5F5F5.toInt()
+): BufferedImage {
+    val cleanLabel = label.ifBlank { "Song" }
+    val font = Font(Font.SANS_SERIF, Font.BOLD, 12)
+    val probe = BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB)
+    val probeG = probe.createGraphics()
+    probeG.font = font
+    val fm = probeG.fontMetrics
+    val textW = fm.stringWidth(cleanLabel)
+    probeG.dispose()
+
+    val width = (textW + 52).coerceIn(104, 280)
+    val height = 34
+    val image = BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB)
+    val g: Graphics2D = image.createGraphics()
+    g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
+    g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON)
+
+    val shape = RoundRectangle2D.Float(1f, 1f, width - 2f, height - 2f, 16f, 16f)
+    val surface = java.awt.Color((surfaceArgb and 0x00FFFFFF) or (0xE8 shl 24), true)
+    val accent = java.awt.Color(accentArgb, true)
+    val text = java.awt.Color(textArgb, true)
+
+    g.color = surface
+    g.fill(shape)
+    g.stroke = BasicStroke(1.25f)
+    g.color = java.awt.Color(accent.red, accent.green, accent.blue, 190)
+    g.draw(shape)
+
+    // Small circular music note pill on the left
+    g.color = java.awt.Color(accent.red, accent.green, accent.blue, 50)
+    g.fillOval(7, 6, 22, 22)
+    g.color = accent
+    g.font = Font(Font.SANS_SERIF, Font.BOLD, 12)
+    g.drawString("\u266A", 14, 21)
+
+    // Clip label safely within badge width
+    g.clipRect(34, 0, width - 44, height)
+    g.color = text
+    g.font = font
+    val baseline = ((height - fm.height) / 2) + fm.ascent
+    g.drawString(cleanLabel, 35, baseline)
+    g.dispose()
+    return image
+}
+
+/**
+ * Lightweight non-focusable floating cursor badge used on X11/Wayland toolkits where
+ * [DragSource.isDragImageSupported] is false, offset from the pointer hotspot so drop
+ * targets underneath always receive normal drag-over and drop events.
+ */
+private class DragGhostOverlay(private val badge: BufferedImage) {
+    private val dragSource = DragSource.getDefaultDragSource()
+    private val window = JWindow().apply {
+        type = Window.Type.POPUP
+        focusableWindowState = false
+        isAlwaysOnTop = true
+        setSize(badge.width, badge.height)
+        runCatching { background = java.awt.Color(0, 0, 0, 0) }
+        contentPane = object : JPanel() {
+            init {
+                isOpaque = false
+            }
+
+            override fun paintComponent(g: Graphics) {
+                super.paintComponent(g)
+                g.drawImage(badge, 0, 0, null)
+            }
+        }
+    }
+
+    private val motionListener = DragSourceMotionListener { event ->
+        moveTo(event.x, event.y)
+    }
+
+    private val pollTimer = Timer(16) {
+        if (!DragOut.active) {
+            close()
+            return@Timer
+        }
+        MouseInfo.getPointerInfo()?.location?.let { moveTo(it.x, it.y) }
+    }
+
+    @Volatile
+    private var closed = false
+
+    fun showAtCurrentPointer() {
+        SwingUtilities.invokeLater {
+            if (closed) return@invokeLater
+            MouseInfo.getPointerInfo()?.location?.let { moveTo(it.x, it.y) }
+            dragSource.addDragSourceMotionListener(motionListener)
+            window.isVisible = true
+            pollTimer.start()
+        }
+    }
+
+    private fun moveTo(screenX: Int, screenY: Int) {
+        if (closed) return
+        val tx = screenX + 18
+        val ty = screenY + 18
+        if (window.x != tx || window.y != ty) {
+            window.setLocation(tx, ty)
+        }
+    }
+
+    fun close() {
+        if (closed) return
+        closed = true
+        val disposeWork = Runnable {
+            pollTimer.stop()
+            runCatching { dragSource.removeDragSourceMotionListener(motionListener) }
+            runCatching {
+                window.isVisible = false
+                window.dispose()
+            }
+        }
+        if (SwingUtilities.isEventDispatchThread()) disposeWork.run() else SwingUtilities.invokeLater(disposeWork)
     }
 }
 
@@ -153,7 +349,7 @@ fun Modifier.dragOutFiles(files: () -> List<File>): Modifier = composed {
 }
 
 /** Files, as Explorer and every other drop target on Windows and Linux reads them. */
-internal class FileList(private val files: List<File>) : Transferable {
+internal class FileList(internal val files: List<File>) : Transferable {
     override fun getTransferDataFlavors(): Array<DataFlavor> = arrayOf(DataFlavor.javaFileListFlavor)
 
     override fun isDataFlavorSupported(flavor: DataFlavor): Boolean = flavor == DataFlavor.javaFileListFlavor

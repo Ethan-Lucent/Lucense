@@ -36,13 +36,16 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.InstallMobile
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
@@ -75,6 +78,7 @@ import com.exo.musicplayer.data.ProviderNotes
 import com.exo.musicplayer.data.download.DownloadProxy
 import com.exo.musicplayer.data.ingest.WatchedFolder
 import com.exo.musicplayer.data.lyrics.LyricsTerm
+import com.exo.musicplayer.data.update.AndroidAppUpdater
 import com.exo.musicplayer.ui.UpdateState
 import com.exo.musicplayer.ui.theme.LocalUiTokens
 import com.exo.musicplayer.ui.theme.RefGroupedSection
@@ -122,7 +126,10 @@ class SettingsValues(
     val hasAudioPermission: Boolean = false,
     val autoScanDownloads: Boolean = true,
     val advancedMode: Boolean = false,
-    val updateNotice: Boolean = true
+    val updateNotice: Boolean = true,
+    val autoDownloadUpdates: Boolean = true,
+    val discoverArtistSafeguard: Boolean = true,
+    val hiddenDiscoverArtistsCount: Int = 0
 ) {
     val lyricsOrCoversChanged: Boolean
         get() = lyricsTerm != LyricsTerm.ARTIST_TITLE ||
@@ -166,7 +173,13 @@ class SettingsActions(
     val onAutoScanDownloads: (Boolean) -> Unit = {},
     val onCheckUpdate: () -> Unit,
     val onOpenUpdate: (String) -> Unit,
+    val onDownloadUpdate: () -> Unit = {},
+    val onCancelUpdateDownload: () -> Unit = {},
+    val onInstallUpdate: () -> Unit = {},
     val onUpdateNotice: (Boolean) -> Unit = {},
+    val onAutoDownloadUpdates: (Boolean) -> Unit = {},
+    val onDiscoverArtistSafeguard: (Boolean) -> Unit = {},
+    val onClearHiddenDiscoverArtists: () -> Unit = {},
     val onAdvancedMode: (Boolean) -> Unit = {},
     val onShareLogs: () -> Unit = {},
     val onYouTubeSignIn: () -> Unit = {},
@@ -190,6 +203,7 @@ private data class SettingIndexEntry(
 private val ANDROID_SETTINGS_INDEX: List<SettingIndexEntry> = listOf(
     SettingIndexEntry("Downloads folder & storage", "downloads folder storage permission scan device music", SettingsTab.LIBRARY),
     SettingIndexEntry("Watched folders", "auto import saf folder scan new music", SettingsTab.LIBRARY),
+    SettingIndexEntry("Discover artist safeguard", "filter mismatched ai lookalike artists new releases", SettingsTab.LIBRARY),
     SettingIndexEntry("Lyrics search", "which words are used to look up lyrics", SettingsTab.LIBRARY, true) { it.lyricsOrCoversChanged },
     SettingIndexEntry("Lyrics services", "which sites are asked for lyrics lrclib kugou netease genius qq music musixmatch", SettingsTab.LIBRARY, true) { it.lyricsOrCoversChanged },
     SettingIndexEntry("Musixmatch user token", "musixmatch token lyrics auth", SettingsTab.LIBRARY, true) { it.musixmatchToken.isNotBlank() },
@@ -204,7 +218,8 @@ private val ANDROID_SETTINGS_INDEX: List<SettingIndexEntry> = listOf(
     SettingIndexEntry("Download options", "format, quality, embed cover art, SponsorBlock, playlist", SettingsTab.DOWNLOADS),
     SettingIndexEntry("YouTube account", "sign in, cookies, confirm you're not a bot", SettingsTab.DOWNLOADS),
     SettingIndexEntry("Proxy for downloads", "socks, http, vpn proxy", SettingsTab.DOWNLOADS, true) { it.proxyChanged },
-    SettingIndexEntry("Updates", "check for a new version", SettingsTab.ABOUT),
+    SettingIndexEntry("Updates", "check for a new version download install apk", SettingsTab.ABOUT),
+    SettingIndexEntry("Auto-download updates on Wi-Fi", "wifi auto download verify apk updates", SettingsTab.ABOUT),
     SettingIndexEntry("Tell me when an update is available", "update notice, banner, notification", SettingsTab.ABOUT),
     SettingIndexEntry("Backups & LAN Sync", "back up favourites, ratings, plays and playlists, restore, sync with pc wifi", SettingsTab.ABOUT),
     SettingIndexEntry("Listening Party", "listen together host join pc wifi multi device", SettingsTab.ABOUT),
@@ -489,6 +504,28 @@ private fun LibrarySettingsTab(values: SettingsValues, actions: SettingsActions)
         }
     }
 
+    RefGroupedSection(label = "Discover") {
+        GroupedSwitchRow(
+            "Filter mismatched & AI lookalike artists",
+            "On by default. Keeps unrelated artists sharing a name out of New from your artists.",
+            values.discoverArtistSafeguard,
+            actions.onDiscoverArtistSafeguard
+        )
+        if (values.hiddenDiscoverArtistsCount > 0) {
+            RefSettingDivider()
+            GroupedSettingBlock(
+                "Hidden artists",
+                "${values.hiddenDiscoverArtistsCount} artist${if (values.hiddenDiscoverArtistsCount == 1) "" else "s"} hidden from New from your artists."
+            ) {
+                RefSecondaryButton(
+                    label = "Show ${values.hiddenDiscoverArtistsCount} hidden artist${if (values.hiddenDiscoverArtistsCount == 1) "" else "s"} again",
+                    onClick = actions.onClearHiddenDiscoverArtists,
+                    height = 38.dp
+                )
+            }
+        }
+    }
+
     val showLyricsAndCovers = advancedRowShown(values.advancedMode, values.lyricsOrCoversChanged)
     if (showLyricsAndCovers) {
         RefGroupedSection(label = "Lyrics & artwork") {
@@ -749,34 +786,128 @@ private fun DownloadsSettingsTab(values: SettingsValues, actions: SettingsAction
 private fun AboutSettingsTab(values: SettingsValues, actions: SettingsActions) {
     val tokens = LocalUiTokens.current
     RefGroupedSection(label = "Updates") {
+        val update = values.update
+        val noteText = when (update) {
+            is UpdateState.Available -> buildString {
+                append("Installed: ${BuildConfig.VERSION_NAME}")
+                update.asset?.size?.takeIf { it > 0L }?.let {
+                    append(" · APK: ${AndroidAppUpdater.formatMegabytes(it)}")
+                }
+            }
+            is UpdateState.Downloading -> buildString {
+                val done = AndroidAppUpdater.formatMegabytes(update.downloadedBytes)
+                val total = AndroidAppUpdater.formatMegabytes(update.totalBytes)
+                if (done.isNotEmpty() && total.isNotEmpty()) append("$done / $total")
+                else if (done.isNotEmpty()) append(done)
+                else append("Downloading APK…")
+                update.progress?.let { append(" (${(it * 100f).toInt()}%)") }
+            }
+            is UpdateState.ReadyToInstall -> buildString {
+                append("Verified APK")
+                AndroidAppUpdater.formatMegabytes(update.apkSizeBytes)
+                    .takeIf { it.isNotEmpty() }
+                    ?.let { append(" ($it)") }
+                append(" · Ready to install")
+            }
+            is UpdateState.Error -> update.message
+            else -> "Installed: ${BuildConfig.VERSION_NAME}"
+        }
         GroupedSettingBlock(
-            title = when (val update = values.update) {
+            title = when (update) {
                 is UpdateState.Available -> "Version ${update.version} available"
+                is UpdateState.Downloading -> "Downloading version ${update.version}…"
+                is UpdateState.ReadyToInstall -> "Version ${update.version} ready to install"
+                is UpdateState.Error -> "Update failed"
                 is UpdateState.UpToDate -> "Up to date"
                 UpdateState.Checking -> "Checking for updates…"
                 UpdateState.Failed -> "Could not reach GitHub"
                 UpdateState.Idle -> "Check for updates"
             },
-            note = "Installed: ${BuildConfig.VERSION_NAME}"
+            note = noteText
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val update = values.update
-                if (update is UpdateState.Available) {
-                    RefPrimaryButton(
-                        label = "Get update",
-                        icon = Icons.Rounded.SystemUpdate,
-                        onClick = { actions.onOpenUpdate(update.url) },
-                        height = 38.dp
-                    )
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (update is UpdateState.Downloading) {
+                    val pct = update.progress
+                    if (pct != null) {
+                        LinearProgressIndicator(
+                            progress = { pct },
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)),
+                            color = tokens.accent,
+                            trackColor = tokens.hairlineStrong
+                        )
+                    } else {
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)),
+                            color = tokens.accent,
+                            trackColor = tokens.hairlineStrong
+                        )
+                    }
                 }
-                RefSecondaryButton(
-                    label = "Check now",
-                    enabled = values.update != UpdateState.Checking,
-                    onClick = actions.onCheckUpdate,
-                    height = 38.dp
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    when (update) {
+                        is UpdateState.Available -> {
+                            RefPrimaryButton(
+                                label = if (update.asset != null) "Download & install" else "Get update",
+                                icon = Icons.Rounded.SystemUpdate,
+                                onClick = {
+                                    if (update.asset != null) actions.onDownloadUpdate()
+                                    else actions.onOpenUpdate(update.url)
+                                },
+                                height = 38.dp
+                            )
+                        }
+                        is UpdateState.Downloading -> {
+                            RefSecondaryButton(
+                                label = "Cancel",
+                                onClick = actions.onCancelUpdateDownload,
+                                height = 38.dp
+                            )
+                        }
+                        is UpdateState.ReadyToInstall -> {
+                            RefPrimaryButton(
+                                label = "Install now",
+                                icon = Icons.Rounded.InstallMobile,
+                                onClick = actions.onInstallUpdate,
+                                height = 38.dp
+                            )
+                        }
+                        is UpdateState.Error -> {
+                            if (update.asset != null) {
+                                RefPrimaryButton(
+                                    label = "Retry",
+                                    icon = Icons.Rounded.Refresh,
+                                    onClick = actions.onDownloadUpdate,
+                                    height = 38.dp
+                                )
+                            }
+                            update.url?.let { url ->
+                                RefSecondaryButton(
+                                    label = "Open GitHub",
+                                    onClick = { actions.onOpenUpdate(url) },
+                                    height = 38.dp
+                                )
+                            }
+                        }
+                        else -> Unit
+                    }
+                    if (update !is UpdateState.Downloading) {
+                        RefSecondaryButton(
+                            label = "Check now",
+                            enabled = update != UpdateState.Checking,
+                            onClick = actions.onCheckUpdate,
+                            height = 38.dp
+                        )
+                    }
+                }
             }
         }
+        RefSettingDivider()
+        GroupedSwitchRow(
+            "Auto-download updates on Wi-Fi",
+            "Downloads and verifies new APKs automatically on unmetered Wi-Fi so you can install in one tap.",
+            values.autoDownloadUpdates,
+            actions.onAutoDownloadUpdates
+        )
         RefSettingDivider()
         GroupedSwitchRow(
             "Show update notice",

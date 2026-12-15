@@ -192,12 +192,23 @@ object ThemeSpecs {
         0xFFBF7507, 0xFFEBEEF0, 0xFFF8F9FA, 0xFFFCFCFC, 0xFFF6F5F6, 0xFFEDEFF1, 0xFFDCDFE3,
         0xFF4A4F54, 0xFF536175, 0xFF6A7585
     )
+    val CHRISTMAS = ThemeSpec(
+        "CHRISTMAS", "Christmas", "Christmas", false, "Lucense Festive: Evergreen and holly crimson",
+        0xFFF25565, 0xFF07120C, 0xFF0D1B13, 0xFF101F16, 0xFF1A2C21, 0xFF24392C, 0xFF334C3D,
+        0xFFF2FBF5, 0xFFB0C7B9, 0xFF839D8D
+    )
+    val CHRISTMAS_LIGHT = ThemeSpec(
+        "CHRISTMAS_LIGHT", "Christmas Light", "Christmas", true, "Lucense Festive (light): Warm snow and cranberry",
+        0xFFBF243A, 0xFFEAE7E0, 0xFFF4F1EA, 0xFFFAF8F3, 0xFFEFECE5, 0xFFE3DFD7, 0xFFD0CBC2,
+        0xFF192820, 0xFF4B5D53, 0xFF5F7166
+    )
 
     val ALL: List<ThemeSpec> = listOf(
         BLACK, WHITE, SLATE, SLATE_LIGHT, OCEAN, OCEAN_LIGHT, SUNSET, SUNSET_LIGHT,
         MOCHA, LATTE, DRACULA, ALUCARD, TOKYO, TOKYO_DAY, ROSE_PINE, DAWN,
         NORD, SNOW, GRUVBOX, GRUVBOX_LIGHT, EVERFOREST, EVERFOREST_LIGHT,
-        SOLARIZED, DAYLIGHT, ONE_DARK, ONE_LIGHT, AYU, AYU_LIGHT
+        SOLARIZED, DAYLIGHT, ONE_DARK, ONE_LIGHT, AYU, AYU_LIGHT,
+        CHRISTMAS, CHRISTMAS_LIGHT
     )
 
     private const val INK_DARK: Int = 0xFF10101A.toInt()
