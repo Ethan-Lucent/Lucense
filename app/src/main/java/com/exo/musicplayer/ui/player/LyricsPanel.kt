@@ -194,7 +194,7 @@ fun LyricsPanel(
                     Modifier
                         .fillMaxWidth()
                         .verticalScroll(rememberScrollState())
-                        .padding(vertical = 12.dp, horizontal = 6.dp)
+                        .padding(vertical = 12.dp, horizontal = 22.dp)
                 ) {
                     val plain = lyrics?.plainText.orEmpty().lines()
                     val translation = extras.translation
@@ -295,6 +295,7 @@ fun LyricsPanel(
             Row(
                 Modifier
                     .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
                     .padding(top = 6.dp),
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically
@@ -338,11 +339,12 @@ private fun LyricsTools(
     onFullscreen: () -> Unit
 ) {
     val tokens = LocalUiTokens.current
+    val hPad = Modifier.padding(horizontal = 16.dp)
     var serviceMenuOpen by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().then(hPad),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -384,7 +386,7 @@ private fun LyricsTools(
         if (synced) {
             Spacer(Modifier.height(6.dp))
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().then(hPad),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -420,7 +422,8 @@ private fun LyricsTools(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
+                .horizontalScroll(rememberScrollState())
+                .then(hPad),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -485,7 +488,7 @@ private fun LyricsTools(
                 it,
                 fontSize = 11.5.sp,
                 color = Color.White.copy(alpha = 0.72f),
-                modifier = Modifier.padding(top = 5.dp)
+                modifier = Modifier.then(hPad).padding(top = 5.dp)
             )
         }
         extras.note?.let {
@@ -493,7 +496,7 @@ private fun LyricsTools(
                 it,
                 fontSize = 11.5.sp,
                 color = Color.White.copy(alpha = 0.55f),
-                modifier = Modifier.padding(top = 4.dp)
+                modifier = Modifier.then(hPad).padding(top = 4.dp)
             )
         }
     }
@@ -543,7 +546,7 @@ private fun SyncedLyrics(
                         .clickable(enabled = onSeekTo != null) {
                             onSeekTo?.invoke(line.timeMs)
                         }
-                        .padding(horizontal = 8.dp, vertical = 10.dp)
+                        .padding(horizontal = 24.dp, vertical = 10.dp)
                         .graphicsLayer {
                             scaleX = scale
                             scaleY = scale
