@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Rule
@@ -60,6 +61,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -94,6 +96,7 @@ import com.exo.musicplayer.ui.theme.glassTextFieldColors
 import com.exo.musicplayer.util.asDuration
 import com.exo.musicplayer.util.counted
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 class PlaylistActions(
     val openPlaylist: (PlaylistSummary) -> Unit,
@@ -733,7 +736,11 @@ fun PlaylistDetailScreen(
 ) {
     val tokens = LocalUiTokens.current
     val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
     val heroTrack = tracks.firstOrNull { !it.artPath.isNullOrBlank() }
+    val playingIndex = remember(tracks, currentTrackId) {
+        tracks.indexOfFirst { it.id == currentTrackId }
+    }
 
     Box(modifier.fillMaxSize().background(tokens.canvas)) {
         FastScrollBox(listState = listState) {
@@ -748,27 +755,9 @@ fun PlaylistDetailScreen(
                                     1f to tokens.canvas
                                 )
                             )
-                            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 14.dp),
+                            .padding(start = 16.dp, end = 16.dp, top = 56.dp, bottom = 14.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(CircleShape)
-                                    .background(tokens.glassCircleBg)
-                                    .clickable(onClick = onBack),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    Icons.AutoMirrored.Rounded.ArrowBack,
-                                    contentDescription = "Back",
-                                    tint = tokens.textPrimary,
-                                    modifier = Modifier.size(19.dp)
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(10.dp))
                         ArtworkLarge(
                             track = heroTrack,
                             shape = RoundedCornerShape(14.dp),
@@ -841,6 +830,45 @@ fun PlaylistDetailScreen(
                     )
                 }
                 item { Spacer(Modifier.height(24.dp)) }
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(tokens.glassCircleBg)
+                    .clickable(onClick = onBack),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = "Back",
+                    tint = tokens.textPrimary,
+                    modifier = Modifier.size(19.dp)
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            if (playingIndex >= 0) {
+                RefIconCircle(
+                    icon = Icons.Rounded.MyLocation,
+                    contentDescription = "Jump to playing song",
+                    size = 34.dp,
+                    iconSize = 17.dp,
+                    active = true,
+                    onClick = {
+                        scope.launch {
+                            listState.animateScrollToItem((playingIndex + 1 - 2).coerceAtLeast(0))
+                        }
+                    }
+                )
             }
         }
     }

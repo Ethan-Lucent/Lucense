@@ -71,6 +71,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -175,7 +176,8 @@ fun LibraryScreen(
     onSelectAll: (List<Track>) -> Unit,
     selection: SelectionActions,
     modifier: Modifier = Modifier,
-    showHeader: Boolean = true
+    showHeader: Boolean = true,
+    jumpToPlayingTick: Int = 0
 ) {
     val tokens = LocalUiTokens.current
     val searching = query.isNotBlank()
@@ -315,7 +317,8 @@ fun LibraryScreen(
                     onSortChange = onSortChange,
                     onPlayFrom = onPlayFrom,
                     onShuffle = onShuffle,
-                    onToggleSelect = onToggleSelect
+                    onToggleSelect = onToggleSelect,
+                    jumpToPlayingTick = jumpToPlayingTick
                 )
 
                 LibraryView.ALBUMS -> GroupGrid(
@@ -442,16 +445,23 @@ private fun SongsView(
     onSortChange: (LibrarySort) -> Unit,
     onPlayFrom: (List<Track>, Int) -> Unit,
     onShuffle: (List<Track>) -> Unit,
-    onToggleSelect: (Track) -> Unit
+    onToggleSelect: (Track) -> Unit,
+    jumpToPlayingTick: Int = 0
 ) {
     val tokens = LocalUiTokens.current
     val selecting = selectedIds.isNotEmpty()
     val listState = rememberLazyListState()
-    val scope = rememberCoroutineScope()
-    val playingIndex = shown.indexOfFirst { it.id == currentTrackId }
     var searchFocused by remember { mutableStateOf(false) }
 
     val headerItems = 2
+    LaunchedEffect(jumpToPlayingTick, shown) {
+        if (jumpToPlayingTick > 0) {
+            val idx = shown.indexOfFirst { it.id == currentTrackId }
+            if (idx >= 0) {
+                listState.animateScrollToItem((idx + headerItems - 2).coerceAtLeast(0))
+            }
+        }
+    }
     FastScrollBox(
         listState = listState,
         labelForIndex = { idx ->
@@ -547,17 +557,6 @@ private fun SongsView(
                         )
                         if (!searching) {
                             SortChip(sort.label, LibrarySort.entries.map { it to it.label }, sort, onSortChange)
-                        }
-                        if (playingIndex >= 0) {
-                            Spacer(Modifier.width(8.dp))
-                            RefIconCircle(
-                                icon = Icons.Rounded.MyLocation,
-                                contentDescription = "Jump to playing song",
-                                size = 34.dp,
-                                iconSize = 17.dp,
-                                active = true,
-                                onClick = { scope.launch { listState.animateScrollToItem(playingIndex + headerItems) } }
-                            )
                         }
                     }
                 }
