@@ -3,6 +3,7 @@ package com.exo.musicplayer.playback
 import com.exo.musicplayer.data.audio.CharacterEffect
 import com.exo.musicplayer.data.audio.CharacterFx
 import com.exo.musicplayer.data.audio.EffectPreset
+import com.exo.musicplayer.data.audio.StemMixState
 
 import kotlin.math.pow
 import kotlin.math.roundToInt
@@ -52,7 +53,8 @@ data class AudioFxState(
     val lofi: Float = 0f,
     val tremolo: Float = 0f,
     val rotate: Float = 0f,
-    val echo: Float = 0f
+    val echo: Float = 0f,
+    val stemMix: StemMixState = StemMixState()
 ) {
     fun amount(effect: CharacterEffect): Float = when (effect) {
         CharacterEffect.LOFI -> lofi
@@ -73,6 +75,7 @@ data class AudioFxState(
 
     val isDefault: Boolean
         get() = speed == 1f && pitchSemitones == 0f && !reverbEnabled && !eqEnabled &&
+            stemMix.isUnity &&
             listOf(drive, lofi, tremolo, rotate, echo).none { CharacterFx.on(it) }
 
     /** Compact text for saving against one song: seven numbers, a bar, ten bands. */

@@ -315,7 +315,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun playAuto(kind: AutoPlaylist, shuffled: Boolean = false) {
         val list = autoLists.value[kind].orEmpty()
         if (list.isEmpty()) return
-        playback.play(if (shuffled) list.shuffled() else list, 0)
+        val ordered = if (shuffled) list.shuffled() else list
+        val rest = tracks.value.let { if (shuffled) it.shuffled() else it }
+        playback.play(buildSeamlessLibraryQueue(ordered, rest), 0)
     }
 
     // ---- Playback -------------------------------------------------------------
@@ -348,6 +350,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }.stateIn(viewModelScope, started, emptyList())
 
     fun playFrom(list: List<Track>, index: Int) = playback.play(list, index)
+
+    /** Plays [list] starting at [index], then seamlessly continues into the rest of the library without duplicates. */
+    fun playFromIntoLibrary(list: List<Track>, index: Int) {
+        if (list.isEmpty()) return
+        val queue = buildSeamlessLibraryQueue(list, tracks.value)
+        playback.play(queue, index.coerceIn(0, list.lastIndex))
+    }
     fun playAll() = playback.play(tracks.value, 0)
 
     fun shuffleAll() {
@@ -492,7 +501,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun playMood() {
         val ready = _mood.value as? MoodState.Ready ?: return
-        if (ready.tracks.isNotEmpty()) playback.play(ready.tracks, 0)
+        if (ready.tracks.isNotEmpty()) {
+            playback.play(buildSeamlessLibraryQueue(ready.tracks, tracks.value), 0)
+        }
     }
 
     // ---- Importing ------------------------------------------------------------
@@ -1182,6 +1193,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setFxCharacter(effect: com.exo.musicplayer.data.audio.CharacterEffect, amount: Float) =
         app.audioFx.setCharacter(effect, amount)
+    fun setStemMix(mix: com.exo.musicplayer.data.audio.StemMixState) = app.audioFx.setStemMix(mix)
     fun setEqBand(band: Int, db: Float) = app.audioFx.setEqBand(band, db)
     fun flattenEq() = app.audioFx.flattenEq()
     fun applyEqPreset(preset: com.exo.musicplayer.data.audio.EqPreset) = app.audioFx.applyEqPreset(preset)
@@ -2417,4 +2429,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         const val FIX_LABEL = "Fix"
         private const val LOOKUP_GIVE_UP_MS = 10_000L
     }
+}
+
+/**
+ * Builds a queue that starts with [subset] and seamlessly continues with all
+ * remaining tracks from [library] (preserving order, with no duplicates).
+ */
+internal fun buildSeamlessLibraryQueue(subset: List<Track>, library: List<Track>): List<Track> {
+    if (subset.isEmpty()) return library
+    if (library.isEmpty()) return subset
+    val seen = HashSet<Long>(subset.size + library.size)
+    val result = ArrayList<Track>(subset.size + library.size)
+    for (track in subset) {
+        if (seen.add(track.id)) result.add(track)
+    }
+    for (track in library) {
+        if (seen.add(track.id)) result.add(track)
+    }
+    return result
 }

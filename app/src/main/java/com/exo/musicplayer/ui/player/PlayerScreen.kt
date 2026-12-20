@@ -139,7 +139,8 @@ class FxControls(
     val onForget: () -> Unit,
     val onPickOutput: (String) -> Unit,
     val onMirrorOutputs: (Boolean) -> Unit,
-    val onCharacter: (CharacterEffect, Float) -> Unit = { _, _ -> }
+    val onCharacter: (CharacterEffect, Float) -> Unit = { _, _ -> },
+    val onStemMix: (com.exo.musicplayer.data.audio.StemMixState) -> Unit = {}
 )
 
 /** What the Up next panel can do to the queue. */

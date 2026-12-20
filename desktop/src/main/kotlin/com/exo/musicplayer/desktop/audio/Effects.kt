@@ -535,6 +535,15 @@ class EffectChain(private val sampleRate: Int = 44_100) {
     val stretcher = TimeStretcher(sampleRate)
     val reverb = Reverb(sampleRate)
     val equalizer = Equalizer(sampleRate.toDouble())
+    val stemSplitter = DspStemSplitter(sampleRate)
+
+    /** Live 4-stem mix state (Vocals, Drums, Bass, Other). */
+    @Volatile
+    var stemMix: StemMixState = StemMixState()
+
+    /** True while PlaybackEngine is mixing 4 external AI stem files in [MultiStemDecoder]. */
+    @Volatile
+    var externalStemsActive: Boolean = false
 
     /**
      * Continuous across buffers. The pitch shift used to resample each buffer on
@@ -569,6 +578,7 @@ class EffectChain(private val sampleRate: Int = 44_100) {
             abs(pitchSemitones) >= 0.05f ||
             equalizer.enabled ||
             reverb.enabled ||
+            (!externalStemsActive && !stemMix.isUnity) ||
             CharacterFx.on(character.drive) ||
             CharacterFx.on(character.lofi) ||
             CharacterFx.on(character.tremolo) ||
@@ -588,6 +598,7 @@ class EffectChain(private val sampleRate: Int = 44_100) {
         stretcher.reset()
         reverb.reset()
         equalizer.reset()
+        stemSplitter.reset()
         pitchResampler.reset()
         pitchActive = false
         character.reset()
@@ -602,6 +613,10 @@ class EffectChain(private val sampleRate: Int = 44_100) {
         }
         val pitch = 2f.pow(pitchSemitones / 12f)
         var buffer = input
+
+        if (!externalStemsActive && !stemMix.isUnity) {
+            stemSplitter.process(buffer, stemMix)
+        }
 
         if (pitch !in 0.999f..1.001f) {
             // History from an earlier stretch of pitched audio is stale by now.

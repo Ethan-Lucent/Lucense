@@ -70,6 +70,7 @@ class AudioFxSettings(context: Context) {
 
     fun setEqEnabled(enabled: Boolean) = update { it.copy(eqEnabled = enabled) }
     fun setDrive(amount: Float) = update { it.copy(drive = amount.coerceIn(0f, 1f)) }
+    fun setStemMix(mix: com.exo.musicplayer.data.audio.StemMixState) = update { it.copy(stemMix = mix) }
 
     fun setCharacter(effect: com.exo.musicplayer.data.audio.CharacterEffect, amount: Float) =
         update { it.with(effect, amount.coerceIn(0f, 1f)) }
@@ -89,9 +90,9 @@ class AudioFxSettings(context: Context) {
         )
     }
 
-    /** Presets set speed, pitch and reverb; the equalizer is left as it is. */
+    /** Presets set speed, pitch and reverb; the equalizer and stem splitter are left as they are. */
     fun applyPreset(preset: FxPreset) = update {
-        preset.state.copy(eqEnabled = it.eqEnabled, eqGains = it.eqGains)
+        preset.state.copy(eqEnabled = it.eqEnabled, eqGains = it.eqGains, stemMix = it.stemMix)
     }
 
     fun reset() = update { AudioFxState() }

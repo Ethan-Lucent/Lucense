@@ -72,6 +72,24 @@ internal fun homeSubtitleLine(now: LocalDateTime, weather: WeatherSnapshot?): St
     HomeGreetings.homeSubtitleLine(now, weather)
 
 /**
+ * Builds a queue that starts with [subset] and seamlessly continues with all
+ * remaining tracks from [library] (preserving order, deduplicated by path).
+ */
+internal fun seamlessQueue(subset: List<DesktopTrack>, library: List<DesktopTrack>): List<DesktopTrack> {
+    if (subset.isEmpty()) return library
+    if (library.isEmpty()) return subset
+    val seen = HashSet<String>(subset.size + library.size)
+    val result = ArrayList<DesktopTrack>(subset.size + library.size)
+    for (track in subset) {
+        if (seen.add(track.file.absolutePath)) result.add(track)
+    }
+    for (track in library) {
+        if (seen.add(track.file.absolutePath)) result.add(track)
+    }
+    return result
+}
+
+/**
  * Picks up to [limit] distinct tracks for the Home Speed Dial grid,
  * prioritising recent listens, then most played, favourites, and newest additions.
  */
@@ -236,7 +254,7 @@ fun HomeScreen(
                     columns = if (LocalPaneWidth.current < 760.dp) 2 else 3,
                     onPlay = { track ->
                         if (nowPlaying?.file == track.file) controller.togglePlay()
-                        else controller.play(track, speedDial)
+                        else controller.play(track, seamlessQueue(speedDial, tracks))
                     }
                 )
             }
@@ -252,7 +270,7 @@ fun HomeScreen(
                     onAction = { onGoTo(Destination.LIBRARY) },
                     onPlay = { track ->
                         if (nowPlaying?.file == track.file) controller.togglePlay()
-                        else controller.play(track, jumpBackIn)
+                        else controller.play(track, seamlessQueue(jumpBackIn, tracks))
                     }
                 )
             }
@@ -268,7 +286,7 @@ fun HomeScreen(
                     onAction = { onGoTo(Destination.STATS) },
                     onPlay = { track ->
                         if (nowPlaying?.file == track.file) controller.togglePlay()
-                        else controller.play(track, mostPlayed)
+                        else controller.play(track, seamlessQueue(mostPlayed, tracks))
                     }
                 )
             }
@@ -284,7 +302,7 @@ fun HomeScreen(
                     onAction = { onGoTo(Destination.LIBRARY) },
                     onPlay = { track ->
                         if (nowPlaying?.file == track.file) controller.togglePlay()
-                        else controller.play(track, recent)
+                        else controller.play(track, seamlessQueue(recent, tracks))
                     }
                 )
             }
