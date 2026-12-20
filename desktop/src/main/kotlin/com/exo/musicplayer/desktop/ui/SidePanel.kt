@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Speaker
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -71,7 +72,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.exo.musicplayer.data.audio.EffectPreset
+import com.exo.musicplayer.desktop.audio.AiSplitterStatus
 import com.exo.musicplayer.desktop.audio.DesktopAudioOutput
+import com.exo.musicplayer.desktop.audio.StemKind
+import com.exo.musicplayer.desktop.audio.StemMixState
 import com.exo.musicplayer.desktop.data.DesktopController
 import com.exo.musicplayer.desktop.data.RepeatMode
 import com.exo.musicplayer.desktop.library.DesktopTrack
@@ -244,17 +248,31 @@ fun SidePanel(
                 } else {
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                         when (kind) {
-                            SidePanelKind.EFFECTS -> EffectsControls(
-                                fx = controller.fx,
-                                dspBypass = controller.dspBypass,
-                                onDspBypass = { controller.dspBypass = it },
-                                spectrum = controller.engine.spectrum,
-                                playing = nowPlaying.playing,
-                                remembered = controller.fxRemembered,
-                                onRemember = { controller.rememberFxForCurrent() },
-                                onForget = { controller.forgetFxForCurrent() },
-                                onFx = { controller.fx = it }
-                            )
+                            SidePanelKind.EFFECTS -> {
+                                val aiReady = controller.currentTrackAiStems?.let {
+                                    track != null && it.trackPath == track.file.absolutePath && it.allExist
+                                } == true
+                                EffectsControls(
+                                    fx = controller.fx,
+                                    dspBypass = controller.dspBypass,
+                                    onDspBypass = { controller.dspBypass = it },
+                                    spectrum = controller.engine.spectrum,
+                                    playing = nowPlaying.playing,
+                                    remembered = controller.fxRemembered,
+                                    onRemember = { controller.rememberFxForCurrent() },
+                                    onForget = { controller.forgetFxForCurrent() },
+                                    onFx = { controller.fx = it },
+                                    stemMix = controller.stemMix,
+                                    onStemMix = { controller.stemMix = it },
+                                    hasTrack = track != null,
+                                    aiStemsReady = aiReady,
+                                    aiStatus = controller.aiSplitterStatus,
+                                    onSplitAi = { controller.splitCurrentTrackWithAi() },
+                                    onInstallAi = { controller.installAiSplitter() },
+                                    onCancelAi = { controller.cancelAiSplitter() },
+                                    onClearStemCache = { controller.clearStemCache() }
+                                )
+                            }
                             SidePanelKind.OUTPUT -> OutputControls(
                                 outputs = controller.outputs,
                                 selected = controller.selectedOutputs,
@@ -304,7 +322,16 @@ private fun EffectsControls(
     remembered: Boolean,
     onRemember: () -> Unit,
     onForget: () -> Unit,
-    onFx: (DesktopFxState) -> Unit
+    onFx: (DesktopFxState) -> Unit,
+    stemMix: StemMixState,
+    onStemMix: (StemMixState) -> Unit,
+    hasTrack: Boolean,
+    aiStemsReady: Boolean,
+    aiStatus: AiSplitterStatus,
+    onSplitAi: () -> Unit,
+    onInstallAi: () -> Unit,
+    onCancelAi: () -> Unit,
+    onClearStemCache: () -> Unit
 ) {
     if (Advanced.on || dspBypass) {
         CheckRow(
@@ -384,6 +411,19 @@ private fun EffectsControls(
         color = Palette.TextFaint
     )
 
+    Spacer(Modifier.height(20.dp))
+    StemSplitterSection(
+        stemMix = stemMix,
+        onStemMix = onStemMix,
+        hasTrack = hasTrack,
+        aiStemsReady = aiStemsReady,
+        aiStatus = aiStatus,
+        onSplitAi = onSplitAi,
+        onInstallAi = onInstallAi,
+        onCancelAi = onCancelAi,
+        onClearStemCache = onClearStemCache
+    )
+
     // Speed and pitch are what most people reach for; the rest is folded away,
     // open whenever something in it is on.
     Spacer(Modifier.height(14.dp))
@@ -396,6 +436,224 @@ private fun EffectsControls(
         Spectrum(spectrum, playing)
     }
     Spacer(Modifier.height(24.dp))
+}
+
+@Composable
+private fun StemSplitterSection(
+    stemMix: StemMixState,
+    onStemMix: (StemMixState) -> Unit,
+    hasTrack: Boolean,
+    aiStemsReady: Boolean,
+    aiStatus: AiSplitterStatus,
+    onSplitAi: () -> Unit,
+    onInstallAi: () -> Unit,
+    onCancelAi: () -> Unit,
+    onClearStemCache: () -> Unit
+) {
+    val usingAi = aiStemsReady && stemMix.preferAi
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            "Stem Splitter",
+            style = MaterialTheme.typography.titleMedium,
+            color = Palette.Text,
+            modifier = Modifier.weight(1f)
+        )
+        Box(
+            Modifier
+                .clip(RoundedCornerShape(6.dp))
+                .background(if (usingAi) Palette.Accent.copy(alpha = 0.18f) else Palette.Hover)
+                .padding(horizontal = 7.dp, vertical = 3.dp)
+        ) {
+            Text(
+                if (usingAi) "AI Stems" else "Instant DSP",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Medium,
+                color = if (usingAi) Palette.Accent else Palette.TextDim
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Switch(
+            checked = stemMix.enabled,
+            onCheckedChange = { onStemMix(stemMix.copy(enabled = it)) },
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Palette.Base,
+                checkedTrackColor = Palette.Accent,
+                uncheckedTrackColor = Palette.Hover,
+                uncheckedThumbColor = Palette.TextDim,
+                uncheckedBorderColor = Palette.Line
+            )
+        )
+    }
+    if (!stemMix.enabled) {
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "Isolate vocals, drums, bass, and other. Works instantly with DSP or optionally with HTDemucs AI stems.",
+            style = MaterialTheme.typography.bodySmall,
+            color = Palette.TextDim
+        )
+        return
+    }
+
+    Spacer(Modifier.height(10.dp))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Preset("All", stemMix.isUnity) { onStemMix(stemMix.resetLevels()) }
+        Preset("Instrumental", stemMix.solo == null && stemMix.muted == setOf(StemKind.VOCALS)) {
+            onStemMix(stemMix.instrumental())
+        }
+        Preset("Vocals", stemMix.solo == StemKind.VOCALS && stemMix.muted.isEmpty()) {
+            onStemMix(stemMix.vocalsOnly())
+        }
+        Preset("No drums", stemMix.solo == null && stemMix.muted == setOf(StemKind.DRUMS)) {
+            onStemMix(stemMix.noDrums())
+        }
+        Preset("Bass", stemMix.solo == StemKind.BASS && stemMix.muted.isEmpty()) {
+            onStemMix(stemMix.bassOnly())
+        }
+    }
+
+    Spacer(Modifier.height(10.dp))
+    StemKind.entries.forEach { kind ->
+        val isMuted = kind in stemMix.muted
+        val isSolo = stemMix.solo == kind
+        val effective = stemMix.effectiveGain(kind)
+        val readout = when {
+            isMuted -> "Muted"
+            stemMix.solo != null && !isSolo -> "0%"
+            else -> "${(effective * 100).roundToInt()}%"
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                kind.label,
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Medium,
+                color = if (effective > 0.001f) Palette.Text else Palette.TextFaint,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                readout,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (isSolo) Palette.Accent else Palette.TextDim
+            )
+            Spacer(Modifier.width(8.dp))
+            StemTogglePill("M", active = isMuted, activeColor = Palette.Text) {
+                onStemMix(stemMix.toggleMute(kind))
+            }
+            Spacer(Modifier.width(4.dp))
+            StemTogglePill("S", active = isSolo, activeColor = Palette.Accent) {
+                onStemMix(stemMix.toggleSolo(kind))
+            }
+        }
+        Slider(
+            value = stemMix.gain(kind),
+            onValueChange = { onStemMix(stemMix.withGain(kind, it)) },
+            valueRange = 0f..1.5f,
+            colors = sliderColours()
+        )
+    }
+
+    Spacer(Modifier.height(10.dp))
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(Palette.Hover.copy(alpha = 0.6f))
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        when {
+            aiStemsReady -> {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "Studio AI stems ready",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Palette.Accent,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Preset(if (stemMix.preferAi) "AI Stems" else "Instant DSP", stemMix.preferAi) {
+                        onStemMix(stemMix.copy(preferAi = !stemMix.preferAi))
+                    }
+                }
+            }
+            aiStatus.separatingTrackPath != null -> {
+                Text(
+                    aiStatus.stageMessage.ifBlank { "Separating stems…" },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Palette.TextDim,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                LinearProgressIndicator(
+                    progress = { aiStatus.progress.coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)),
+                    color = Palette.Accent,
+                    trackColor = Palette.Line
+                )
+                GhostButton("Cancel") { onCancelAi() }
+            }
+            aiStatus.installing -> {
+                Text(
+                    aiStatus.installMessage.ifBlank { "Installing Demucs…" },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Palette.TextDim,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)),
+                    color = Palette.Accent,
+                    trackColor = Palette.Line
+                )
+                GhostButton("Cancel") { onCancelAi() }
+            }
+            aiStatus.available -> {
+                GhostButton("Split with AI (HTDemucs)", enabled = hasTrack) { onSplitAi() }
+            }
+            else -> {
+                GhostButton("Install AI Splitter (Demucs)") { onInstallAi() }
+                Text(
+                    "Instant DSP works right away. For studio-quality AI stems, install Demucs (requires Python 3.9+).",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Palette.TextFaint
+                )
+            }
+        }
+        aiStatus.error?.let { err ->
+            Text(
+                err,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.error
+            )
+        }
+        if (aiStatus.cacheBytes > 0L) {
+            val mb = aiStatus.cacheBytes / (1024.0 * 1024.0)
+            GhostButton("Clear stem cache (%.1f MB)".format(mb)) { onClearStemCache() }
+        }
+    }
+}
+
+@Composable
+private fun StemTogglePill(
+    label: String,
+    active: Boolean,
+    activeColor: Color,
+    onClick: () -> Unit
+) {
+    Box(
+        Modifier
+            .size(width = 24.dp, height = 20.dp)
+            .clip(RoundedCornerShape(5.dp))
+            .background(if (active) activeColor.copy(alpha = 0.22f) else Palette.Base.copy(alpha = 0.5f))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = if (active) activeColor else Palette.TextFaint
+        )
+    }
 }
 
 /** Distortion, the character effects, reverb and the equaliser. */

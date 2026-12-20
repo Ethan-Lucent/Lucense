@@ -94,6 +94,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -121,6 +122,7 @@ import com.exo.musicplayer.data.library.AutoPlaylist
 import com.exo.musicplayer.data.prefs.LibraryView
 import com.exo.musicplayer.share.ShareTracks
 import com.exo.musicplayer.ui.MainViewModel
+import com.exo.musicplayer.ui.MobileNavHistory
 import com.exo.musicplayer.ui.MoodState
 import com.exo.musicplayer.ui.UpdateState
 import com.exo.musicplayer.ui.bannerVersion
@@ -385,6 +387,16 @@ private fun AppScaffold(
     var tab by rememberSaveable {
         mutableStateOf(BottomTab.entries.firstOrNull { it.name == savedTab } ?: BottomTab.HOME)
     }
+    var navHistoryEncoded by rememberSaveable { mutableStateOf(MobileNavHistory(listOf(tab.name)).encode()) }
+    val tabStateHolder = rememberSaveableStateHolder()
+    val librarySectionStateHolder = rememberSaveableStateHolder()
+    val playlistStateHolder = rememberSaveableStateHolder()
+    val statsStateHolder = rememberSaveableStateHolder()
+    val settingsStateHolder = rememberSaveableStateHolder()
+    fun navigateToTab(target: BottomTab) {
+        tab = target
+        navHistoryEncoded = MobileNavHistory.decode(navHistoryEncoded).visit(target.name).encode()
+    }
     var librarySection by rememberSaveable { mutableStateOf(LibrarySection.SONGS) }
     var statsSection by rememberSaveable { mutableStateOf(StatsSection.STATS) }
     LaunchedEffect(tab) { viewModel.rememberTab(tab.name) }
@@ -590,14 +602,14 @@ private fun AppScaffold(
             LaunchCommand.OpenIdentify -> {
                 settingsRoute = null
                 playerOpen = false
-                tab = BottomTab.IDENTIFY
+                navigateToTab(BottomTab.IDENTIFY)
                 onLaunchCommandHandled()
             }
             is LaunchCommand.OpenDownload -> {
                 settingsRoute = null
                 playerOpen = false
                 cmd.url?.let { download.setUrl(it) }
-                tab = BottomTab.DOWNLOADS
+                navigateToTab(BottomTab.DOWNLOADS)
                 onLaunchCommandHandled()
             }
         }
@@ -909,7 +921,7 @@ private fun AppScaffold(
                 if (viewModel.openAlbumFor(track)) {
                     playerOpen = false
                     settingsRoute = null
-                    tab = BottomTab.LIBRARY
+                    navigateToTab(BottomTab.LIBRARY)
                     librarySection = LibrarySection.ALBUMS
                 }
             },
@@ -917,7 +929,7 @@ private fun AppScaffold(
                 if (viewModel.openArtistFor(track)) {
                     playerOpen = false
                     settingsRoute = null
-                    tab = BottomTab.LIBRARY
+                    navigateToTab(BottomTab.LIBRARY)
                     librarySection = LibrarySection.ARTISTS
                 }
             },
@@ -925,14 +937,14 @@ private fun AppScaffold(
                 viewModel.openArtist(key)
                 playerOpen = false
                 settingsRoute = null
-                tab = BottomTab.LIBRARY
+                navigateToTab(BottomTab.LIBRARY)
                 librarySection = LibrarySection.ARTISTS
             },
             openAlbumKey = { key ->
                 viewModel.openAlbum(key)
                 playerOpen = false
                 settingsRoute = null
-                tab = BottomTab.LIBRARY
+                navigateToTab(BottomTab.LIBRARY)
                 librarySection = LibrarySection.ALBUMS
             }
         )
@@ -1016,9 +1028,10 @@ private fun AppScaffold(
                                     BottomTab.STATS -> statsSection = StatsSection.STATS
                                     else -> Unit
                                 }
+                            } else {
+                                navigateToTab(entry)
                             }
                             returnToDiscover = false
-                            tab = entry
                         }
                     )
                 }
@@ -1038,7 +1051,7 @@ private fun AppScaffold(
                 }
                 val navigateToLibrarySection: (LibrarySection) -> Unit = { sec ->
                     returnToDiscover = false
-                    tab = BottomTab.LIBRARY
+                    navigateToTab(BottomTab.LIBRARY)
                     librarySection = sec
                     when (sec) {
                         LibrarySection.SONGS -> {
@@ -1061,6 +1074,7 @@ private fun AppScaffold(
                     }
                 }
 
+                tabStateHolder.SaveableStateProvider(tab.name) {
                 when (tab) {
                     BottomTab.HOME -> HomeScreen(
                         currentTrack = currentTrack,
@@ -1075,41 +1089,41 @@ private fun AppScaffold(
                         partyActive = partyState.connected,
                         onOpenPlayer = { playerOpen = true },
                         onTogglePlayPause = viewModel::togglePlayPause,
-                        onPlayTrack = { list, index -> viewModel.playFrom(list, index) },
+                        onPlayTrack = { list, index -> viewModel.playFromIntoLibrary(list, index) },
                         onOpenAlbum = { key ->
                             viewModel.openAlbum(key)
                             librarySection = LibrarySection.ALBUMS
-                            tab = BottomTab.LIBRARY
+                            navigateToTab(BottomTab.LIBRARY)
                         },
                         onOpenArtist = { key ->
                             viewModel.openArtist(key)
                             librarySection = LibrarySection.ARTISTS
-                            tab = BottomTab.LIBRARY
+                            navigateToTab(BottomTab.LIBRARY)
                         },
                         onOpenPlaylist = { id ->
                             openAuto = null
                             viewModel.showPlaylist(id)
                             librarySection = LibrarySection.PLAYLISTS
-                            tab = BottomTab.LIBRARY
+                            navigateToTab(BottomTab.LIBRARY)
                         },
                         onOpenFavorites = {
                             viewModel.showPlaylist(null)
                             openAuto = AutoPlaylist.FAVOURITES
                             librarySection = LibrarySection.PLAYLISTS
-                            tab = BottomTab.LIBRARY
+                            navigateToTab(BottomTab.LIBRARY)
                         },
                         onOpenSection = { shortcut ->
                             returnToDiscover = false
                             when (shortcut) {
-                                HomeShortcut.DISCOVER -> tab = BottomTab.DISCOVER
-                                HomeShortcut.IDENTIFY -> tab = BottomTab.IDENTIFY
+                                HomeShortcut.DISCOVER -> navigateToTab(BottomTab.DISCOVER)
+                                HomeShortcut.IDENTIFY -> navigateToTab(BottomTab.IDENTIFY)
                                 HomeShortcut.MOODS -> {
                                     statsSection = StatsSection.MOODS
-                                    tab = BottomTab.STATS
+                                    navigateToTab(BottomTab.STATS)
                                 }
                                 HomeShortcut.STATS -> {
                                     statsSection = StatsSection.STATS
-                                    tab = BottomTab.STATS
+                                    navigateToTab(BottomTab.STATS)
                                 }
                                 HomeShortcut.PLAYLISTS -> navigateToLibrarySection(LibrarySection.PLAYLISTS)
                             }
@@ -1148,22 +1162,22 @@ private fun AppScaffold(
                             onOpenMoods = {
                                 returnToDiscover = false
                                 statsSection = StatsSection.MOODS
-                                tab = BottomTab.STATS
+                                navigateToTab(BottomTab.STATS)
                             },
                             onOpenIdentify = {
                                 returnToDiscover = false
-                                tab = BottomTab.IDENTIFY
+                                navigateToTab(BottomTab.IDENTIFY)
                             },
                             onOpenDiscover = {
                                 returnToDiscover = false
-                                tab = BottomTab.DISCOVER
+                                navigateToTab(BottomTab.DISCOVER)
                             },
                             onOpenStats = {
                                 returnToDiscover = false
                                 statsSection = StatsSection.STATS
-                                tab = BottomTab.STATS
+                                navigateToTab(BottomTab.STATS)
                             },
-                            onOpenDownload = { tab = BottomTab.DOWNLOADS },
+                            onOpenDownload = { navigateToTab(BottomTab.DOWNLOADS) },
                             onOpenSettings = { settingsRoute = SettingsRoute.HOME },
                             onOpenTools = { showTools = true },
                             onFindDuplicates = { showDuplicates = true; viewModel.scanDuplicates() },
@@ -1178,18 +1192,18 @@ private fun AppScaffold(
                                 openAuto = null
                                 viewModel.showPlaylist(id)
                                 librarySection = LibrarySection.PLAYLISTS
-                                tab = BottomTab.LIBRARY
+                                navigateToTab(BottomTab.LIBRARY)
                             },
                             onPlaySmart = { smart -> viewModel.playSmartPlaylist(smart) },
                             onOpenAlbum = { key ->
                                 viewModel.openAlbum(key)
                                 librarySection = LibrarySection.ALBUMS
-                                tab = BottomTab.LIBRARY
+                                navigateToTab(BottomTab.LIBRARY)
                             },
                             onOpenArtist = { key ->
                                 viewModel.openArtist(key)
                                 librarySection = LibrarySection.ARTISTS
-                                tab = BottomTab.LIBRARY
+                                navigateToTab(BottomTab.LIBRARY)
                             },
                             onPlayTrack = { track ->
                                 val idx = tracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
@@ -1198,44 +1212,44 @@ private fun AppScaffold(
                             onDownloadUrl = { url ->
                                 download.setUrl(url)
                                 download.download()
-                                tab = BottomTab.DOWNLOADS
+                                navigateToTab(BottomTab.DOWNLOADS)
                             },
                             onDownloadPlaylistUrl = { url ->
                                 download.setUrl(url)
                                 download.download(forceWholePlaylist = true)
-                                tab = BottomTab.DOWNLOADS
+                                navigateToTab(BottomTab.DOWNLOADS)
                             },
                             onImportPlaylistUrl = { url ->
                                 viewModel.showPlaylist(null)
                                 librarySection = LibrarySection.PLAYLISTS
-                                tab = BottomTab.LIBRARY
+                                navigateToTab(BottomTab.LIBRARY)
                                 viewModel.importPlaylistLink(url, download::readPlaylistLink)
                             },
                             onIdentifyUrl = { url ->
                                 recognition.setMode(SearchMode.LINK)
                                 recognition.setQuery(url)
                                 recognition.identifyLink(url)
-                                tab = BottomTab.IDENTIFY
+                                navigateToTab(BottomTab.IDENTIFY)
                             },
                             onFilterLibrary = { q ->
                                 viewModel.clearGroups()
                                 viewModel.setView(LibraryView.SONGS)
                                 viewModel.setQuery(q)
                                 librarySection = LibrarySection.SONGS
-                                tab = BottomTab.LIBRARY
+                                navigateToTab(BottomTab.LIBRARY)
                             },
                             onIdentifyText = { q ->
                                 recognition.setMode(SearchMode.NAME)
                                 recognition.setArtist("")
                                 recognition.setTitle(q)
                                 recognition.searchByName()
-                                tab = BottomTab.IDENTIFY
+                                navigateToTab(BottomTab.IDENTIFY)
                             },
                             onSearchYouTube = { q ->
                                 recognition.setMode(SearchMode.YOUTUBE)
                                 recognition.setQuery(q)
                                 recognition.searchYouTube()
-                                tab = BottomTab.IDENTIFY
+                                navigateToTab(BottomTab.IDENTIFY)
                             },
                             onRememberSearch = { q ->
                                 viewModel.setQuery(q)
@@ -1244,7 +1258,11 @@ private fun AppScaffold(
                             },
                             onForgetSearches = viewModel::forgetSearches
                         ),
-                        onClose = { tab = BottomTab.HOME }
+                        onClose = {
+                            val popped = MobileNavHistory.decode(navHistoryEncoded).pop()
+                            navHistoryEncoded = popped.encode()
+                            tab = BottomTab.entries.firstOrNull { it.name == popped.current } ?: BottomTab.HOME
+                        }
                     )
 
                     BottomTab.LIBRARY -> {
@@ -1369,6 +1387,7 @@ private fun AppScaffold(
                             }
 
                             Box(Modifier.weight(1f).fillMaxWidth()) {
+                                librarySectionStateHolder.SaveableStateProvider(librarySection.name) {
                                 when (librarySection) {
                                     LibrarySection.SONGS, LibrarySection.ALBUMS, LibrarySection.ARTISTS -> LibraryScreen(
                                         view = when (librarySection) {
@@ -1419,8 +1438,8 @@ private fun AppScaffold(
                                         onAddFolder = { folderImportLauncher.launchOrExplain(null, context) },
                                         onScanDownloads = { triggerDeviceScan(true) },
                                         onScanAllAudio = { triggerDeviceScan(false) },
-                                        onOpenSearchEverything = { tab = BottomTab.SEARCH },
-                                        onOpenDownload = { tab = BottomTab.DOWNLOADS },
+                                        onOpenSearchEverything = { navigateToTab(BottomTab.SEARCH) },
+                                        onOpenDownload = { navigateToTab(BottomTab.DOWNLOADS) },
                                         onOpenTools = { showTools = true },
                                         onOpenSettings = { settingsRoute = SettingsRoute.HOME },
                                         partyActive = partyState.connected,
@@ -1457,18 +1476,20 @@ private fun AppScaffold(
                                         val open = openPlaylist
                                         val auto = openAuto
                                         when {
-                                            open != null -> PlaylistDetailScreen(
-                                                name = open.name,
-                                                note = null,
-                                                tracks = openPlaylistTracks,
-                                                currentTrackId = currentTrackId,
-                                                isPlaying = isPlaying,
-                                                onBack = { viewModel.showPlaylist(null) },
-                                                onPlayFrom = { index -> viewModel.playFrom(openPlaylistTracks, index) },
-                                                onShuffle = { viewModel.playFrom(openPlaylistTracks.shuffled(), 0) },
-                                                onRemove = { viewModel.removeFromPlaylist(open.id, it.id) }
-                                            )
-                                            auto != null -> {
+                                            open != null -> playlistStateHolder.SaveableStateProvider("pl:${open.id}") {
+                                                PlaylistDetailScreen(
+                                                    name = open.name,
+                                                    note = null,
+                                                    tracks = openPlaylistTracks,
+                                                    currentTrackId = currentTrackId,
+                                                    isPlaying = isPlaying,
+                                                    onBack = { viewModel.showPlaylist(null) },
+                                                    onPlayFrom = { index -> viewModel.playFrom(openPlaylistTracks, index) },
+                                                    onShuffle = { viewModel.playFrom(openPlaylistTracks.shuffled(), 0) },
+                                                    onRemove = { viewModel.removeFromPlaylist(open.id, it.id) }
+                                                )
+                                            }
+                                            auto != null -> playlistStateHolder.SaveableStateProvider("auto:${auto.name}") {
                                                 val songs = autoLists[auto].orEmpty()
                                                 PlaylistDetailScreen(
                                                     name = auto.label,
@@ -1477,12 +1498,13 @@ private fun AppScaffold(
                                                     currentTrackId = currentTrackId,
                                                     isPlaying = isPlaying,
                                                     onBack = { openAuto = null },
-                                                    onPlayFrom = { index -> viewModel.playFrom(songs, index) },
+                                                    onPlayFrom = { index -> viewModel.playFromIntoLibrary(songs, index) },
                                                     onShuffle = { viewModel.playAuto(auto, shuffled = true) },
                                                     onRemove = null
                                                 )
                                             }
-                                            else -> PlaylistsScreen(
+                                            else -> playlistStateHolder.SaveableStateProvider("playlists_home") {
+                                                PlaylistsScreen(
                                                 playlists = playlists,
                                                 autoLists = autoLists,
                                                 smartLists = smartLists,
@@ -1517,10 +1539,12 @@ private fun AppScaffold(
                                                     deleteSmart = { viewModel.deleteSmartPlaylist(it.id) }
                                                 )
                                             )
+                                            }
                                         }
                                     }
 
                                     else -> Unit
+                                }
                                 }
                             }
                         }
@@ -1608,9 +1632,9 @@ private fun AppScaffold(
                                     recognition.setQuery(text)
                                     recognition.searchYouTube()
                                     returnToDiscover = true
-                                    tab = BottomTab.IDENTIFY
+                                    navigateToTab(BottomTab.IDENTIFY)
                                 },
-                                onOpenDownloads = { tab = BottomTab.DOWNLOADS }
+                                onOpenDownloads = { navigateToTab(BottomTab.DOWNLOADS) }
                             ),
                             safeguardEnabled = discoverArtistSafeguard,
                             onToggleSafeguard = discover::setSafeguardEnabled,
@@ -1652,7 +1676,7 @@ private fun AppScaffold(
                                 viewModel.setQuery(match.title)
                                 viewModel.setView(LibraryView.SONGS)
                                 librarySection = LibrarySection.SONGS
-                                tab = BottomTab.LIBRARY
+                                navigateToTab(BottomTab.LIBRARY)
                             },
                             onDownload = { match ->
                                 download.downloadMatch(
@@ -1661,7 +1685,7 @@ private fun AppScaffold(
                                     title = match.title,
                                     durationMs = match.durationMs
                                 )
-                                tab = BottomTab.DOWNLOADS
+                                navigateToTab(BottomTab.DOWNLOADS)
                             },
                             youtubeResults = youtubeResults,
                             youtubeStatus = youtubeStatus,
@@ -1676,7 +1700,7 @@ private fun AppScaffold(
                                     durationMs = null
                                 )
                                 recognition.stopPreview()
-                                tab = BottomTab.DOWNLOADS
+                                navigateToTab(BottomTab.DOWNLOADS)
                             },
                             onDownloadMany = { matches, videos ->
                                 download.downloadAll(
@@ -1684,7 +1708,7 @@ private fun AppScaffold(
                                         videos.map { DownloadRequest(it.watchUrl, null, it.title, null) }
                                 )
                                 recognition.stopPreview()
-                                tab = BottomTab.DOWNLOADS
+                                navigateToTab(BottomTab.DOWNLOADS)
                             },
                             onCopy = { match ->
                                 copyToClipboard(context, match.display)
@@ -1725,6 +1749,7 @@ private fun AppScaffold(
                                     .background(uiTokens.hairline)
                             )
                             Box(Modifier.weight(1f).fillMaxWidth()) {
+                                statsStateHolder.SaveableStateProvider(statsSection.name) {
                                 when (statsSection) {
                                     StatsSection.STATS -> StatsScreen(
                                         totalListenedMs = totalMs,
@@ -1736,7 +1761,7 @@ private fun AppScaffold(
                                         byHour = byHour,
                                         byWeather = byWeather,
                                         currentTrackId = currentTrackId,
-                                        onPlayTrack = { list, index -> viewModel.playFrom(list, index) }
+                                        onPlayTrack = { list, index -> viewModel.playFromIntoLibrary(list, index) }
                                     )
                                     StatsSection.MOODS -> MoodsScreen(
                                         state = mood,
@@ -1746,9 +1771,10 @@ private fun AppScaffold(
                                         onRefresh = { viewModel.refreshMood(force = true) },
                                         onPlayMix = viewModel::playMood,
                                         onPlayFrom = { index ->
-                                            (mood as? MoodState.Ready)?.let { viewModel.playFrom(it.tracks, index) }
+                                            (mood as? MoodState.Ready)?.let { viewModel.playFromIntoLibrary(it.tracks, index) }
                                         }
                                     )
+                                }
                                 }
                             }
                         }
@@ -1792,6 +1818,7 @@ private fun AppScaffold(
                             onSignInToYouTube = { signingInToYouTube = true }
                         )
                     }
+                }
                 }
             }
         }
@@ -1863,6 +1890,7 @@ private fun AppScaffold(
                     onReverbAmount = viewModel::setReverbAmount,
                     onDrive = viewModel::setFxDrive,
                     onCharacter = viewModel::setFxCharacter,
+                    onStemMix = viewModel::setStemMix,
                     onEqEnabled = viewModel::setEqEnabled,
                     onEqBand = viewModel::setEqBand,
                     onEqFlat = viewModel::flattenEq,
@@ -1897,6 +1925,7 @@ private fun AppScaffold(
                 Box(Modifier.fillMaxSize()) {
                     if (starry) ScreenBackdrop()
                     Box(Modifier.windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.ime))) {
+                        settingsStateHolder.SaveableStateProvider(settingsRoute?.name ?: "HOME") {
                         when (settingsRoute) {
                             SettingsRoute.APPEARANCE -> AppearanceScreen(
                                 theme = theme,
@@ -1978,7 +2007,7 @@ private fun AppScaffold(
                                     onSound = { settingsRoute = SettingsRoute.SOUND },
                                     onOpenDownloads = {
                                         settingsRoute = null
-                                        tab = BottomTab.DOWNLOADS
+                                        navigateToTab(BottomTab.DOWNLOADS)
                                     },
                                     onContact = { openTelegram(context) },
                                     onRiff = { openUrl(context, "https://github.com/rootscripts/riff") },
@@ -2063,6 +2092,7 @@ private fun AppScaffold(
                                     }
                                 )
                             )
+                        }
                         }
                     }
                 }
@@ -2583,12 +2613,21 @@ private fun AppScaffold(
     }
 
     // Of the handlers that are enabled, the one declared last gets the press.
-    BackHandler(enabled = tab != BottomTab.HOME) {
+    val navHistory = MobileNavHistory.decode(navHistoryEncoded)
+    BackHandler(enabled = navHistory.canPop || tab != BottomTab.HOME) {
         if (returnToDiscover && tab == BottomTab.IDENTIFY) {
+            returnToDiscover = false
+            val popped = navHistory.pop()
+            navHistoryEncoded = popped.encode()
             tab = BottomTab.DISCOVER
+        } else if (navHistory.canPop) {
+            val popped = navHistory.pop()
+            navHistoryEncoded = popped.encode()
+            tab = BottomTab.entries.firstOrNull { it.name == popped.current } ?: BottomTab.HOME
             returnToDiscover = false
         } else {
             tab = BottomTab.HOME
+            navHistoryEncoded = MobileNavHistory().encode()
             returnToDiscover = false
         }
     }

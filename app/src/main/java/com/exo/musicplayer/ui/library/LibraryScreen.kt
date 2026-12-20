@@ -78,6 +78,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -241,6 +242,7 @@ fun LibraryScreen(
 
     var headerHeight by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
+    val libraryStateHolder = rememberSaveableStateHolder()
 
     Box(modifier.fillMaxSize().background(tokens.canvas)) {
         Column(Modifier.fillMaxSize()) {
@@ -281,71 +283,75 @@ fun LibraryScreen(
             }
 
             if (openGroupPage != null) {
-                GroupPage(
-                    page = openGroupPage,
-                    currentTrackId = currentTrackId,
-                    isPlaying = isPlaying,
-                    selectedIds = selectedIds,
-                    onBack = onCloseGroup,
-                    onPlayFrom = onPlayFrom,
-                    onTogglePlayPause = onTogglePlayPause,
-                    onShuffle = onShuffle,
-                    onPlayNext = onPlayNext,
-                    onAddToQueue = onAddToQueue,
-                    onAddToPlaylist = onAddToPlaylist,
-                    onOpenAlbum = onOpenAlbum,
-                    onOpenArtist = onOpenArtist,
-                    onToggleSelect = onToggleSelect
-                )
+                libraryStateHolder.SaveableStateProvider("group:${openGroupPage.group.key}") {
+                    GroupPage(
+                        page = openGroupPage,
+                        currentTrackId = currentTrackId,
+                        isPlaying = isPlaying,
+                        selectedIds = selectedIds,
+                        onBack = onCloseGroup,
+                        onPlayFrom = onPlayFrom,
+                        onTogglePlayPause = onTogglePlayPause,
+                        onShuffle = onShuffle,
+                        onPlayNext = onPlayNext,
+                        onAddToQueue = onAddToQueue,
+                        onAddToPlaylist = onAddToPlaylist,
+                        onOpenAlbum = onOpenAlbum,
+                        onOpenArtist = onOpenArtist,
+                        onToggleSelect = onToggleSelect
+                    )
+                }
                 return@Column
             }
 
-            when (view) {
-                LibraryView.SONGS -> SongsView(
-                    tracks = tracks,
-                    shown = shown,
-                    searching = searching,
-                    query = query,
-                    recentSearches = recentSearches,
-                    sort = sort,
-                    currentTrackId = currentTrackId,
-                    isPlaying = isPlaying,
-                    selectedIds = selectedIds,
-                    onQueryChange = onQueryChange,
-                    onRememberSearch = onRememberSearch,
-                    onForgetSearches = onForgetSearches,
-                    onSortChange = onSortChange,
-                    onPlayFrom = onPlayFrom,
-                    onShuffle = onShuffle,
-                    onToggleSelect = onToggleSelect,
-                    jumpToPlayingTick = jumpToPlayingTick
-                )
+            libraryStateHolder.SaveableStateProvider("view:${view.name}") {
+                when (view) {
+                    LibraryView.SONGS -> SongsView(
+                        tracks = tracks,
+                        shown = shown,
+                        searching = searching,
+                        query = query,
+                        recentSearches = recentSearches,
+                        sort = sort,
+                        currentTrackId = currentTrackId,
+                        isPlaying = isPlaying,
+                        selectedIds = selectedIds,
+                        onQueryChange = onQueryChange,
+                        onRememberSearch = onRememberSearch,
+                        onForgetSearches = onForgetSearches,
+                        onSortChange = onSortChange,
+                        onPlayFrom = onPlayFrom,
+                        onShuffle = onShuffle,
+                        onToggleSelect = onToggleSelect,
+                        jumpToPlayingTick = jumpToPlayingTick
+                    )
 
-                LibraryView.ALBUMS -> GroupGrid(
-                    groups = albums,
-                    query = query,
-                    onQueryChange = onQueryChange,
-                    isAlbum = true,
-                    sort = albumSort,
-                    onSortChange = onAlbumSortChange,
-                    onOpen = { onOpenAlbum(it.key) },
-                    onMergeGroups = onMergeGroups,
-                    onClearDuplicates = onClearDuplicates,
-                    emptyNote = "No albums yet. Songs with an album tag gather here."
-                )
+                    LibraryView.ALBUMS -> GroupGrid(
+                        groups = albums,
+                        query = query,
+                        onQueryChange = onQueryChange,
+                        isAlbum = true,
+                        sort = albumSort,
+                        onSortChange = onAlbumSortChange,
+                        onOpen = { onOpenAlbum(it.key) },
+                        onMergeGroups = onMergeGroups,
+                        onClearDuplicates = onClearDuplicates,
+                        emptyNote = "No albums yet. Songs with an album tag gather here."
+                    )
 
-                LibraryView.ARTISTS -> GroupGrid(
-                    groups = artists,
-                    query = query,
-                    onQueryChange = onQueryChange,
-                    isAlbum = false,
-                    sort = artistSort,
-                    onSortChange = onArtistSortChange,
-                    onOpen = { onOpenArtist(it.key) },
-                    onMergeGroups = onMergeGroups,
-                    onClearDuplicates = onClearDuplicates,
-                    emptyNote = "No artists yet. Songs with an artist tag gather here."
-                )
+                    LibraryView.ARTISTS -> GroupGrid(
+                        groups = artists,
+                        query = query,
+                        onQueryChange = onQueryChange,
+                        isAlbum = false,
+                        sort = artistSort,
+                        onSortChange = onArtistSortChange,
+                        onOpen = { onOpenArtist(it.key) },
+                        onMergeGroups = onMergeGroups,
+                        onClearDuplicates = onClearDuplicates,
+                        emptyNote = "No artists yet. Songs with an artist tag gather here."
+                    )
+                }
             }
         }
 

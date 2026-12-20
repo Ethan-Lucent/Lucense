@@ -82,6 +82,8 @@ object AppDirs {
     }
     val tools: File by lazy { File(root, "tools").also { it.mkdirs() } }
     val downloads: File by lazy { File(root, "downloads").also { it.mkdirs() } }
+    val stems: File by lazy { File(root, "stems").also { it.mkdirs() } }
+    val aiSplitter: File by lazy { File(root, "ai-splitter").also { it.mkdirs() } }
     /**
      * The database, carried over from its old name along with its journal
      * files - an orphaned -wal beside a renamed database is a corrupt database.

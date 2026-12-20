@@ -5,6 +5,8 @@ import androidx.annotation.OptIn
 import com.exo.musicplayer.data.audio.CharacterEffect
 import com.exo.musicplayer.data.audio.CharacterFx
 import com.exo.musicplayer.data.audio.EqPreset
+import com.exo.musicplayer.data.audio.StemKind
+import com.exo.musicplayer.data.audio.StemMixState
 import com.exo.musicplayer.data.audio.matchingEqPreset
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
@@ -307,6 +309,13 @@ fun EffectsSheet(
         )
 
         Spacer(Modifier.height(20.dp))
+        StemSplitterSection(
+            stemMix = state.stemMix,
+            onStemMix = controls.onStemMix,
+            hPad = hPad
+        )
+
+        Spacer(Modifier.height(20.dp))
         Text("Distortion", style = MaterialTheme.typography.bodyMedium, modifier = hPad)
         Spacer(Modifier.height(6.dp))
         LineSlider(value = state.drive, onValueChange = onDrive, description = "Distortion", modifier = hPad)
@@ -554,6 +563,174 @@ private fun LabelRow(label: String, value: String) {
 @Composable
 private fun PresetChip(label: String, selected: Boolean, onClick: () -> Unit) {
     RefPillChip(label = label, selected = selected, onClick = onClick)
+}
+
+@Composable
+private fun StemSplitterSection(
+    stemMix: StemMixState,
+    onStemMix: (StemMixState) -> Unit,
+    hPad: Modifier
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().then(hPad),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            "Stem Splitter",
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.weight(1f)
+        )
+        Box(
+            Modifier
+                .clip(RoundedCornerShape(6.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .padding(horizontal = 8.dp, vertical = 3.dp)
+        ) {
+            Text(
+                "Instant DSP",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Switch(
+            checked = stemMix.enabled,
+            onCheckedChange = { onStemMix(stemMix.copy(enabled = it)) }
+        )
+    }
+    AnimatedVisibility(visible = stemMix.enabled) {
+        Column {
+            Spacer(Modifier.height(8.dp))
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .then(hPad),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                PresetChip(
+                    label = "All",
+                    selected = stemMix.isUnity,
+                    onClick = { onStemMix(stemMix.resetLevels()) }
+                )
+                PresetChip(
+                    label = "Instrumental",
+                    selected = stemMix.solo == null && stemMix.muted == setOf(StemKind.VOCALS),
+                    onClick = { onStemMix(stemMix.instrumental()) }
+                )
+                PresetChip(
+                    label = "Vocals",
+                    selected = stemMix.solo == StemKind.VOCALS && stemMix.muted.isEmpty(),
+                    onClick = { onStemMix(stemMix.vocalsOnly()) }
+                )
+                PresetChip(
+                    label = "No drums",
+                    selected = stemMix.solo == null && stemMix.muted == setOf(StemKind.DRUMS),
+                    onClick = { onStemMix(stemMix.noDrums()) }
+                )
+                PresetChip(
+                    label = "Bass",
+                    selected = stemMix.solo == StemKind.BASS && stemMix.muted.isEmpty(),
+                    onClick = { onStemMix(stemMix.bassOnly()) }
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            StemKind.entries.forEach { kind ->
+                val isMuted = kind in stemMix.muted
+                val isSolo = stemMix.solo == kind
+                val effective = stemMix.effectiveGain(kind)
+                val readout = when {
+                    isMuted -> "Muted"
+                    stemMix.solo != null && !isSolo -> "0%"
+                    else -> "${(effective * 100).roundToInt()}%"
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth().then(hPad),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        kind.label,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium,
+                        color = if (effective > 0.001f) MaterialTheme.colorScheme.onSurface
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        readout,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        color = if (isSolo) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    StemPill(
+                        label = "M",
+                        active = isMuted,
+                        onClick = { onStemMix(stemMix.toggleMute(kind)) }
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    StemPill(
+                        label = "S",
+                        active = isSolo,
+                        highlight = true,
+                        onClick = { onStemMix(stemMix.toggleSolo(kind)) }
+                    )
+                }
+                LineSlider(
+                    value = stemMix.gain(kind),
+                    onValueChange = { onStemMix(stemMix.withGain(kind, it)) },
+                    valueRange = 0f..1.5f,
+                    from = 1f,
+                    description = kind.label,
+                    modifier = hPad
+                )
+            }
+        }
+    }
+    if (!stemMix.enabled) {
+        Text(
+            "Isolate vocals, drums, bass, and other in real time.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = hPad
+        )
+    }
+}
+
+@Composable
+private fun StemPill(
+    label: String,
+    active: Boolean,
+    highlight: Boolean = false,
+    onClick: () -> Unit
+) {
+    val bg = when {
+        active && highlight -> MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+        active -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f)
+        else -> MaterialTheme.colorScheme.surfaceVariant
+    }
+    val fg = when {
+        active && highlight -> MaterialTheme.colorScheme.primary
+        active -> MaterialTheme.colorScheme.onSurface
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Box(
+        Modifier
+            .size(width = 28.dp, height = 22.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(bg)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = fg
+        )
+    }
 }
 
 /** A preset reads as selected only when every axis still matches it. */

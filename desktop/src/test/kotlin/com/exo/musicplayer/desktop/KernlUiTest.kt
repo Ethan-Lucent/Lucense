@@ -30,6 +30,7 @@ import com.exo.musicplayer.desktop.ui.RailFit
 import com.exo.musicplayer.desktop.ui.STATS_HUB_TABS
 import com.exo.musicplayer.desktop.ui.WindowTitleBar
 import com.exo.musicplayer.desktop.ui.buildSpeedDialTracks
+import com.exo.musicplayer.desktop.ui.seamlessQueue
 import com.exo.musicplayer.desktop.ui.shouldKeepOpenPlaylist
 import com.exo.musicplayer.desktop.ui.timeOfDayGreeting
 import java.io.File
@@ -143,6 +144,21 @@ class KernlUiTest {
             limit = 6
         )
         assertEquals(listOf(b, a, c, d, e, f), picked)
+    }
+
+    @Test
+    fun speedDialSeamlessQueueAppendsRemainingLibraryWithoutDuplicates() {
+        val a = track("a")
+        val b = track("b")
+        val c = track("c")
+        val d = track("d")
+        val e = track("e")
+
+        val queue = seamlessQueue(
+            subset = listOf(c, a, c),
+            library = listOf(a, b, c, d, e)
+        )
+        assertEquals(listOf(c, a, b, d, e), queue)
     }
 
     @Test

@@ -1,6 +1,8 @@
 package com.exo.musicplayer.playback
 
 import com.exo.musicplayer.data.audio.CharacterFx
+import com.exo.musicplayer.data.audio.DspStemSplitter
+import com.exo.musicplayer.data.audio.StemMixState
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor.AudioFormat
 import androidx.media3.common.audio.AudioProcessor.UnhandledAudioFormatException
@@ -46,11 +48,12 @@ class ToneProcessor : BaseAudioProcessor() {
         val echo: Float,
         val reverbEnabled: Boolean,
         val reverbDecay: Float,
-        val reverbAmount: Float
+        val reverbAmount: Float,
+        val stemMix: StemMixState
     )
 
     private val incoming = AtomicReference<Settings?>(
-        Settings(false, FloatArray(BANDS.size), 1f, 0f, 0f, 0f, 0f, 0f, false, 0.83f, 0.4f)
+        Settings(false, FloatArray(BANDS.size), 1f, 0f, 0f, 0f, 0f, 0f, false, 0.83f, 0.4f, StemMixState())
     )
     private var enabled = false
     private var gains = FloatArray(BANDS.size)
@@ -58,10 +61,13 @@ class ToneProcessor : BaseAudioProcessor() {
     private var reverbEnabled = false
     private var reverbDecay = 0.83f
     private var reverbAmount = 0.4f
+    private var stemMix = StemMixState()
 
     /** Distortion, lo-fi, tremolo, 8D and echo, with what each remembers between buffers. */
     private val character = CharacterFx()
     private var reverb: AndroidFreeverb? = null
+    private var stemSplitter: DspStemSplitter? = null
+    private var stemSplitterRate = 0
 
     private var sampleRate = 44_100
     private var channels = 2
@@ -89,7 +95,8 @@ class ToneProcessor : BaseAudioProcessor() {
         echo: Float = 0f,
         reverbOn: Boolean = false,
         reverbRoom: ReverbRoom = ReverbRoom.HALL,
-        reverbMix: Float = 0.4f
+        reverbMix: Float = 0.4f,
+        stemMix: StemMixState = StemMixState()
     ) {
         val decay = when (reverbRoom) {
             ReverbRoom.ROOM -> 0.55f
@@ -109,7 +116,8 @@ class ToneProcessor : BaseAudioProcessor() {
                 echo.coerceIn(0f, 1f),
                 reverbOn,
                 decay,
-                reverbMix.coerceIn(0f, 1f)
+                reverbMix.coerceIn(0f, 1f),
+                stemMix
             )
         )
     }
@@ -137,6 +145,12 @@ class ToneProcessor : BaseAudioProcessor() {
             z2.fill(0.0)
         }
         character.reset()
+        if (stemSplitter == null || stemSplitterRate != sampleRate) {
+            stemSplitter = DspStemSplitter(sampleRate)
+            stemSplitterRate = sampleRate
+        } else {
+            stemSplitter?.reset()
+        }
         if (reverb == null || reverbSampleRate != sampleRate) {
             reverb = AndroidFreeverb(sampleRate)
             reverbSampleRate = sampleRate
@@ -164,6 +178,7 @@ class ToneProcessor : BaseAudioProcessor() {
             reverbEnabled = it.reverbEnabled
             reverbDecay = it.reverbDecay
             reverbAmount = it.reverbAmount
+            stemMix = it.stemMix
             reverb?.let { rv ->
                 rv.enabled = reverbEnabled
                 rv.decay = reverbDecay
@@ -184,7 +199,7 @@ class ToneProcessor : BaseAudioProcessor() {
 
         val output = replaceOutputBuffer(count * 2)
         val reverbActive = reverbEnabled && reverbAmount > 0.001f
-        val untouched = !enabled && abs(level - 1f) < 0.001f && !character.active && !reverbActive
+        val untouched = !enabled && abs(level - 1f) < 0.001f && !character.active && !reverbActive && stemMix.isUnity
         if (untouched) {
             reverb?.markOff()
             if (!isFloatIn) {
@@ -219,7 +234,16 @@ class ToneProcessor : BaseAudioProcessor() {
     }
 
     private fun process(buffer: FloatArray, count: Int) {
-        var raised = shape(buffer, count)
+        var raised = false
+        if (!stemMix.isUnity) {
+            val splitter = stemSplitter ?: DspStemSplitter(sampleRate).also {
+                stemSplitter = it
+                stemSplitterRate = sampleRate
+            }
+            splitter.process(buffer, count, channels, stemMix)
+            raised = true
+        }
+        raised = shape(buffer, count) || raised
         if (character.active) {
             val slice = if (buffer.size == count) buffer else buffer.copyOf(count)
             character.process(slice, channels, sampleRate)

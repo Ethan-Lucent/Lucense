@@ -452,6 +452,12 @@ void renderWorkerMain(
         if (hwRunning) {
             audioClient->Stop();
         }
+        // Any exit before stopReq means the WASAPI stream died or was rejected
+        // (e.g. after long idle/pause/sleep). Always mark invalidated so PlaybackEngine
+        // reopens a clean stream on the next pass instead of silently advancing the timer.
+        if (!stream->stopReq.load(std::memory_order_acquire)) {
+            stream->invalidated.store(true, std::memory_order_release);
+        }
         // Wake any caller waiting on flush before exiting.
         if (stream->flushReq.load(std::memory_order_acquire)) {
             std::lock_guard<std::mutex> lock(stream->flushMutex);

@@ -113,6 +113,8 @@ class PlaybackEngine(
     /** What the A-B button asked for, picked up by the playback thread on its next pass. */
     @Volatile private var loopRequest: LoopRequest? = null
     @Volatile private var outputsDirty = false
+    @Volatile private var stemFilesForTrack: StemFiles? = null
+    @Volatile private var stemsDirty = false
     @Volatile private var framesPlayed = 0L
     @Volatile private var currentSourceRateHz = -1
     @Volatile private var openedBufferFrames = 0
@@ -133,9 +135,38 @@ class PlaybackEngine(
         _lineRecoveries.set(0)
     }
 
-    /** Schedules a clean line reopen if playback is active (e.g. after wake from sleep or default sink change). */
+    /** Provides (or clears) cached AI stem files for the current track and hot-swaps the decoder. */
+    fun setStemFiles(stems: StemFiles?) {
+        val prev = stemFilesForTrack
+        if (prev == stems) return
+        stemFilesForTrack = stems
+        stemsDirty = true
+        wake()
+    }
+
+    private fun openDecoderFor(track: DesktopTrack, startFrame: Long): Decoder {
+        val stems = stemFilesForTrack
+        if (stems != null &&
+            stems.trackPath == track.file.absolutePath &&
+            stems.allExist &&
+            effects.stemMix.enabled &&
+            effects.stemMix.preferAi
+        ) {
+            val multi = runCatching {
+                MultiStemDecoder(stems, startFrame, rate) { effects.stemMix }
+            }.getOrNull()
+            if (multi != null) {
+                effects.externalStemsActive = true
+                return multi
+            }
+        }
+        effects.externalStemsActive = false
+        return Decoder.open(track.file, startFrame, rate)
+    }
+
+    /** Schedules a clean line reopen (or release while paused) so the next playback uses a fresh output line. */
     fun reopenIfPlaying() {
-        if (worker?.isAlive == true && playing) {
+        if (worker?.isAlive == true) {
             outputsDirty = true
             wake()
         }
@@ -375,7 +406,7 @@ class PlaybackEngine(
         // finished and playback merely ending here.
         var reachedEnd = false
         try {
-            decoder = Decoder.open(current.file, startFrame, rate)
+            decoder = openDecoderFor(current, startFrame)
             currentSourceRateHz = decoder.sourceSampleRateHz
             reopenLines(session)
             if (session.lines.isEmpty()) {
@@ -388,6 +419,7 @@ class PlaybackEngine(
 
             var duration = if (current.durationMs > 0) current.durationMs else -1L
             var linesPaused = false
+            var pausedAtMs = 0L
             var skipNextHiccupLog = true
 
             resetMeter()
@@ -395,9 +427,27 @@ class PlaybackEngine(
             while (!session.stopped) {
                 if (outputsDirty) {
                     outputsDirty = false
-                    reopenLines(session)
+                    if (playing) {
+                        reopenLines(session)
+                    } else {
+                        closeLines(session)
+                    }
                     linesPaused = false
                     skipNextHiccupLog = true
+                }
+
+                if (stemsDirty) {
+                    stemsDirty = false
+                    if (decoder != null && !session.stopped) {
+                        val atFrame = framesPlayed
+                        runCatching { decoder?.close() }
+                        decoder = openDecoderFor(current, atFrame)
+                        currentSourceRateHz = decoder?.sourceSampleRateHz ?: currentSourceRateHz
+                        flushLines(session, resume = playing)
+                        linesPaused = !playing
+                        pacing.restart()
+                        skipNextHiccupLog = true
+                    }
                 }
 
                 // Handled before the pause check, so a seek made while paused
@@ -484,9 +534,15 @@ class PlaybackEngine(
                 }
 
                 if (!playing) {
-                    if (!linesPaused) {
+                    val now = System.currentTimeMillis()
+                    if (pausedAtMs == 0L) pausedAtMs = now
+                    if (!linesPaused && session.lines.isNotEmpty()) {
                         session.lines.forEach { runCatching { it.stop() } }
                         linesPaused = true
+                    }
+                    if (session.lines.isNotEmpty() && now - pausedAtMs >= PAUSE_RELEASE_MS) {
+                        closeLines(session)
+                        linesPaused = false
                     }
                     // The line runs dry while paused, which is no underrun.
                     pacing.restart()
@@ -495,10 +551,36 @@ class PlaybackEngine(
                     LockSupport.parkNanos(this, PAUSED_PARK_NANOS)
                     continue
                 }
-                if (linesPaused) {
-                    session.lines.forEach { runCatching { it.start() } }
+                if (pausedAtMs != 0L) {
+                    pausedAtMs = 0L
+                    skipNextHiccupLog = true
+                }
+                if (session.lines.isEmpty()) {
+                    reopenLines(session)
                     linesPaused = false
                     skipNextHiccupLog = true
+                    if (session.lines.isEmpty()) {
+                        LockSupport.parkNanos(this, EMPTY_LINE_RETRY_NANOS)
+                        continue
+                    }
+                } else if (linesPaused) {
+                    linesPaused = false
+                    skipNextHiccupLog = true
+                    val primary = session.lines.firstOrNull()
+                    val invalid = primary == null || primary.isInvalidated()
+                    val restarted = !invalid && runCatching {
+                        session.lines.forEach { it.start() }
+                        !primary.isInvalidated()
+                    }.getOrDefault(false)
+                    if (!restarted) {
+                        System.err.println("Lucense: paused audio output invalidated on resume; reopening line")
+                        _lineRecoveries.incrementAndGet()
+                        reopenLines(session)
+                        if (session.lines.isEmpty()) {
+                            LockSupport.parkNanos(this, EMPTY_LINE_RETRY_NANOS)
+                            continue
+                        }
+                    }
                 }
 
                 val iterStartMs = System.currentTimeMillis()
@@ -551,9 +633,11 @@ class PlaybackEngine(
                     if (handover == null) {
                         val follow = upNext
                         if (follow != null) {
-                            handover = runCatching { Decoder.open(follow.file, 0L, rate) }.getOrNull()
+                            handover = runCatching { openDecoderFor(follow, 0L) }.getOrNull()
                             started = follow
                         }
+                    } else {
+                        effects.externalStemsActive = false
                     }
                     if (handover == null || started == null) {
                         val posMs = framesPlayed * 1000 / rate
@@ -696,7 +780,7 @@ class PlaybackEngine(
             return current
         }
         runCatching { current?.close() }
-        return Decoder.open(track.file, frame, rate)
+        return openDecoderFor(track, frame)
     }
 
     /**
@@ -1015,6 +1099,7 @@ class PlaybackEngine(
 
         const val STOP_WAIT_MS = 600L
         const val PAUSED_PARK_NANOS = 250_000_000L
+        const val PAUSE_RELEASE_MS = 3_000L
 
         /** The longest single sleep while waiting for room, so nothing waits on a stale estimate. */
         const val MAX_WAIT_SLICE_NANOS = 20_000_000L

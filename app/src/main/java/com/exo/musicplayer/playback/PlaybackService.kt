@@ -434,7 +434,8 @@ class PlaybackService : MediaLibraryService(), PlayerHost {
             echo = state.echo,
             reverbOn = state.reverbEnabled,
             reverbRoom = state.reverbRoom,
-            reverbMix = state.reverbAmount
+            reverbMix = state.reverbAmount,
+            stemMix = state.stemMix
         )
     }
 

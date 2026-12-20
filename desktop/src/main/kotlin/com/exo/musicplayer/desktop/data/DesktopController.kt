@@ -105,10 +105,14 @@ import com.exo.musicplayer.data.weather.WeatherSnapshot
 import com.exo.musicplayer.data.download.YouTubeTrouble
 import com.exo.musicplayer.data.download.DownloadFormat
 import com.exo.musicplayer.desktop.AppVersion
+import com.exo.musicplayer.desktop.audio.AiSplitterStatus
+import com.exo.musicplayer.desktop.audio.AiStemSeparator
 import com.exo.musicplayer.desktop.audio.AudioDevices
 import com.exo.musicplayer.desktop.audio.DesktopAudioOutput
 import com.exo.musicplayer.desktop.audio.MediaAudio
 import com.exo.musicplayer.desktop.audio.SampleOutcome
+import com.exo.musicplayer.desktop.audio.StemFiles
+import com.exo.musicplayer.desktop.audio.StemMixState
 import com.exo.musicplayer.data.youtube.PipedYouTubeBackend
 import com.exo.musicplayer.data.youtube.YouTubeLinkFinder
 import com.exo.musicplayer.data.youtube.YouTubeSearch
@@ -342,6 +346,7 @@ class DesktopController(parent: CoroutineScope) {
                 loadLyricsFor(started)
                 followCover(started)
                 applyFxFor(started)
+                refreshCachedStemsFor(started)
                 tellDiscord()
                 refreshUpNext()
                 rememberPlace()
@@ -977,6 +982,165 @@ class DesktopController(parent: CoroutineScope) {
             fxState.value = value
             engine.effects.use(value)
         }
+
+    // ---- Stem Splitter (Hybrid: Instant DSP + optional AI HTDemucs) ----------
+
+    val aiSeparator = AiStemSeparator(AppDirs.stems, AppDirs.aiSplitter)
+
+    private val stemMixState = mutableStateOf(StemMixState())
+    var stemMix: StemMixState
+        get() = stemMixState.value
+        set(value) {
+            val prev = stemMixState.value
+            stemMixState.value = value
+            engine.effects.stemMix = value
+            if (prev.enabled != value.enabled || prev.preferAi != value.preferAi) {
+                syncActiveStems()
+            }
+        }
+
+    var currentTrackAiStems by mutableStateOf<StemFiles?>(null)
+        private set
+
+    var aiSplitterStatus by mutableStateOf(AiSplitterStatus())
+        private set
+
+    private var aiSplitterJob: Job? = null
+
+    private fun syncActiveStems() {
+        val current = engine.status.value.track
+        val cached = currentTrackAiStems?.takeIf {
+            current != null && it.trackPath == current.file.absolutePath && it.allExist
+        }
+        engine.setStemFiles(if (stemMix.enabled && stemMix.preferAi) cached else null)
+    }
+
+    private fun refreshCachedStemsFor(track: DesktopTrack?) {
+        if (track == null) {
+            currentTrackAiStems = null
+            engine.setStemFiles(null)
+            return
+        }
+        if (currentTrackAiStems?.trackPath != track.file.absolutePath) {
+            currentTrackAiStems = null
+            engine.setStemFiles(null)
+        }
+        scope.launch {
+            val cached = io { aiSeparator.cachedStems(track.file) }
+            if (engine.status.value.track?.file?.absolutePath != track.file.absolutePath) return@launch
+            currentTrackAiStems = cached
+            engine.setStemFiles(if (stemMix.enabled && stemMix.preferAi) cached else null)
+        }
+    }
+
+    fun splitCurrentTrackWithAi() {
+        val track = engine.status.value.track ?: return
+        if (aiSplitterJob?.isActive == true) return
+        aiSplitterStatus = aiSplitterStatus.copy(
+            separatingTrackPath = track.file.absolutePath,
+            progress = 0.02f,
+            stageMessage = "Preparing HTDemucs…",
+            error = null
+        )
+        aiSplitterJob = scope.launch {
+            val result = io {
+                aiSeparator.separate(track.file) { pct, message ->
+                    scope.launch {
+                        if (aiSplitterStatus.separatingTrackPath == track.file.absolutePath) {
+                            aiSplitterStatus = aiSplitterStatus.copy(
+                                progress = pct,
+                                stageMessage = message
+                            )
+                        }
+                    }
+                }
+            }
+            val bytes = io { aiSeparator.cacheSizeBytes() }
+            result.onSuccess { stems ->
+                aiSplitterStatus = aiSplitterStatus.copy(
+                    available = true,
+                    separatingTrackPath = null,
+                    progress = 1f,
+                    stageMessage = "Studio AI stems ready.",
+                    error = null,
+                    cacheBytes = bytes
+                )
+                if (engine.status.value.track?.file?.absolutePath == track.file.absolutePath) {
+                    currentTrackAiStems = stems
+                    stemMix = stemMix.copy(enabled = true, preferAi = true)
+                    syncActiveStems()
+                }
+                dropNote = "AI stems ready for \"${track.title}\"."
+            }.onFailure { err ->
+                aiSplitterStatus = aiSplitterStatus.copy(
+                    separatingTrackPath = null,
+                    progress = 0f,
+                    stageMessage = "",
+                    error = err.message ?: "AI stem separation failed.",
+                    cacheBytes = bytes
+                )
+            }
+        }
+    }
+
+    fun installAiSplitter() {
+        if (aiSplitterJob?.isActive == true) return
+        aiSplitterStatus = aiSplitterStatus.copy(
+            installing = true,
+            installMessage = "Checking Python 3…",
+            error = null
+        )
+        aiSplitterJob = scope.launch {
+            val result = io {
+                aiSeparator.installDemucs { line ->
+                    scope.launch {
+                        if (aiSplitterStatus.installing) {
+                            aiSplitterStatus = aiSplitterStatus.copy(installMessage = line)
+                        }
+                    }
+                }
+            }
+            result.onSuccess {
+                aiSplitterStatus = aiSplitterStatus.copy(
+                    available = true,
+                    installing = false,
+                    installMessage = "",
+                    error = null
+                )
+                dropNote = "AI Stem Splitter (Demucs) installed."
+            }.onFailure { err ->
+                aiSplitterStatus = aiSplitterStatus.copy(
+                    installing = false,
+                    installMessage = "",
+                    error = err.message ?: "Failed to install Demucs."
+                )
+            }
+        }
+    }
+
+    fun cancelAiSplitter() {
+        aiSplitterJob?.cancel()
+        aiSplitterJob = null
+        aiSeparator.cancel()
+        aiSplitterStatus = aiSplitterStatus.copy(
+            installing = false,
+            installMessage = "",
+            separatingTrackPath = null,
+            progress = 0f,
+            stageMessage = ""
+        )
+    }
+
+    fun clearStemCache() {
+        scope.launch {
+            io { aiSeparator.clearCache() }
+            val bytes = io { aiSeparator.cacheSizeBytes() }
+            currentTrackAiStems = null
+            engine.setStemFiles(null)
+            aiSplitterStatus = aiSplitterStatus.copy(cacheBytes = bytes, error = null)
+            dropNote = "Cleared cached AI stems."
+        }
+    }
 
     private val dspBypassState = mutableStateOf(settings.dspBypass)
 
@@ -1952,6 +2116,7 @@ class DesktopController(parent: CoroutineScope) {
         loadLyricsFor(track)
         followCover(track)
         applyFxFor(track)
+        refreshCachedStemsFor(track)
         tellDiscord()
         refreshUpNext()
         partyHost.bumpRevision()
@@ -2066,6 +2231,7 @@ class DesktopController(parent: CoroutineScope) {
         loadLyricsFor(track)
         followCover(track)
         applyFxFor(track)
+        refreshCachedStemsFor(track)
         refreshUpNext()
         tellDesktopPlayer()
     }
@@ -6836,6 +7002,9 @@ class DesktopController(parent: CoroutineScope) {
                 }
             }
             diagnosticsReport = io { compat.diagnostics() }
+            val hasDemucs = io { aiSeparator.detectDemucsCommand() != null }
+            val stemBytes = io { aiSeparator.cacheSizeBytes() }
+            aiSplitterStatus = aiSplitterStatus.copy(available = hasDemucs, cacheBytes = stemBytes)
         }
         audioHotplug.start()
         wakeMonitor.start()
@@ -6877,6 +7046,8 @@ class DesktopController(parent: CoroutineScope) {
         presence.stop()
         watcher.stop()
         preview.release()
+        aiSplitterJob?.cancel()
+        aiSeparator.cancel()
         downloader.stopAll()
         YouTubeAhead.clear()
         ProxyRelay.stop()
