@@ -7,6 +7,7 @@ import com.exo.musicplayer.data.audio.StemWavIo
 import com.exo.musicplayer.desktop.audio.AiStemSeparator
 import com.exo.musicplayer.desktop.audio.DspStemSplitter
 import com.exo.musicplayer.desktop.audio.MultiStemDecoder
+import com.exo.musicplayer.desktop.audio.OnnxGpuRuntime
 import com.exo.musicplayer.desktop.audio.OnnxStemEngine
 import com.exo.musicplayer.desktop.audio.OnnxStemWorker
 import com.exo.musicplayer.desktop.audio.StemFiles
@@ -323,6 +324,11 @@ class StemSplitterTest {
         val pb = OnnxStemWorker.buildProcessBuilder("probe")
         assertFalse(pb.environment().containsKey("_JPACKAGE_LAUNCHER"))
 
+        assumeTrue(
+            OnnxGpuRuntime.hasNativeRuntime(),
+            "Bundled ONNX Runtime native binary unavailable on ${System.getProperty("os.name")}/${System.getProperty("os.arch")}"
+        )
+
         val cpuProcess = OnnxStemWorker.startProcess(OnnxStemWorker.CPU_ONLY_FLAG, "probe")
         val cpuOutput = cpuProcess.inputStream.bufferedReader().readText()
         val cpuExit = cpuProcess.waitFor()
@@ -334,6 +340,20 @@ class StemSplitterTest {
         val exit = process.waitFor()
         assertEquals(0, exit, "Worker probe failed: $output")
         assertTrue(output.lineSequence().any { it.startsWith("PROVIDERS=") }, "Expected PROVIDERS= line, got: $output")
+    }
+
+    @Test
+    fun onnxHasNativeRuntimeMatchesBundledResourceAvailability() {
+        val platArch = OnnxGpuRuntime.platformArch()
+        val osName = System.getProperty("os.name").orEmpty().lowercase()
+        val libName = when {
+            osName.contains("win") -> "onnxruntime.dll"
+            osName.contains("mac") || osName.contains("darwin") -> "libonnxruntime.dylib"
+            else -> "libonnxruntime.so"
+        }
+        val bundled = OnnxGpuRuntime::class.java.getResource("/ai/onnxruntime/native/$platArch/$libName") != null
+        val external = OnnxGpuRuntime.detectNativeDir() != null || !System.getProperty("onnxruntime.native.path").isNullOrBlank()
+        assertEquals(bundled || external, OnnxGpuRuntime.hasNativeRuntime())
     }
 
     @Test

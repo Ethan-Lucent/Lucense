@@ -76,6 +76,7 @@ class LiveNeuralStemBridge(private val sampleRate: Int = 44_100) {
 
         synchronized(lock) {
             if (!enabled) return null
+            if (!OnnxGpuRuntime.hasNativeRuntime()) return null
             val file = modelFile?.takeIf { it.isFile } ?: return null
             val now = System.currentTimeMillis()
             if (activeProcess?.isAlive != true && now - lastFailureAtMs < RETRY_COOLDOWN_MS) {

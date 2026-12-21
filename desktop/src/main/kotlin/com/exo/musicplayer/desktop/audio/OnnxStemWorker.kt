@@ -47,7 +47,7 @@ object OnnxGpuRuntime {
     val runtimeRoot: File
         get() = File(AppDirs.root, "stem-runtime")
 
-    private fun platformArch(): String {
+    internal fun platformArch(): String {
         val arch = System.getProperty("os.arch").orEmpty().lowercase()
         val normArch = if (arch == "aarch64" || arch == "arm64") "aarch64" else "x64"
         return when {
@@ -55,6 +55,19 @@ object OnnxGpuRuntime {
             Platform.isMac -> "osx-$normArch"
             else -> "linux-$normArch"
         }
+    }
+
+    /** True when either an external/override native runtime exists or the bundled JAR ships natives for this OS/arch. */
+    fun hasNativeRuntime(): Boolean {
+        if (detectNativeDir() != null) return true
+        if (!System.getProperty("onnxruntime.native.path").isNullOrBlank()) return true
+        val platArch = platformArch()
+        val libName = when {
+            Platform.isWindows -> "onnxruntime.dll"
+            Platform.isMac -> "libonnxruntime.dylib"
+            else -> "libonnxruntime.so"
+        }
+        return OnnxGpuRuntime::class.java.getResource("/ai/onnxruntime/native/$platArch/$libName") != null
     }
 
     /** Returns the first directory containing GPU-enabled ONNX Runtime native libraries, if any. */
@@ -442,6 +455,11 @@ object OnnxStemWorker {
         try {
             if (!cpuOnly) {
                 OnnxGpuRuntime.configureBeforeInit()
+            }
+            if (!OnnxGpuRuntime.hasNativeRuntime()) {
+                println("UNAVAILABLE=ONNX Runtime native libraries are not bundled for ${OnnxGpuRuntime.platformArch()}")
+                System.out.flush()
+                exitProcess(2)
             }
             when (action) {
                 "probe" -> {

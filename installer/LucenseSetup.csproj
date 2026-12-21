@@ -31,9 +31,9 @@
   </PropertyGroup>
 
   <ItemGroup>
-  <Reference Include="System.Net.Http" />
-  <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net472" Version="1.0.3" PrivateAssets="All" />
-  <Resource Include="Assets\lucense-256.png" />
+    <Reference Include="System.Net.Http" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net472" Version="1.0.3" PrivateAssets="All" />
+    <Resource Include="Assets\lucense-256.png" />
   </ItemGroup>
 
 </Project>

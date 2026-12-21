@@ -24,17 +24,22 @@ import com.exo.musicplayer.desktop.audio.BeatTap
 import com.exo.musicplayer.desktop.ui.AnalyserDemand
 import com.exo.musicplayer.desktop.ui.BarRight
 import com.exo.musicplayer.desktop.ui.DRAG_OUT_HOLD_MS
+import com.exo.musicplayer.desktop.ui.DRAG_OUT_INSTANT_DISTANCE
 import com.exo.musicplayer.desktop.ui.DRAG_OUT_MIN_DISTANCE
 import com.exo.musicplayer.desktop.ui.DragOut
 import com.exo.musicplayer.desktop.ui.LucenseDesktopTheme
 import com.exo.musicplayer.desktop.ui.SidePanelKind
 import com.exo.musicplayer.desktop.system.NativeFileDialogs
+import com.exo.musicplayer.desktop.ui.clampDragOverlayPosition
 import com.exo.musicplayer.desktop.ui.dragLabelFor
 import com.exo.musicplayer.desktop.ui.dragOutFiles
 import com.exo.musicplayer.desktop.ui.fitScale
 import com.exo.musicplayer.desktop.ui.lyricsToggleHighlighted
+import com.exo.musicplayer.desktop.ui.parseUriListFiles
 import com.exo.musicplayer.desktop.ui.renderDragBadge
 import com.exo.musicplayer.desktop.ui.shouldBeginFileDrag
+import java.awt.Point
+import java.awt.Rectangle
 import java.awt.image.BufferedImage
 import java.io.File
 import java.nio.file.Files
@@ -183,12 +188,14 @@ class DesktopGnomeFixesTest {
 
     @Test
     fun dragOutRequiresHoldTimeAndDistance() {
-        assertEquals(280L, DRAG_OUT_HOLD_MS)
-        assertEquals(14.dp, DRAG_OUT_MIN_DISTANCE)
+        assertEquals(90L, DRAG_OUT_HOLD_MS)
+        assertEquals(10.dp, DRAG_OUT_MIN_DISTANCE)
+        assertEquals(22.dp, DRAG_OUT_INSTANT_DISTANCE)
 
-        assertFalse(shouldBeginFileDrag(elapsedMs = DRAG_OUT_HOLD_MS - 1L, distancePx = 100f, minDistancePx = 14f))
-        assertFalse(shouldBeginFileDrag(elapsedMs = DRAG_OUT_HOLD_MS + 200L, distancePx = 13.9f, minDistancePx = 14f))
-        assertTrue(shouldBeginFileDrag(elapsedMs = DRAG_OUT_HOLD_MS, distancePx = 14f, minDistancePx = 14f))
+        assertFalse(shouldBeginFileDrag(elapsedMs = DRAG_OUT_HOLD_MS - 1L, distancePx = 15f, minDistancePx = 10f, instantDistancePx = 22f))
+        assertFalse(shouldBeginFileDrag(elapsedMs = DRAG_OUT_HOLD_MS + 200L, distancePx = 9.9f, minDistancePx = 10f, instantDistancePx = 22f))
+        assertTrue(shouldBeginFileDrag(elapsedMs = DRAG_OUT_HOLD_MS, distancePx = 10f, minDistancePx = 10f, instantDistancePx = 22f))
+        assertTrue(shouldBeginFileDrag(elapsedMs = 10L, distancePx = 22f, minDistancePx = 10f, instantDistancePx = 22f))
     }
 
     @Test
@@ -223,23 +230,23 @@ class DesktopGnomeFixesTest {
             assertEquals(1, clicks)
             assertTrue(begun.isEmpty())
 
-            // 2. Fast sloppy click (30px drift in 100ms): triggers click, never drags.
+            // 2. Slight sloppy click (14px drift in 40ms, below both 90ms hold and 22dp instant pull): clicks.
             row.performMouseInput {
                 moveTo(Offset(40f, 40f))
                 press()
-                advanceEventTime(100L)
-                moveTo(Offset(70f, 40f))
+                advanceEventTime(40L)
+                moveTo(Offset(54f, 40f))
                 release()
             }
             waitForIdle()
             assertEquals(2, clicks)
             assertTrue(begun.isEmpty())
 
-            // 3. Long press with tiny 4px jitter (below 14dp threshold): triggers click, never drags.
+            // 3. Long press with tiny 4px jitter (below 10dp threshold): triggers click, never drags.
             row.performMouseInput {
                 moveTo(Offset(40f, 40f))
                 press()
-                advanceEventTime(400L)
+                advanceEventTime(200L)
                 moveTo(Offset(44f, 40f))
                 release()
             }
@@ -251,23 +258,35 @@ class DesktopGnomeFixesTest {
             row.performMouseInput {
                 moveTo(Offset(40f, 40f))
                 press(MouseButton.Secondary)
-                advanceEventTime(400L)
+                advanceEventTime(200L)
                 moveTo(Offset(100f, 40f))
                 release(MouseButton.Secondary)
             }
             waitForIdle()
             assertTrue(begun.isEmpty())
 
-            // 5. Deliberate hold (320ms >= 280ms) and move (50px >= 14dp): starts drag and suppresses click.
+            // 5. Deliberate hold (120ms >= 90ms) and move (16px >= 10dp): starts drag and suppresses click.
             row.performMouseInput {
                 moveTo(Offset(40f, 40f))
                 press()
-                advanceEventTime(320L)
-                moveTo(Offset(90f, 40f))
+                advanceEventTime(120L)
+                moveTo(Offset(56f, 40f))
                 release()
             }
             waitForIdle()
             assertEquals(listOf(listOf(tempFile)), begun)
+            assertEquals(3, clicks)
+
+            // 6. Fast deliberate pull (40px >= 22dp in 25ms): starts drag immediately without waiting.
+            row.performMouseInput {
+                moveTo(Offset(40f, 40f))
+                press()
+                advanceEventTime(25L)
+                moveTo(Offset(80f, 40f))
+                release()
+            }
+            waitForIdle()
+            assertEquals(2, begun.size)
             assertEquals(3, clicks)
         } finally {
             DragOut.onBegin = previous
@@ -284,13 +303,41 @@ class DesktopGnomeFixesTest {
         assertTrue(longName.endsWith("\u2026"))
         assertTrue(longName.length <= 35)
 
-        val badge = renderDragBadge("Chocolate Matter")
-        assertTrue(badge.width >= 104)
-        assertEquals(34, badge.height)
-        assertEquals(BufferedImage.TYPE_INT_ARGB, badge.type)
+        val allowed = renderDragBadge("Chocolate Matter", dropAllowed = true)
+        val blocked = renderDragBadge("Chocolate Matter", dropAllowed = false)
+        assertTrue(allowed.width >= 112)
+        assertTrue(allowed.width > blocked.width)
+        assertEquals(34, allowed.height)
+        assertEquals(34, blocked.height)
+        assertEquals(BufferedImage.TYPE_INT_ARGB, allowed.type)
+        assertEquals(BufferedImage.TYPE_INT_ARGB, blocked.type)
         // Centre pixel has opaque rendered fill/text rather than an empty image.
-        val centerAlpha = (badge.getRGB(badge.width / 2, badge.height / 2) ushr 24) and 0xFF
+        val centerAlpha = (allowed.getRGB(allowed.width / 2, allowed.height / 2) ushr 24) and 0xFF
         assertTrue(centerAlpha > 0)
+    }
+
+    @Test
+    fun dragOverlayPositionFlipsAtMonitorEdgesAndClampsInsideBounds() {
+        val screen = Rectangle(0, 0, 1920, 1080)
+        assertEquals(Point(218, 318), clampDragOverlayPosition(200, 300, 180, 34, screen))
+        assertEquals(Point(1706, 1012), clampDragOverlayPosition(1900, 1060, 180, 34, screen))
+        assertEquals(Point(0, 0), clampDragOverlayPosition(-30, -30, 180, 34, Rectangle(0, 0, 100, 100)))
+    }
+
+    @Test
+    fun parseUriListFilesHandlesGnomeCopiedFilesAndComments() {
+        val raw = """
+            copy
+            # Nautilus comment
+            file:///home/user/Music/My%20Song.flac
+            file:///home/user/Music/Track%202.mp3
+            https://example.com/ignored
+        """.trimIndent()
+        val parsed = parseUriListFiles(raw)
+        assertEquals(
+            listOf(File("/home/user/Music/My Song.flac"), File("/home/user/Music/Track 2.mp3")),
+            parsed
+        )
     }
 
     @Test

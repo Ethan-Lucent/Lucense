@@ -447,6 +447,7 @@ class SpotifySoundCloudBulkTest {
     fun pipedCoolsDownDeadInstancesAndPromotesHealthyOne() = runBlocking {
         val now = AtomicLong(1_000L)
         val hits = ConcurrentHashMapCount()
+        val deadAttempted = java.util.concurrent.CountDownLatch(1)
         val backend = PipedYouTubeBackend(
             instances = listOf("https://dead.example", "https://good.example"),
             cooldownMs = 60_000L,
@@ -454,8 +455,13 @@ class SpotifySoundCloudBulkTest {
             fetch = { url ->
                 val host = url.substringBefore("/search")
                 hits.inc(host)
-                if (host == "https://dead.example") null
-                else """{"items":[{"type":"stream","title":"Song","url":"/watch?v=abc12345678","uploaderName":"Artist","duration":200}]}"""
+                if (host == "https://dead.example") {
+                    deadAttempted.countDown()
+                    null
+                } else {
+                    deadAttempted.await(2, java.util.concurrent.TimeUnit.SECONDS)
+                    """{"items":[{"type":"stream","title":"Song","url":"/watch?v=abc12345678","uploaderName":"Artist","duration":200}]}"""
+                }
             }
         )
 

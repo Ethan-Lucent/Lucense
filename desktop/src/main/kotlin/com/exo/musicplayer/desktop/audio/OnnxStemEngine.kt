@@ -64,6 +64,13 @@ object StemHardwareProbe {
     private fun cpuThreads(): Int = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 8)
 
     private fun probeInternal(): StemHardwareInfo {
+        if (!OnnxGpuRuntime.hasNativeRuntime()) {
+            return StemHardwareInfo(
+                hasGpuAccelerator = false,
+                acceleratorLabel = "DSP only (ONNX unavailable on ${System.getProperty("os.arch")})",
+                recommendedModel = OnnxStemModel.SCNET_BASE
+            )
+        }
         val providers = probeProvidersViaWorker()
         val gpuName = detectDiscreteGpuName()
         val hasCuda = OrtProvider.CUDA in providers
@@ -467,6 +474,13 @@ class OnnxStemEngine(private val modelsRoot: File) {
         onProgress: (Float, String) -> Unit
     ): Result<StemFiles> {
         resetCancel()
+        if (!OnnxGpuRuntime.hasNativeRuntime()) {
+            return Result.failure(
+                UnsupportedOperationException(
+                    "AI ONNX stem separation is not available on ${System.getProperty("os.name")} (${System.getProperty("os.arch")}); use Instant DSP stems instead."
+                )
+            )
+        }
         val modelFile = findModelFile(model)
             ?: return Result.failure(IllegalStateException("${model.label} is not downloaded yet."))
         val attempt = runViaDaemon(
