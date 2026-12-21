@@ -64,6 +64,21 @@ object Dsp {
     }
 
     /**
+     * In-place iterative radix-2 inverse FFT matching [fft] (`ifft(fft(x)) == x`).
+     */
+    fun ifft(re: FloatArray, im: FloatArray) {
+        val n = re.size
+        require(n and (n - 1) == 0) { "FFT size must be a power of two" }
+        for (i in 0 until n) im[i] = -im[i]
+        fft(re, im)
+        val inv = 1f / n.toFloat()
+        for (i in 0 until n) {
+            re[i] *= inv
+            im[i] = -im[i] * inv
+        }
+    }
+
+    /**
      * Windowed-sinc resampler.
      *
      * Linear interpolation would be simpler, but going from 44.1 kHz to 16 kHz

@@ -27,6 +27,8 @@ PLATFORM="${1:-windows}"
 # downloader passes --bitrate and --output templates. yt-dlp and ffmpeg track
 # latest on purpose: both are expected to move faster than this project.
 SPOTDL_VERSION="4.5.2"
+SCNET_URL="https://huggingface.co/rostrumstudios/scnet/resolve/03ed13573ff7657544aa54579d497eaea0b592e5/scnet.onnx"
+SCNET_SHA256="926c27fe5cf1b16913e1232ca00c94a7c318ef70dad815d48a164e0f86c8957b"
 FFMPEG_IS_ARCHIVE=1
 
 case "$PLATFORM" in
@@ -126,6 +128,31 @@ PY
   printf '  %-12s done (%s)\n' "ffmpeg" "$(du -h "$DEST/ffmpeg$EXT" | cut -f1)"
 }
 
+fetch_scnet() {
+  local out="$DEST/scnet.onnx"
+  if [ -s "$out" ]; then
+    local have
+    have="$(sha256sum "$out" | awk '{print $1}')"
+    if [ "$have" = "$SCNET_SHA256" ]; then
+      printf '  %-12s already present (%s)\n' "scnet.onnx" "$(du -h "$out" | cut -f1)"
+      return
+    fi
+    rm -f "$out"
+  fi
+  printf '  %-12s downloading...\n' "scnet.onnx"
+  curl -fsSL --retry 3 --retry-delay 2 -o "$out.part" "$SCNET_URL"
+  local got
+  got="$(sha256sum "$out.part" | awk '{print $1}')"
+  if [ "$got" != "$SCNET_SHA256" ]; then
+    rm -f "$out.part"
+    echo "scnet.onnx SHA-256 mismatch (got $got, expected $SCNET_SHA256)" >&2
+    return 1
+  fi
+  mv "$out.part" "$out"
+  chmod 0644 "$out"
+  printf '  %-12s done (%s)\n' "scnet.onnx" "$(du -h "$out" | cut -f1)"
+}
+
 pids=()
 fetch "$YTDLP_URL" "$DEST/yt-dlp$EXT" "yt-dlp" & pids+=($!)
 # yt-dlp solves YouTube's JavaScript challenges in an engine beside it, and calls
@@ -133,6 +160,7 @@ fetch "$YTDLP_URL" "$DEST/yt-dlp$EXT" "yt-dlp" & pids+=($!)
 # QuickJS-NG is supported too and is 2 MB.
 fetch "$QJS_URL" "$DEST/qjs$EXT" "quickjs" & pids+=($!)
 fetch "$SPOTDL_URL" "$DEST/spotdl$EXT" "spotdl" & pids+=($!)
+fetch_scnet & pids+=($!)
 if [ "$FFMPEG_IS_ARCHIVE" -eq 1 ]; then
   fetch_ffmpeg & pids+=($!)
 else
@@ -156,3 +184,4 @@ echo "  yt-dlp   Unlicense          https://github.com/yt-dlp/yt-dlp"
 echo "  ffmpeg   GPL-3.0 (gpl build) https://github.com/yt-dlp/FFmpeg-Builds"
 echo "  spotdl   MIT                https://github.com/spotDL/spotify-downloader"
 echo "  quickjs  MIT                https://github.com/quickjs-ng/quickjs"
+echo "  scnet    MIT                https://github.com/starrytong/SCNet"

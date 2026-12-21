@@ -53,6 +53,9 @@ class MusicApp : Application() {
     val lyrics: LyricsRepository by lazy { LyricsRepository(this, prefs) }
     val themeSettings: ThemeSettings by lazy { ThemeSettings(this) }
     val audioFx: AudioFxSettings by lazy { AudioFxSettings(this) }
+    val aiStems: com.exo.musicplayer.playback.AndroidAiStemSeparator by lazy {
+        com.exo.musicplayer.playback.AndroidAiStemSeparator(this)
+    }
     val audioOutputs: AudioOutputRepository by lazy { AudioOutputRepository(this) }
     val interruption: InterruptionSettings by lazy { InterruptionSettings(this) }
     val prefs: AppPrefs by lazy { AppPrefs(this) }

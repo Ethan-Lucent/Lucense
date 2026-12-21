@@ -1085,6 +1085,7 @@ class PlaybackEngine(
 
     fun release() {
         stop(wait = true)
+        effects.liveNeuralStems.close()
     }
 
     private companion object {

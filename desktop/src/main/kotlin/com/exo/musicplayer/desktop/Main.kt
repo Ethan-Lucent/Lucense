@@ -115,6 +115,11 @@ import com.exo.musicplayer.desktop.system.WindowsGraphicsGuard
  * animations and shadow.
  */
 fun main(args: Array<String>) {
+    // Dispatch isolated ONNX worker BEFORE AWT/Swing/Compose/Skiko ever load native libraries.
+    if (args.firstOrNull() == com.exo.musicplayer.desktop.audio.OnnxStemWorker.FLAG) {
+        com.exo.musicplayer.desktop.audio.OnnxStemWorker.runCli(args.drop(1).toTypedArray())
+        kotlin.system.exitProcess(0)
+    }
     if (Platform.isMac) {
         // Set before AWT/Swing initializes so macOS menu bar & Dock show "Lucense" and follow system appearance.
         System.setProperty("apple.awt.application.name", "Lucense")

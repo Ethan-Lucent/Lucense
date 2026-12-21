@@ -36,15 +36,20 @@ import androidx.compose.material.icons.filled.Speaker
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -308,12 +313,18 @@ fun EffectsSheet(
             modifier = hPad
         )
 
-        Spacer(Modifier.height(20.dp))
-        StemSplitterSection(
-            stemMix = state.stemMix,
-            onStemMix = controls.onStemMix,
-            hPad = hPad
-        )
+        val context = LocalContext.current
+        val stemSplitterEnabled by remember(context) {
+            (context.applicationContext as com.exo.musicplayer.MusicApp).prefs.stemSplitterEnabled
+        }.collectAsState()
+        if (stemSplitterEnabled) {
+            Spacer(Modifier.height(20.dp))
+            StemSplitterSection(
+                stemMix = state.stemMix,
+                onStemMix = controls.onStemMix,
+                hPad = hPad
+            )
+        }
 
         Spacer(Modifier.height(20.dp))
         Text("Distortion", style = MaterialTheme.typography.bodyMedium, modifier = hPad)
@@ -565,12 +576,43 @@ private fun PresetChip(label: String, selected: Boolean, onClick: () -> Unit) {
     RefPillChip(label = label, selected = selected, onClick = onClick)
 }
 
+@OptIn(markerClass = [UnstableApi::class])
 @Composable
 private fun StemSplitterSection(
     stemMix: StemMixState,
     onStemMix: (StemMixState) -> Unit,
     hPad: Modifier
 ) {
+    val context = LocalContext.current
+    val app = remember(context) { context.applicationContext as com.exo.musicplayer.MusicApp }
+    val aiStatus by app.aiStems.status.collectAsState()
+    val pbState by app.playback.state.collectAsState()
+    val activeTrack by androidx.compose.runtime.produceState<com.exo.musicplayer.data.db.Track?>(
+        initialValue = null,
+        pbState.currentTrackId
+    ) {
+        val id = pbState.currentTrackId
+        value = if (id != null) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.exo.musicplayer.data.db.MusicDatabase.get(app).trackDao().findById(id)
+            }
+        } else {
+            null
+        }
+    }
+    val activeTrackPath = activeTrack?.filePath
+    val cachedStems by androidx.compose.runtime.produceState<com.exo.musicplayer.playback.AndroidStemFiles?>(
+        initialValue = null,
+        activeTrackPath, aiStatus.selectedModel, aiStatus.cacheBytes, aiStatus.separatingTrackPath
+    ) {
+        value = activeTrackPath?.let { path ->
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                app.aiStems.cachedStems(path, aiStatus.selectedModel)
+            }
+        }
+    }
+    val usingAi = cachedStems != null && stemMix.preferAi
+
     Row(
         modifier = Modifier.fillMaxWidth().then(hPad),
         verticalAlignment = Alignment.CenterVertically
@@ -584,13 +626,13 @@ private fun StemSplitterSection(
         Box(
             Modifier
                 .clip(RoundedCornerShape(6.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .background(if (usingAi) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f) else MaterialTheme.colorScheme.surfaceVariant)
                 .padding(horizontal = 8.dp, vertical = 3.dp)
         ) {
             Text(
-                "Instant DSP",
+                if (usingAi) aiStatus.selectedModel.label else "Mid/Side DSP",
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = if (usingAi) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
         Spacer(Modifier.width(8.dp))
@@ -636,7 +678,8 @@ private fun StemSplitterSection(
                 )
             }
             Spacer(Modifier.height(8.dp))
-            StemKind.entries.forEach { kind ->
+            val visibleStems = if (cachedStems?.hasExtendedStems == true) StemKind.SIX_STEMS else StemKind.FOUR_STEMS
+            visibleStems.forEach { kind ->
                 val isMuted = kind in stemMix.muted
                 val isSolo = stemMix.solo == kind
                 val effective = stemMix.effectiveGain(kind)
@@ -687,11 +730,141 @@ private fun StemSplitterSection(
                     modifier = hPad
                 )
             }
+            Spacer(Modifier.height(10.dp))
+            val modelShort = when (aiStatus.selectedModel) {
+                com.exo.musicplayer.data.audio.OnnxStemModel.SCNET_BASE -> "SCNet"
+                com.exo.musicplayer.data.audio.OnnxStemModel.MDX_VOCALS -> "MDX"
+                else -> aiStatus.selectedModel.label
+            }
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .then(hPad)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color.White.copy(alpha = 0.06f))
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    PresetChip(
+                        label = "SCNet · Best 4-Stem",
+                        selected = aiStatus.selectedModel == com.exo.musicplayer.data.audio.OnnxStemModel.SCNET_BASE,
+                        onClick = { app.aiStems.selectModel(com.exo.musicplayer.data.audio.OnnxStemModel.SCNET_BASE) }
+                    )
+                    PresetChip(
+                        label = "MDX · Fast Vocals",
+                        selected = aiStatus.selectedModel == com.exo.musicplayer.data.audio.OnnxStemModel.MDX_VOCALS,
+                        onClick = { app.aiStems.selectModel(com.exo.musicplayer.data.audio.OnnxStemModel.MDX_VOCALS) }
+                    )
+                }
+                when {
+                    cachedStems != null -> {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "ONNX AI stems ready ($modelShort)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.weight(1f)
+                            )
+                            PresetChip(
+                                label = if (stemMix.preferAi) "AI Stems" else "Mid/Side DSP",
+                                selected = stemMix.preferAi,
+                                onClick = { onStemMix(stemMix.copy(preferAi = !stemMix.preferAi)) }
+                            )
+                        }
+                    }
+                    aiStatus.downloading -> {
+                        Text(
+                            aiStatus.stageMessage.ifBlank { "Downloading ${aiStatus.selectedModel.label}…" },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        LinearProgressIndicator(
+                            progress = { aiStatus.downloadProgress.coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp))
+                        )
+                        TextButton(onClick = { app.aiStems.cancel() }) { Text("Cancel") }
+                    }
+                    aiStatus.separatingTrackPath != null -> {
+                        Text(
+                            aiStatus.stageMessage.ifBlank { "Separating stems…" },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        LinearProgressIndicator(
+                            progress = { aiStatus.progress.coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp))
+                        )
+                        TextButton(onClick = { app.aiStems.cancel() }) { Text("Cancel") }
+                    }
+                    aiStatus.modelReady -> {
+                        Text(
+                            "${aiStatus.selectedModel.label} (~${aiStatus.selectedModel.sizeMb.toInt()} MB) is ready on device.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        TextButton(
+                            enabled = activeTrack != null,
+                            onClick = {
+                                activeTrack?.let { t ->
+                                    app.aiStems.splitTrack(t) {
+                                        onStemMix(stemMix.copy(enabled = true, preferAi = true))
+                                    }
+                                }
+                            }
+                        ) { Text("Split this song with AI ($modelShort)") }
+                    }
+                    else -> {
+                        Text(
+                            "Mid/Side DSP runs live with zero download. Download ${aiStatus.selectedModel.label} (~${aiStatus.selectedModel.sizeMb.toInt()} MB, MIT) for fast on-device AI stems.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        TextButton(onClick = { app.aiStems.downloadModel() }) {
+                            Text("Download $modelShort (~${aiStatus.selectedModel.sizeMb.toInt()} MB)")
+                        }
+                    }
+                }
+                aiStatus.error?.let { err ->
+                    Text(err, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                }
+                if (cachedStems != null || aiStatus.cacheBytes > 0L) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (cachedStems != null && aiStatus.separatingTrackPath == null) {
+                            TextButton(
+                                enabled = activeTrack != null,
+                                onClick = {
+                                    activeTrack?.let { t ->
+                                        app.aiStems.splitTrack(t, forceResplit = true) {
+                                            onStemMix(stemMix.copy(enabled = true, preferAi = true))
+                                        }
+                                    }
+                                }
+                            ) { Text("Re-split") }
+                        }
+                        if (aiStatus.cacheBytes > 0L) {
+                            val mb = aiStatus.cacheBytes / (1024.0 * 1024.0)
+                            TextButton(onClick = { app.aiStems.clearCache() }) {
+                                Text("Clear stem cache (%.1f MB)".format(mb))
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
     if (!stemMix.enabled) {
         Text(
-            "Isolate vocals, drums, bass, and other in real time.",
+            "Isolate vocals, drums, bass, and other with STFT HPSS DSP or on-device SCNet AI.",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = hPad

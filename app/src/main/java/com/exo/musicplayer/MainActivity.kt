@@ -778,6 +778,7 @@ private fun AppScaffold(
     val crossfade by viewModel.crossfadeSeconds.collectAsStateWithLifecycle()
     val levelling by viewModel.levelling.collectAsStateWithLifecycle()
     val sleepFade by viewModel.sleepFade.collectAsStateWithLifecycle()
+    val stemSplitterEnabled by viewModel.stemSplitterEnabled.collectAsStateWithLifecycle()
     val lyricsTerm by viewModel.lyricsTerm.collectAsStateWithLifecycle()
     val lyricsPattern by viewModel.lyricsPattern.collectAsStateWithLifecycle()
     val coverProvider by viewModel.coverProvider.collectAsStateWithLifecycle()
@@ -1976,6 +1977,7 @@ private fun AppScaffold(
                                     crossfadeSeconds = crossfade,
                                     levelling = levelling,
                                     sleepFade = sleepFade,
+                                    stemSplitterEnabled = stemSplitterEnabled,
                                     lyricsTerm = lyricsTerm,
                                     lyricsPattern = lyricsPattern,
                                     coverProvider = coverProvider,
@@ -2015,6 +2017,7 @@ private fun AppScaffold(
                                     onCrossfade = viewModel::setCrossfadeSeconds,
                                     onLevelling = viewModel::setLevelling,
                                     onSleepFade = viewModel::setSleepFade,
+                                    onStemSplitterEnabled = viewModel::setStemSplitterEnabled,
                                     onLyricsTerm = viewModel::setLyricsTerm,
                                     onLyricsPattern = viewModel::setLyricsPattern,
                                     onCoverProvider = viewModel::setCoverProvider,
@@ -2562,11 +2565,17 @@ private fun AppScaffold(
 
         trimming?.let { track ->
             val trimmer = remember { TrackTrimmer(context.applicationContext) }
+            val activeFx = audioFx
+            val hasActiveFx = !activeFx.isDefault
             TrimScreen(
                 track = track,
                 preview = recognition.preview,
                 onPausePlayer = { if (isPlaying) viewModel.togglePlayPause() },
-                onSave = { start, end -> trimmer.save(track, start, end) },
+                effectsOn = hasActiveFx,
+                effectsLabel = if (hasActiveFx) TrackTrimmer.describeFx(activeFx) else "",
+                onSave = { start, end, bake ->
+                    trimmer.save(track, start, end, fx = if (bake) activeFx else null)
+                },
                 onClose = { trimming = null }
             )
         }

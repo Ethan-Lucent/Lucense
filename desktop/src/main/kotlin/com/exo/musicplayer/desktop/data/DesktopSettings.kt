@@ -83,7 +83,7 @@ object AppDirs {
     val tools: File by lazy { File(root, "tools").also { it.mkdirs() } }
     val downloads: File by lazy { File(root, "downloads").also { it.mkdirs() } }
     val stems: File by lazy { File(root, "stems").also { it.mkdirs() } }
-    val aiSplitter: File by lazy { File(root, "ai-splitter").also { it.mkdirs() } }
+    val stemModels: File by lazy { File(root, "stem-models").also { it.mkdirs() } }
     /**
      * The database, carried over from its old name along with its journal
      * files - an orphaned -wal beside a renamed database is a corrupt database.
@@ -356,6 +356,26 @@ class DesktopSettings(
     var outputRate: Int
         get() = prefs.getInt(KEY_OUTPUT_RATE, 0)
         set(value) = prefs.putInt(KEY_OUTPUT_RATE, value)
+
+    /** Experimental opt-in flag for the Stem Splitter UI and AI engines (off by default). */
+    var stemSplitterEnabled: Boolean
+        get() = prefs.getBoolean(KEY_STEM_SPLITTER_ENABLED, false)
+        set(value) = prefs.putBoolean(KEY_STEM_SPLITTER_ENABLED, value)
+
+    /** Selected stem separation backend (AUTO, BS_ROFORMER_ONNX, SCNET_ONNX). */
+    var stemEngineMode: String
+        get() = prefs.get(KEY_STEM_ENGINE_MODE, "AUTO") ?: "AUTO"
+        set(value) = prefs.put(KEY_STEM_ENGINE_MODE, value)
+
+    /** Cache compression format for separated AI stems (OPUS default, FLAC lossless). */
+    var stemCacheFormat: String
+        get() = prefs.get(KEY_STEM_CACHE_FORMAT, "OPUS") ?: "OPUS"
+        set(value) = prefs.put(KEY_STEM_CACHE_FORMAT, value)
+
+    /** Custom directory for cached AI stems (blank means default `AppDirs.stems`). */
+    var stemCacheDir: String
+        get() = prefs.get(KEY_STEM_CACHE_DIR, "") ?: ""
+        set(value) = prefs.put(KEY_STEM_CACHE_DIR, value)
 
     var crossfadeMs: Int
         get() = prefs.getInt(KEY_CROSSFADE, 0)
@@ -731,6 +751,10 @@ class DesktopSettings(
         const val KEY_UI_SCALE = "ui_scale"
         const val KEY_CROSSFADE = "crossfade_ms"
         const val KEY_OUTPUT_RATE = "output_rate"
+        const val KEY_STEM_SPLITTER_ENABLED = "stem_splitter_enabled"
+        const val KEY_STEM_ENGINE_MODE = "stem_engine_mode"
+        const val KEY_STEM_CACHE_FORMAT = "stem_cache_format"
+        const val KEY_STEM_CACHE_DIR = "stem_cache_dir"
         const val KEY_LIBRARY_SORT = "library_sort"
         const val KEY_ALBUM_SORT = "album_sort"
         const val KEY_ARTIST_SORT = "artist_sort"

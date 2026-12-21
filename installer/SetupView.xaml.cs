@@ -3,6 +3,8 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Net.Http;
+using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -152,9 +154,19 @@ namespace LucenseSetup
                 case 0:
                 case 3010:
                     installed = Msi.FindInstalled(payload.UpgradeCode) ?? installed;
+                    var wantRoformer = DownloadRoformerModel.IsChecked == true;
+                    string modelNote = "";
+                    if (wantRoformer && !cancelled)
+                    {
+                        var dlOk = await DownloadRoformerAsync();
+                        modelNote = dlOk
+                            ? " BS-RoFormer-SW Studio AI stems are ready."
+                            : " BS-RoFormer-SW could not be downloaded right now; bundled SCNet AI stems are ready, and you can retry in Settings.";
+                    }
                     DoneTitle.Text = updating ? "Lucense is updated" : "Lucense is ready";
                     DoneText.Text = (updating ? "Everything you had is where you left it. " : "Find it in the Start menu, or open it now. ") +
-                                    (result == 3010 ? "Restart Windows when it suits you to finish putting it in place." : "");
+                                    modelNote +
+                                    (result == 3010 ? " Restart Windows when it suits you to finish putting it in place." : "");
                     OpenButton.Visibility = Visibility.Visible;
                     Show(DonePage);
                     break;
@@ -253,6 +265,64 @@ namespace LucenseSetup
             foreach (var process in open)
             {
                 try { if (!process.HasExited) process.Kill(); } catch { /* gone, or not ours to end */ }
+            }
+        }
+
+        private const string RoformerUrl = "https://huggingface.co/elicwhite/bs-roformer-sw-6stem-onnx/resolve/main/bs_roformer_sw_6stem_fp16.onnx";
+        private const string RoformerSha256 = "d3d2bac77a7023282cb5f35a5807179e34076b60589867b572275f1a8ec36444";
+        private const long RoformerSizeBytes = 352778874L;
+
+        private async Task<bool> DownloadRoformerAsync()
+        {
+            var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            var dir = Path.Combine(localAppData, "Lucense", "stem-models");
+            var target = Path.Combine(dir, "bs_roformer_sw_6stem_fp16.onnx");
+            var part = target + ".part";
+            try
+            {
+                Directory.CreateDirectory(dir);
+                if (File.Exists(target) && new FileInfo(target).Length > 100_000_000L) return true;
+                Progress(0.92, "Downloading BS-RoFormer-SW Studio AI model (~336 MB)…");
+                using (var client = new HttpClient { Timeout = TimeSpan.FromMinutes(10) })
+                using (var resp = await client.GetAsync(RoformerUrl, HttpCompletionOption.ResponseHeadersRead))
+                {
+                    resp.EnsureSuccessStatusCode();
+                    var total = resp.Content.Headers.ContentLength ?? RoformerSizeBytes;
+                    using (var src = await resp.Content.ReadAsStreamAsync())
+                    using (var dst = File.Create(part))
+                    {
+                        var buffer = new byte[65536];
+                        long readTotal = 0;
+                        int n;
+                        while ((n = await src.ReadAsync(buffer, 0, buffer.Length)) > 0)
+                        {
+                            if (cancelled) { TryDelete(part); return false; }
+                            await dst.WriteAsync(buffer, 0, n);
+                            readTotal += n;
+                            var frac = Math.Min(1.0, (double)readTotal / total);
+                            Progress(0.92 + frac * 0.07, $"Downloading BS-RoFormer-SW ({readTotal / 1048576.0:0.0} / {total / 1048576.0:0.0} MB)…");
+                        }
+                    }
+                }
+                Progress(0.99, "Verifying BS-RoFormer-SW checksum…");
+                using (var sha = SHA256.Create())
+                using (var fs = File.OpenRead(part))
+                {
+                    var hex = BitConverter.ToString(sha.ComputeHash(fs)).Replace("-", "").ToLowerInvariant();
+                    if (!string.Equals(hex, RoformerSha256, StringComparison.OrdinalIgnoreCase))
+                    {
+                        TryDelete(part);
+                        return false;
+                    }
+                }
+                if (File.Exists(target)) File.Delete(target);
+                File.Move(part, target);
+                return true;
+            }
+            catch
+            {
+                TryDelete(part);
+                return false;
             }
         }
 

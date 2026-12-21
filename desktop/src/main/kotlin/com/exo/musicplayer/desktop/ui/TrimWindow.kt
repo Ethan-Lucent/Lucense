@@ -236,12 +236,12 @@ internal fun Trimmer(controller: DesktopController, track: DesktopTrack, onClose
         else Trim.detectSilenceBounds(wave.slices.copyOf(wave.filled), lengthMs)
     }
 
+    val effectsOn = !controller.fx.isDefault || !controller.stemMix.isUnity
     var saving by remember { mutableStateOf(false) }
-    var withEffects by remember { mutableStateOf(false) }
+    var withEffects by remember(track.file) { mutableStateOf(effectsOn) }
     var saved by remember { mutableStateOf<File?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    val effectsOn = !controller.fx.isDefault
     val bakeEffects = effectsOn && withEffects
     val minGapMs = if (mode == TrimMode.KEEP) Trim.MIN_LENGTH_MS else Trim.MIN_CUT_OUT_MS
 
@@ -402,7 +402,21 @@ internal fun Trimmer(controller: DesktopController, track: DesktopTrack, onClose
         playheadMs = playhead ?: cursor,
         previewing = previewing,
         effectsOn = effectsOn,
-        effectsLabel = if (effectsOn) EffectTrim.describe(controller.fx) else "",
+        effectsLabel = if (effectsOn) {
+            val base = EffectTrim.describe(controller.fx, controller.stemMix)
+            val stemsActive = !controller.stemMix.isUnity
+            val aiReady = controller.currentTrackAiStems?.let {
+                it.trackPath == track.file.absolutePath && it.allExist && controller.stemMix.preferAi
+            } == true
+            val stemLabel = when {
+                aiReady -> "AI stems"
+                controller.aiSplitterStatus.liveNeuralActive -> "Live AI stems"
+                else -> "Mid/Side DSP"
+            }
+            if (stemsActive) "$base · $stemLabel" else base
+        } else {
+            ""
+        },
         withEffects = withEffects,
         saving = saving,
         saved = saved,
@@ -708,14 +722,21 @@ internal fun TrimPanel(
         }
 
         Spacer(Modifier.height(10.dp))
-        if (effectsOn) {
-            CheckRow(
-                label = "With the effects on now ($effectsLabel)",
-                checked = withEffects,
-                note = "Speed, pitch, reverb, EQ and the rest, exactly as you hear them. A reverb rings on past the cut."
-            ) { onWithEffects(it) }
-            Spacer(Modifier.height(6.dp))
-        }
+        CheckRow(
+            label = if (effectsOn) {
+                "With the effects on now ($effectsLabel)"
+            } else {
+                "Bake active effects & stem splitter"
+            },
+            checked = effectsOn && withEffects,
+            enabled = effectsOn,
+            note = if (effectsOn) {
+                "Speed, pitch, reverb, EQ, character FX, and stem splitter levels, exactly as you hear them. Reverb rings on past the cut."
+            } else {
+                "Turn on Effects or the Stem Splitter in the right-hand panel to bake them into the trimmed file."
+            }
+        ) { onWithEffects(it) }
+        Spacer(Modifier.height(6.dp))
         Hint(
             when {
                 bake -> "Rendered through the active effects into the original format with tags and cover. Original stays untouched."

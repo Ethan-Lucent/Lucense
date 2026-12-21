@@ -49,11 +49,12 @@ class ToneProcessor : BaseAudioProcessor() {
         val reverbEnabled: Boolean,
         val reverbDecay: Float,
         val reverbAmount: Float,
-        val stemMix: StemMixState
+        val stemMix: StemMixState,
+        val externalStemsActive: Boolean
     )
 
     private val incoming = AtomicReference<Settings?>(
-        Settings(false, FloatArray(BANDS.size), 1f, 0f, 0f, 0f, 0f, 0f, false, 0.83f, 0.4f, StemMixState())
+        Settings(false, FloatArray(BANDS.size), 1f, 0f, 0f, 0f, 0f, 0f, false, 0.83f, 0.4f, StemMixState(), false)
     )
     private var enabled = false
     private var gains = FloatArray(BANDS.size)
@@ -62,6 +63,7 @@ class ToneProcessor : BaseAudioProcessor() {
     private var reverbDecay = 0.83f
     private var reverbAmount = 0.4f
     private var stemMix = StemMixState()
+    private var externalStemsActive = false
 
     /** Distortion, lo-fi, tremolo, 8D and echo, with what each remembers between buffers. */
     private val character = CharacterFx()
@@ -96,7 +98,8 @@ class ToneProcessor : BaseAudioProcessor() {
         reverbOn: Boolean = false,
         reverbRoom: ReverbRoom = ReverbRoom.HALL,
         reverbMix: Float = 0.4f,
-        stemMix: StemMixState = StemMixState()
+        stemMix: StemMixState = StemMixState(),
+        externalStemsActive: Boolean = false
     ) {
         val decay = when (reverbRoom) {
             ReverbRoom.ROOM -> 0.55f
@@ -117,7 +120,8 @@ class ToneProcessor : BaseAudioProcessor() {
                 reverbOn,
                 decay,
                 reverbMix.coerceIn(0f, 1f),
-                stemMix
+                stemMix,
+                externalStemsActive
             )
         )
     }
@@ -179,6 +183,7 @@ class ToneProcessor : BaseAudioProcessor() {
             reverbDecay = it.reverbDecay
             reverbAmount = it.reverbAmount
             stemMix = it.stemMix
+            externalStemsActive = it.externalStemsActive
             reverb?.let { rv ->
                 rv.enabled = reverbEnabled
                 rv.decay = reverbDecay
@@ -199,7 +204,8 @@ class ToneProcessor : BaseAudioProcessor() {
 
         val output = replaceOutputBuffer(count * 2)
         val reverbActive = reverbEnabled && reverbAmount > 0.001f
-        val untouched = !enabled && abs(level - 1f) < 0.001f && !character.active && !reverbActive && stemMix.isUnity
+        val dspStemsActive = !externalStemsActive && !stemMix.isUnityFor(false)
+        val untouched = !enabled && abs(level - 1f) < 0.001f && !character.active && !reverbActive && !dspStemsActive
         if (untouched) {
             reverb?.markOff()
             if (!isFloatIn) {
@@ -235,7 +241,7 @@ class ToneProcessor : BaseAudioProcessor() {
 
     private fun process(buffer: FloatArray, count: Int) {
         var raised = false
-        if (!stemMix.isUnity) {
+        if (!externalStemsActive && !stemMix.isUnityFor(false)) {
             val splitter = stemSplitter ?: DspStemSplitter(sampleRate).also {
                 stemSplitter = it
                 stemSplitterRate = sampleRate

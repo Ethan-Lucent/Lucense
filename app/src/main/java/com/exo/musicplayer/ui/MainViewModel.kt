@@ -394,6 +394,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setLevelling(on: Boolean) = prefs.setLevelling(on)
     val sleepFade: StateFlow<Boolean> = prefs.sleepFade
     fun setSleepFade(on: Boolean) = prefs.setSleepFade(on)
+    val stemSplitterEnabled: StateFlow<Boolean> = prefs.stemSplitterEnabled
+    fun setStemSplitterEnabled(on: Boolean) {
+        prefs.setStemSplitterEnabled(on)
+        if (!on) {
+            app.aiStems.cancel()
+            app.audioFx.setStemMix(com.exo.musicplayer.data.audio.StemMixState())
+        }
+    }
 
     // ---- Search ---------------------------------------------------------------
 
@@ -1323,13 +1331,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setLyricsSpeed(speed: Float) {
         val id = currentTrackId.value ?: return
-        val clamped = LrcParser.clampSpeed(speed)
-        val rounded = kotlin.math.round(clamped * 100f) / 100f
-        val finalSpeed = if (kotlin.math.abs(rounded - LrcParser.DEFAULT_SPEED) < 0.015f) {
-            LrcParser.DEFAULT_SPEED
-        } else {
-            rounded
-        }
+        val finalSpeed = LrcParser.roundSpeed(speed)
         _lyricsSpeed.value = finalSpeed
         lyricsSpeeds.edit().apply {
             if (finalSpeed == LrcParser.DEFAULT_SPEED) remove(id.toString()) else putFloat(id.toString(), finalSpeed)
