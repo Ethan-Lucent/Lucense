@@ -1304,25 +1304,56 @@ private fun StemSplitterSettings(controller: DesktopController, onChooseFolder: 
                 }
             }
         }
-        if (hw != null && !hw.hasGpuAccelerator && hw.gpuName != null) {
+        val gpuCardShownError = if (hw != null && !hw.hasGpuAccelerator && hw.gpuName != null) {
+            val gpuErr = hw.gpuError?.takeIf { it.isNotBlank() }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(
-                        "NVIDIA GPU detected (${hw.gpuName}) — CUDA runtime not active",
+                        if (hw.gpuRuntimeInstalled) {
+                            "NVIDIA GPU detected (${hw.gpuName}) — CUDA runtime downloaded, not active"
+                        } else {
+                            "NVIDIA GPU detected (${hw.gpuName}) — CUDA runtime not active"
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = Palette.Text
                     )
-                    Text(
-                        "Install ONNX CUDA runtime (or `onnxruntime-opt-cuda` on Arch Linux) for much faster stem separation.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Palette.TextDim
-                    )
+                    if (gpuErr != null) {
+                        Text(
+                            gpuErr,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    } else {
+                        Text(
+                            when {
+                                hw.gpuRuntimeInstalled && !hw.gpuDepsInstalled ->
+                                    "Download matched CUDA 12.9 + cuDNN 9.29 DLLs (~1.5 GB, no manual toolkit needed)."
+                                hw.gpuRuntimeInstalled ->
+                                    "CUDA Toolkit 12.8+ / 13.x and cuDNN 9 are required to activate GPU stems."
+                                com.exo.musicplayer.desktop.system.Platform.isWindows ->
+                                    "Auto-downloads ONNX CUDA + CUDA 12.9 + cuDNN 9 (~1.9 GB, no manual toolkit needed) for much faster stem separation."
+                                else ->
+                                    "Install ONNX CUDA runtime (or `onnxruntime-opt-cuda` on Arch Linux) for much faster stem separation."
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Palette.TextDim
+                        )
+                    }
                 }
                 Spacer(Modifier.width(8.dp))
-                if (status.installingGpuRuntime) {
-                    GhostButton("Cancel") { controller.cancelAiSplitter() }
-                } else {
-                    GhostButton("Enable GPU (CUDA)") { controller.installGpuRuntime() }
+                when {
+                    status.installingGpuRuntime ->
+                        GhostButton("Cancel") { controller.cancelAiSplitter() }
+                    hw.gpuRuntimeInstalled && !hw.gpuDepsInstalled -> Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        GhostButton("Install CUDA + cuDNN 9") { controller.installGpuRuntime(forceReinstall = false) }
+                        GhostButton("Retry GPU probe") { controller.retryGpuProbe() }
+                    }
+                    hw.gpuRuntimeInstalled -> Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        GhostButton("Retry GPU probe") { controller.retryGpuProbe() }
+                        GhostButton("Reinstall") { controller.installGpuRuntime(forceReinstall = true) }
+                    }
+                    else ->
+                        GhostButton("Enable GPU (CUDA)") { controller.installGpuRuntime(forceReinstall = false) }
                 }
             }
             if (status.installingGpuRuntime) {
@@ -1338,6 +1369,9 @@ private fun StemSplitterSettings(controller: DesktopController, onChooseFolder: 
                     trackColor = Palette.Line
                 )
             }
+            hw.gpuError
+        } else {
+            null
         }
         if (status.downloadingModel != null) {
             Text(
@@ -1364,7 +1398,7 @@ private fun StemSplitterSettings(controller: DesktopController, onChooseFolder: 
                 GhostButton("Clear cache") { controller.clearStemCache() }
             }
         }
-        status.error?.let { err ->
+        status.error?.takeIf { it != gpuCardShownError }?.let { err ->
             Text(err, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
         }
     }

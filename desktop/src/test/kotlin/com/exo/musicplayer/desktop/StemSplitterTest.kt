@@ -868,4 +868,137 @@ class StemSplitterTest {
             root.deleteRecursively()
         }
     }
+
+    @Test
+    fun windowsCudaDiscoveryPrefersNewestMatchingMajorAndCudnn9Subdirs() {
+        val root = Files.createTempDirectory("lucense-win-cuda-discovery").toFile()
+        try {
+            val cuda126 = File(root, "NVIDIA GPU Computing Toolkit/CUDA/v12.6/bin").apply { mkdirs() }
+            val cuda128 = File(root, "NVIDIA GPU Computing Toolkit/CUDA/v12.8/bin").apply { mkdirs() }
+            val cuda130 = File(root, "NVIDIA GPU Computing Toolkit/CUDA/v13.0/bin").apply { mkdirs() }
+            val cudnnOld12 = File(root, "NVIDIA/CUDNN/v9.5.1/bin/12.6").apply { mkdirs() }
+            val cudnnNew12 = File(root, "NVIDIA/CUDNN/v9.8.0/bin/12.8").apply { mkdirs() }
+            val cudnnNew13 = File(root, "NVIDIA/CUDNN/v9.8.0/bin/13.0").apply { mkdirs() }
+            val cudnnFlat = File(root, "NVIDIA/CUDNN/v9.1.0/bin").apply { mkdirs() }
+            File(cudnnFlat, "cudnn64_9.dll").writeBytes(ByteArray(1))
+
+            val found = OnnxGpuRuntime.discoverWindowsCudaAndCudnnDirs(
+                cudaPathEnv = cuda126.parentFile.absolutePath,
+                programFilesDir = root,
+                preferredCudaMajor = 12
+            )
+            assertEquals(
+                listOf(cuda128, cuda126, cuda130, cudnnNew12, cudnnNew13, cudnnOld12, cudnnFlat)
+                    .map { it.canonicalPath },
+                found.map { it.canonicalPath }
+            )
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun windowsCudaErrorFormatterDiagnosesError127AndMissingDependencies() {
+        val root = Files.createTempDirectory("lucense-win-cuda-diag").toFile()
+        try {
+            val cuda126Bin = File(root, "CUDA/v12.6/bin").apply { mkdirs() }
+            val cudnnBin = File(root, "CUDNN/v9.8/bin/12.8").apply { mkdirs() }
+            File(cuda126Bin, "cudart64_12.dll").writeBytes(ByteArray(1))
+
+            // Exact user laptop scenario: Error 127 + CUDA 12.6 + missing cudnn64_9.dll.
+            val err127 = "CUDA: Error code - ORT_FAIL - message: N:\\_work\\1\\s\\onnxruntime\\core\\session\\provider_bridge_ort.cc:2059 " +
+                "(Error 127: \"The specified procedure could not be found.\")"
+            val msg127 = OnnxGpuRuntime.formatWindowsCudaError(
+                rawGpuError = err127,
+                cudaMajor = 12,
+                searchDirs = listOf(cuda126Bin),
+                cudaPathEnv = """C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.6""",
+                pathEnv = ""
+            )
+            assertNotNull(msg127)
+            assertTrue(msg127.contains("Error 127"), "Expected Error 127: $msg127")
+            assertTrue(msg127.contains("CUDA 12.6"), "Expected CUDA 12.6: $msg127")
+            assertTrue(msg127.contains("cudnn64_9.dll"), "Expected missing cudnn64_9.dll: $msg127")
+
+            // Missing cuDNN 9 only (non-127).
+            val msgCudnn = OnnxGpuRuntime.formatWindowsCudaError(
+                rawGpuError = null,
+                cudaMajor = 12,
+                searchDirs = listOf(cuda126Bin),
+                cudaPathEnv = "",
+                pathEnv = ""
+            )
+            assertNotNull(msgCudnn)
+            assertTrue(msgCudnn.contains("cudnn64_9.dll"), "Expected missing cudnn64_9.dll: $msgCudnn")
+
+            // Missing CUDA Toolkit only.
+            val msgCudart = OnnxGpuRuntime.formatWindowsCudaError(
+                rawGpuError = null,
+                cudaMajor = 12,
+                searchDirs = listOf(cudnnBin.also { File(it, "cudnn64_9.dll").writeBytes(ByteArray(1)) }),
+                cudaPathEnv = "",
+                pathEnv = ""
+            )
+            assertNotNull(msgCudart)
+            assertTrue(msgCudart.contains("cudart64_12.dll"), "Expected missing cudart64_12.dll: $msgCudart")
+
+            // Both DLLs present: falls back to cleaned raw error or null.
+            assertNull(
+                OnnxGpuRuntime.formatWindowsCudaError(
+                    rawGpuError = null,
+                    cudaMajor = 12,
+                    searchDirs = listOf(cuda126Bin, cudnnBin),
+                    cudaPathEnv = "",
+                    pathEnv = ""
+                )
+            )
+            val cleaned = OnnxGpuRuntime.formatWindowsCudaError(
+                rawGpuError = "CUDA: N:\\_work\\1\\s\\foo.cc:42 failed init",
+                cudaMajor = 12,
+                searchDirs = listOf(cuda126Bin, cudnnBin),
+                cudaPathEnv = "",
+                pathEnv = ""
+            )
+            assertEquals("failed init", cleaned)
+
+            // StemHardwareInfo preserves gpuRuntimeInstalled and gpuError.
+            val info = com.exo.musicplayer.data.audio.StemHardwareInfo(
+                hasGpuAccelerator = false,
+                acceleratorLabel = "CPU (8t)",
+                recommendedModel = OnnxStemModel.SCNET_BASE,
+                gpuName = "NVIDIA RTX 4060 Laptop GPU",
+                gpuRuntimeInstalled = true,
+                gpuError = msg127
+            )
+            assertTrue(info.gpuRuntimeInstalled)
+            assertEquals(msg127, info.gpuError)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun windowsCuda12WheelManifestAndBundledLibCheckAreValid() {
+        val wheels = OnnxGpuRuntime.WINDOWS_CUDA12_WHEELS
+        assertEquals(7, wheels.size)
+        val hexRegex = Regex("""^[0-9a-f]{64}$""")
+        for (w in wheels) {
+            assertTrue(w.url.startsWith("https://files.pythonhosted.org/"), "Unexpected URL: ${w.url}")
+            assertTrue(w.sizeBytes > 1_000_000L, "Unexpected size for ${w.label}: ${w.sizeBytes}")
+            assertTrue(hexRegex.matches(w.sha256), "Invalid SHA-256 for ${w.label}: ${w.sha256}")
+            assertTrue(w.markerDll.endsWith(".dll"), "Invalid marker DLL: ${w.markerDll}")
+        }
+
+        val root = Files.createTempDirectory("lucense-win-cuda-wheels").toFile()
+        try {
+            assertFalse(OnnxGpuRuntime.hasBundledWindowsCudaLibs(root))
+            for ((idx, w) in wheels.withIndex()) {
+                File(root, w.markerDll).writeBytes(ByteArray(1))
+                val expectComplete = idx == wheels.lastIndex
+                assertEquals(expectComplete, OnnxGpuRuntime.hasBundledWindowsCudaLibs(root))
+            }
+        } finally {
+            root.deleteRecursively()
+        }
+    }
 }

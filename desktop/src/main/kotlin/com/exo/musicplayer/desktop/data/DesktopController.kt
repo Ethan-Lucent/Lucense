@@ -1255,7 +1255,25 @@ class DesktopController(parent: CoroutineScope) {
         }
     }
 
-    fun installGpuRuntime() {
+    fun retryGpuProbe() {
+        if (aiSplitterJob?.isActive == true) return
+        scope.launch {
+            io {
+                aiSeparator.onnx.shutdown()
+                StemHardwareProbe.clearCache()
+            }
+            val hw = io { StemHardwareProbe.detect() }
+            aiSplitterStatus = aiSplitterStatus.copy(
+                error = if (hw.hasGpuAccelerator) null else hw.gpuError
+            )
+            if (hw.hasGpuAccelerator) {
+                dropNote = "GPU acceleration active (${hw.acceleratorLabel})."
+            }
+            refreshAiSplitterStatus()
+        }
+    }
+
+    fun installGpuRuntime(forceReinstall: Boolean = false) {
         if (aiSplitterJob?.isActive == true) return
         aiSplitterStatus = aiSplitterStatus.copy(
             installingGpuRuntime = true,
@@ -1265,7 +1283,8 @@ class DesktopController(parent: CoroutineScope) {
         )
         aiSplitterJob = scope.launch {
             val res = io {
-                aiSeparator.onnx.downloadGpuRuntime { pct, msg ->
+                aiSeparator.onnx.shutdown()
+                aiSeparator.onnx.downloadGpuRuntime(forceReinstall = forceReinstall) { pct, msg ->
                     scope.launch {
                         if (aiSplitterStatus.installingGpuRuntime) {
                             aiSplitterStatus = aiSplitterStatus.copy(
@@ -1276,14 +1295,25 @@ class DesktopController(parent: CoroutineScope) {
                     }
                 }
             }
-            StemHardwareProbe.clearCache()
+            val hw = io {
+                StemHardwareProbe.clearCache()
+                StemHardwareProbe.detect()
+            }
+            val errorMsg = when {
+                res.isFailure -> res.exceptionOrNull()?.message
+                hw.hasGpuAccelerator -> null
+                else -> hw.gpuError ?: "CUDA runtime downloaded, but GPU failed to activate."
+            }
             aiSplitterStatus = aiSplitterStatus.copy(
                 installingGpuRuntime = false,
                 downloadProgress = 0f,
                 stageMessage = "",
-                error = res.exceptionOrNull()?.message
+                error = errorMsg
             )
-            if (res.isSuccess) dropNote = "CUDA GPU runtime installed."
+            when {
+                res.isSuccess && hw.hasGpuAccelerator -> dropNote = "CUDA GPU runtime enabled (${hw.acceleratorLabel})."
+                res.isSuccess -> dropNote = "CUDA runtime downloaded, but GPU could not activate."
+            }
             refreshAiSplitterStatus()
         }
     }

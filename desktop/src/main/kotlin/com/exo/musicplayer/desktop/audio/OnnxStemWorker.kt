@@ -44,6 +44,79 @@ import kotlin.system.exitProcess
  */
 object OnnxGpuRuntime {
 
+    /** Verified official NVIDIA PyPI Windows x64 wheels matching ONNX Runtime 1.32.0 CUDA 12. */
+    internal data class WindowsCudaWheel(
+        val label: String,
+        val markerDll: String,
+        val url: String,
+        val sizeBytes: Long,
+        val sha256: String
+    )
+
+    internal val WINDOWS_CUDA12_WHEELS: List<WindowsCudaWheel> = listOf(
+        WindowsCudaWheel(
+            label = "CUDA Runtime 12.9",
+            markerDll = "cudart64_12.dll",
+            url = "https://files.pythonhosted.org/packages/59/df/e7c3a360be4f7b93cee39271b792669baeb3846c58a4df6dfcf187a7ffab/nvidia_cuda_runtime_cu12-12.9.79-py3-none-win_amd64.whl",
+            sizeBytes = 3_591_604L,
+            sha256 = "8e018af8fa02363876860388bd10ccb89eb9ab8fb0aa749aaf58430a9f7c4891"
+        ),
+        WindowsCudaWheel(
+            label = "CUDA NVRTC 12.9",
+            markerDll = "nvrtc64_120_0.dll",
+            url = "https://files.pythonhosted.org/packages/52/de/823919be3b9d0ccbf1f784035423c5f18f4267fb0123558d58b813c6ec86/nvidia_cuda_nvrtc_cu12-12.9.86-py3-none-win_amd64.whl",
+            sizeBytes = 76_408_187L,
+            sha256 = "72972ebdcf504d69462d3bcd67e7b81edd25d0fb85a2c46d3ea3517666636349"
+        ),
+        WindowsCudaWheel(
+            label = "CUDA nvJitLink 12.9",
+            markerDll = "nvJitLink_120_0.dll",
+            url = "https://files.pythonhosted.org/packages/dd/7e/2eecb277d8a98184d881fb98a738363fd4f14577a4d2d7f8264266e82623/nvidia_nvjitlink_cu12-12.9.86-py3-none-win_amd64.whl",
+            sizeBytes = 35_584_936L,
+            sha256 = "cc6fcec260ca843c10e34c936921a1c426b351753587fdd638e8cff7b16bb9db"
+        ),
+        WindowsCudaWheel(
+            label = "cuBLAS 12.9",
+            markerDll = "cublasLt64_12.dll",
+            url = "https://files.pythonhosted.org/packages/20/e2/fc9a0e985249d873150276d5afb02e39a66817fedbf1a385724393e505ed/nvidia_cublas_cu12-12.9.2.10-py3-none-win_amd64.whl",
+            sizeBytes = 553_162_896L,
+            sha256 = "623f43027d40d44ceadf0043f002bd25cf353e8f13ce90b9a87057019f560661"
+        ),
+        WindowsCudaWheel(
+            label = "cuFFT 11.4",
+            markerDll = "cufft64_11.dll",
+            url = "https://files.pythonhosted.org/packages/20/ee/29955203338515b940bd4f60ffdbc073428f25ef9bfbce44c9a066aedc5c/nvidia_cufft_cu12-11.4.1.4-py3-none-win_amd64.whl",
+            sizeBytes = 200_067_309L,
+            sha256 = "8e5bfaac795e93f80611f807d42844e8e27e340e0cde270dcb6c65386d795b80"
+        ),
+        WindowsCudaWheel(
+            label = "cuRAND 10.3",
+            markerDll = "curand64_10.dll",
+            url = "https://files.pythonhosted.org/packages/e5/98/1bd66fd09cbe1a5920cb36ba87029d511db7cca93979e635fd431ad3b6c0/nvidia_curand_cu12-10.3.10.19-py3-none-win_amd64.whl",
+            sizeBytes = 68_774_847L,
+            sha256 = "e8129e6ac40dc123bd948e33d3e11b4aa617d87a583fa2f21b3210e90c743cde"
+        ),
+        WindowsCudaWheel(
+            label = "cuDNN 9.29",
+            markerDll = "cudnn64_9.dll",
+            url = "https://files.pythonhosted.org/packages/3e/fe/ed733d2337cdde5af83f6520778c90d5fe6bd5e5cbca16e368e8392ae5f8/nvidia_cudnn_cu12-9.29.0.40-py3-none-win_amd64.whl",
+            sizeBytes = 698_319_054L,
+            sha256 = "69e3b98a4307d9981cdb9503e252a9c7d1d760ded838b5728db98b714ba97088"
+        )
+    )
+
+    internal const val WINDOWS_CUDA12_MIN_PROVIDER_BYTES = 380_000_000L
+    internal const val WINDOWS_CUDA_BUNDLE_TAG = "ort-1.32.0-cuda12.9-cudnn9.29"
+
+    /** True when every pinned Windows CUDA 12.9 / cuDNN 9.29 marker DLL exists in [libDir]. */
+    internal fun hasBundledWindowsCudaLibs(libDir: File = File(runtimeRoot, "lib")): Boolean {
+        if (!libDir.isDirectory) return false
+        return WINDOWS_CUDA12_WHEELS.all { wheel ->
+            val f = File(libDir, wheel.markerDll)
+            f.isFile && f.length() > 0L
+        }
+    }
+
     val runtimeRoot: File
         get() = File(AppDirs.root, "stem-runtime")
 
@@ -94,11 +167,177 @@ object OnnxGpuRuntime {
                 candidates.firstOrNull { dir ->
                     dir.isDirectory &&
                         File(dir, "onnxruntime.dll").exists() &&
-                        (File(dir, "onnxruntime_providers_cuda.dll").exists() ||
-                            File(dir, "onnxruntime_providers_shared.dll").exists())
+                        File(dir, "onnxruntime_providers_cuda.dll").exists()
                 }
             }
             else -> null
+        }
+    }
+
+    private fun parseVersionTuple(name: String): List<Int> =
+        Regex("""\d+""").findAll(name).mapNotNull { it.value.toIntOrNull() }.toList()
+
+    private fun compareVersionsDesc(a: String, b: String): Int {
+        val av = parseVersionTuple(a)
+        val bv = parseVersionTuple(b)
+        val maxLen = maxOf(av.size, bv.size)
+        for (i in 0 until maxLen) {
+            val ai = av.getOrElse(i) { 0 }
+            val bi = bv.getOrElse(i) { 0 }
+            if (ai != bi) return bi.compareTo(ai)
+        }
+        return b.compareTo(a, ignoreCase = true)
+    }
+
+    private fun dirContainsDll(dir: File, targetLower: String): Boolean {
+        if (!dir.isDirectory) return false
+        return dir.listFiles()?.any { it.isFile && it.name.equals(targetLower, ignoreCase = true) } == true
+    }
+
+    private fun dirContainsAnyCudnnDll(dir: File): Boolean {
+        if (!dir.isDirectory) return false
+        return dir.listFiles()?.any {
+            it.isFile && it.name.startsWith("cudnn", ignoreCase = true) && it.name.endsWith(".dll", ignoreCase = true)
+        } == true
+    }
+
+    /**
+     * Discovers installed Windows CUDA Toolkit and cuDNN 9 binary directories so the isolated
+     * ONNX worker can locate `cudart64_*.dll`, `cublasLt64_*.dll`, and `cudnn64_9.dll` even
+     * when `%CUDA_PATH%` points at an older minor release or cuDNN 9 isn't on global `PATH`.
+     */
+    internal fun discoverWindowsCudaAndCudnnDirs(
+        cudaPathEnv: String? = System.getenv("CUDA_PATH"),
+        programFilesDir: File = File(
+            System.getenv("ProgramFiles")?.takeIf { it.isNotBlank() } ?: """C:\Program Files"""
+        ),
+        preferredCudaMajor: Int? = null
+    ): List<File> {
+        val effectiveMajor = preferredCudaMajor
+            ?: Regex("""v(\d+)\.""").find(cudaPathEnv.orEmpty())?.groupValues?.get(1)?.toIntOrNull()
+        val seen = LinkedHashSet<String>()
+        val result = ArrayList<File>()
+        fun addIfDir(dir: File) {
+            if (!dir.isDirectory) return
+            val key = runCatching { dir.canonicalPath }.getOrDefault(dir.absolutePath).lowercase()
+            if (seen.add(key)) result.add(dir)
+        }
+
+        // 1. Prefer newest matching CUDA major under Program Files (e.g. v12.8 ahead of older CUDA_PATH v12.6).
+        val cudaRoot = File(programFilesDir, "NVIDIA GPU Computing Toolkit/CUDA")
+        val cudaVersionDirs = cudaRoot.listFiles()
+            ?.filter { it.isDirectory && it.name.startsWith("v", ignoreCase = true) }
+            .orEmpty()
+            .sortedWith { a, b -> compareVersionsDesc(a.name, b.name) }
+
+        val matchingCuda = if (effectiveMajor != null) {
+            cudaVersionDirs.filter { parseVersionTuple(it.name).firstOrNull() == effectiveMajor }
+        } else {
+            emptyList()
+        }
+        val otherCuda = cudaVersionDirs.filterNot { it in matchingCuda }
+        for (verDir in matchingCuda) {
+            addIfDir(File(verDir, "bin"))
+            addIfDir(File(verDir, "bin/x64"))
+        }
+
+        // 2. Explicit CUDA_PATH fallback / secondary entry.
+        cudaPathEnv?.takeIf { it.isNotBlank() }?.let { raw ->
+            val root = File(raw)
+            addIfDir(File(root, "bin"))
+            addIfDir(File(root, "bin/x64"))
+        }
+
+        // 3. Any other installed CUDA toolkit versions.
+        for (verDir in otherCuda) {
+            addIfDir(File(verDir, "bin"))
+            addIfDir(File(verDir, "bin/x64"))
+        }
+
+        // 4. NVIDIA cuDNN 9 (default installer puts DLLs in C:\Program Files\NVIDIA\CUDNN\v9.x\bin\12.x).
+        val cudnnRoot = File(programFilesDir, "NVIDIA/CUDNN")
+        val cudnnVersionDirs = cudnnRoot.listFiles()
+            ?.filter { it.isDirectory && it.name.startsWith("v9", ignoreCase = true) }
+            .orEmpty()
+            .sortedWith { a, b -> compareVersionsDesc(a.name, b.name) }
+
+        for (verDir in cudnnVersionDirs) {
+            val binDir = File(verDir, "bin")
+            if (!binDir.isDirectory) continue
+            val subDirs = binDir.listFiles()
+                ?.filter { it.isDirectory }
+                .orEmpty()
+                .sortedWith { a, b -> compareVersionsDesc(a.name, b.name) }
+            val matchingSub = if (effectiveMajor != null) {
+                subDirs.filter { parseVersionTuple(it.name).firstOrNull() == effectiveMajor }
+            } else {
+                emptyList()
+            }
+            val otherSub = subDirs.filter { sub ->
+                sub !in matchingSub && parseVersionTuple(sub.name).firstOrNull() in setOf(12, 13)
+            }
+            for (sub in matchingSub) addIfDir(sub)
+            for (sub in otherSub) addIfDir(sub)
+            if (dirContainsAnyCudnnDll(binDir)) addIfDir(binDir)
+            val x64Dir = File(binDir, "x64")
+            if (dirContainsAnyCudnnDll(x64Dir)) addIfDir(x64Dir)
+        }
+        return result
+    }
+
+    /**
+     * Produces a clear, actionable Windows CUDA error message covering Error 127 version
+     * mismatches (e.g. CUDA 12.6 vs ORT 1.32 CUDA 12.8+) and missing `cudart64_*.dll` /
+     * `cudnn64_9.dll` dependencies.
+     */
+    internal fun formatWindowsCudaError(
+        rawGpuError: String?,
+        cudaMajor: Int,
+        searchDirs: List<File>,
+        cudaPathEnv: String? = System.getenv("CUDA_PATH"),
+        pathEnv: String? = System.getenv("PATH")
+    ): String? {
+        val candidateDirs = LinkedHashSet<File>()
+        candidateDirs.addAll(searchDirs)
+        if (!pathEnv.isNullOrBlank()) {
+            val parts = pathEnv.split(File.pathSeparatorChar, ';')
+            for (p in parts) {
+                val trimmed = p.trim()
+                if (trimmed.isNotEmpty()) candidateDirs.add(File(trimmed))
+            }
+        }
+        val cudartName = "cudart64_${cudaMajor}.dll"
+        val cudnnName = "cudnn64_9.dll"
+        val hasCudart = candidateDirs.any { dirContainsDll(it, cudartName) }
+        val hasCudnn = candidateDirs.any { dirContainsDll(it, cudnnName) }
+        val installedVer = Regex("""v(\d+\.\d+)""").find(cudaPathEnv.orEmpty())?.groupValues?.get(1)
+        val cleanedRaw = rawGpuError
+            ?.replace(Regex("""^CUDA:\s*""", RegexOption.IGNORE_CASE), "")
+            ?.replace(Regex("""[A-Za-z]:\\_work\\[^\s]+:\d+\s+"""), "")
+            ?.trim()
+            ?.takeIf { it.isNotBlank() }
+
+        val isError127 = rawGpuError != null && (
+            rawGpuError.contains("Error 127", ignoreCase = true) ||
+                rawGpuError.contains("specified procedure could not be found", ignoreCase = true)
+            )
+        return when {
+            isError127 -> {
+                val verLabel = installedVer?.let { "CUDA $it" } ?: "installed CUDA $cudaMajor"
+                val cudnnNote = if (!hasCudnn) "; $cudnnName is also missing" else ""
+                "CUDA DLL version mismatch (Error 127): $verLabel is too old for ONNX Runtime 1.32 " +
+                    "(needs CUDA 12.8+ / 13.x and cuDNN 9)$cudnnNote. Update CUDA Toolkit + cuDNN 9, then click Retry GPU probe."
+            }
+            !hasCudart && !hasCudnn ->
+                "NVIDIA CUDA Toolkit $cudaMajor ($cudartName) and cuDNN 9 ($cudnnName) were not found. " +
+                    "Install CUDA 12.8+ / 13.x and cuDNN 9, then click Retry GPU probe."
+            !hasCudnn ->
+                "NVIDIA cuDNN 9 ($cudnnName) was not found. Install cuDNN 9 for CUDA $cudaMajor " +
+                    "(or copy its bin DLLs into CUDA_PATH\\bin), then click Retry GPU probe."
+            !hasCudart ->
+                "NVIDIA CUDA Toolkit $cudaMajor ($cudartName) was not found. " +
+                    "Install CUDA Toolkit $cudaMajor (12.8+ for CUDA 12), then click Retry GPU probe."
+            else -> cleanedRaw
         }
     }
 
@@ -142,14 +381,11 @@ object OnnxGpuRuntime {
                 val entries = sourceDir.listFiles().orEmpty()
                 val wanted = entries.filter { f ->
                     val n = f.name.lowercase()
-                    n.startsWith("onnxruntime") && n.endsWith(".dll") && !n.contains("4j_jni")
+                    f.isFile && n.endsWith(".dll") && !n.contains("4j_jni")
                 }
                 if (wanted.none { it.name.equals("onnxruntime.dll", ignoreCase = true) }) return null
                 for (src in wanted) {
-                    val dst = File(shimDir, src.name)
-                    if (!dst.exists() || dst.length() != src.length() || dst.lastModified() < src.lastModified()) {
-                        Files.copy(src.toPath(), dst.toPath(), StandardCopyOption.REPLACE_EXISTING)
-                    }
+                    ensureHardLinkOrCopy(File(shimDir, src.name), src)
                 }
                 extractJniIfNeeded(shimDir, "/ai/onnxruntime/native/$platArch/onnxruntime4j_jni.dll", "onnxruntime4j_jni.dll")
             } else {
@@ -159,6 +395,18 @@ object OnnxGpuRuntime {
         }.getOrElse { err ->
             System.err.println("Lucense [onnx-gpu]: failed to stage GPU runtime shim: ${err.message}")
             null
+        }
+    }
+
+    private fun ensureHardLinkOrCopy(dst: File, src: File) {
+        if (dst.exists() && runCatching { Files.isSameFile(dst.toPath(), src.toPath()) }.getOrDefault(false)) {
+            return
+        }
+        runCatching { Files.deleteIfExists(dst.toPath()) }
+        try {
+            Files.createLink(dst.toPath(), src.toPath())
+        } catch (_: Throwable) {
+            Files.copy(src.toPath(), dst.toPath(), StandardCopyOption.REPLACE_EXISTING)
         }
     }
 
@@ -414,12 +662,13 @@ object OnnxStemWorker {
             }
         } else if (!cpuOnly && Platform.isWindows) {
             val shim = runCatching { OnnxGpuRuntime.prepareNativeShim() }.getOrNull()
+            val libDir = File(OnnxGpuRuntime.runtimeRoot, "lib")
+            val cudaMajor = StemHardwareProbe.detectCudaMajorVersion()
             val extra = buildList {
                 if (shim != null && shim.isDirectory) add(shim.absolutePath)
-                System.getenv("CUDA_PATH")?.takeIf { it.isNotBlank() }?.let { cudaRoot ->
-                    val bin = File(cudaRoot, "bin")
-                    if (bin.isDirectory) add(bin.absolutePath)
-                }
+                if (libDir.isDirectory) add(libDir.absolutePath)
+                OnnxGpuRuntime.discoverWindowsCudaAndCudnnDirs(preferredCudaMajor = cudaMajor)
+                    .forEach { add(it.absolutePath) }
             }
             if (extra.isNotEmpty()) {
                 val pathKey = env.keys.firstOrNull { it.equals("PATH", ignoreCase = true) } ?: "PATH"
@@ -475,6 +724,8 @@ object OnnxStemWorker {
                                 verified.remove(OrtProvider.CUDA)
                                 println("GPU_ERROR=CUDA: ${err.message ?: err.javaClass.simpleName}")
                             }
+                        } else if (OnnxGpuRuntime.detectNativeDir() != null) {
+                            println("GPU_ERROR=CUDA: ONNX CUDA provider DLL was found on disk but could not be registered by ONNX Runtime.")
                         }
                         if (OrtProvider.ROCM in verified) {
                             runCatching {
