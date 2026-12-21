@@ -179,7 +179,10 @@ data class StemHardwareInfo(
     val hasGpuAccelerator: Boolean,
     val acceleratorLabel: String,
     val recommendedModel: OnnxStemModel,
-    val gpuName: String? = null
+    val gpuName: String? = null,
+    val gpuRuntimeInstalled: Boolean = false,
+    val gpuDepsInstalled: Boolean = false,
+    val gpuError: String? = null
 )
 
 /**

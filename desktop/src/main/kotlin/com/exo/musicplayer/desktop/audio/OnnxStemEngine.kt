@@ -63,6 +63,11 @@ object StemHardwareProbe {
 
     private fun cpuThreads(): Int = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 8)
 
+    private data class ProbeResult(
+        val providers: Set<OrtProvider>,
+        val gpuError: String?
+    )
+
     private fun probeInternal(): StemHardwareInfo {
         if (!OnnxGpuRuntime.hasNativeRuntime()) {
             return StemHardwareInfo(
@@ -71,8 +76,11 @@ object StemHardwareProbe {
                 recommendedModel = OnnxStemModel.SCNET_BASE
             )
         }
-        val providers = probeProvidersViaWorker()
+        val probe = probeProvidersViaWorker()
+        val providers = probe.providers
         val gpuName = detectDiscreteGpuName()
+        val runtimeInstalled = OnnxGpuRuntime.detectNativeDir() != null
+        val depsInstalled = if (Platform.isWindows) OnnxGpuRuntime.hasBundledWindowsCudaLibs() else runtimeInstalled
         val hasCuda = OrtProvider.CUDA in providers
         val hasRocm = OrtProvider.ROCM in providers
         val hasDml = OrtProvider.DIRECT_ML in providers
@@ -85,45 +93,84 @@ object StemHardwareProbe {
                 hasGpuAccelerator = true,
                 acceleratorLabel = gpuName?.let { "CUDA · $it" } ?: "CUDA GPU",
                 recommendedModel = OnnxStemModel.SCNET_BASE,
-                gpuName = gpuName
+                gpuName = gpuName,
+                gpuRuntimeInstalled = runtimeInstalled,
+                gpuDepsInstalled = depsInstalled
             )
             hasRocm -> StemHardwareInfo(
                 hasGpuAccelerator = true,
                 acceleratorLabel = gpuName?.let { "ROCm · $it" } ?: "ROCm GPU",
                 recommendedModel = OnnxStemModel.SCNET_BASE,
-                gpuName = gpuName
+                gpuName = gpuName,
+                gpuRuntimeInstalled = runtimeInstalled,
+                gpuDepsInstalled = depsInstalled
             )
             hasDml -> StemHardwareInfo(
                 hasGpuAccelerator = true,
                 acceleratorLabel = gpuName?.let { "DirectML · $it" } ?: "DirectML GPU",
                 recommendedModel = OnnxStemModel.SCNET_BASE,
-                gpuName = gpuName
+                gpuName = gpuName,
+                gpuRuntimeInstalled = runtimeInstalled,
+                gpuDepsInstalled = depsInstalled
             )
             hasCoreMl && isAppleSilicon() -> StemHardwareInfo(
                 hasGpuAccelerator = true,
                 acceleratorLabel = "CoreML · Apple Silicon",
                 recommendedModel = OnnxStemModel.SCNET_BASE,
-                gpuName = "Apple Silicon"
+                gpuName = "Apple Silicon",
+                gpuRuntimeInstalled = runtimeInstalled,
+                gpuDepsInstalled = depsInstalled
             )
             else -> {
                 val hint = if (gpuName != null) "CPU (${cpuThreads()}t) · GPU EP unavailable" else "CPU (${cpuThreads()}t)"
+                val resolvedError = if (gpuName != null && runtimeInstalled) {
+                    if (Platform.isWindows) {
+                        val libDir = File(OnnxGpuRuntime.runtimeRoot, "lib")
+                        val cudaProvider = File(libDir, "onnxruntime_providers_cuda.dll")
+                        val cudaMajor = if (cudaProvider.length() > OnnxGpuRuntime.WINDOWS_CUDA12_MIN_PROVIDER_BYTES) {
+                            12
+                        } else {
+                            detectCudaMajorVersion() ?: 12
+                        }
+                        val searchDirs = buildList {
+                            if (libDir.isDirectory) add(libDir)
+                            addAll(OnnxGpuRuntime.discoverWindowsCudaAndCudnnDirs(preferredCudaMajor = cudaMajor))
+                        }
+                        OnnxGpuRuntime.formatWindowsCudaError(probe.gpuError, cudaMajor, searchDirs)
+                            ?: "CUDA runtime is downloaded, but GPU initialization failed."
+                    } else {
+                        probe.gpuError?.removePrefix("CUDA: ")?.trim()?.takeIf { it.isNotBlank() }
+                            ?: "CUDA runtime is downloaded, but GPU initialization failed."
+                    }
+                } else {
+                    probe.gpuError
+                }
                 StemHardwareInfo(
                     hasGpuAccelerator = false,
                     acceleratorLabel = hint,
                     recommendedModel = OnnxStemModel.SCNET_BASE,
-                    gpuName = gpuName
+                    gpuName = gpuName,
+                    gpuRuntimeInstalled = runtimeInstalled,
+                    gpuDepsInstalled = depsInstalled,
+                    gpuError = resolvedError
                 )
             }
         }
     }
 
-    private fun probeProvidersViaWorker(): Set<OrtProvider> {
+    private fun probeProvidersViaWorker(): ProbeResult {
         val first = runProbeWorker(cpuOnly = false)
         if (first != null) return first
-        return runProbeWorker(cpuOnly = true) ?: emptySet()
+        val fallbackError = if (OnnxGpuRuntime.detectNativeDir() != null) {
+            "ONNX GPU worker failed to initialize."
+        } else {
+            null
+        }
+        val cpu = runProbeWorker(cpuOnly = true)
+        return ProbeResult(providers = cpu?.providers ?: emptySet(), gpuError = fallbackError)
     }
 
-    private fun runProbeWorker(cpuOnly: Boolean): Set<OrtProvider>? = runCatching {
+    private fun runProbeWorker(cpuOnly: Boolean): ProbeResult? = runCatching {
         val args = if (cpuOnly) arrayOf(OnnxStemWorker.CPU_ONLY_FLAG, "probe") else arrayOf("probe")
         val p = OnnxStemWorker.startProcess(*args)
         val output = StringBuilder()
@@ -137,15 +184,18 @@ object StemHardwareProbe {
         }
         reader.join(2_000)
         val text = output.toString()
-        text.lineSequence().filter { it.startsWith("GPU_ERROR=") }.forEach { errLine ->
+        val gpuErrors = text.lineSequence().filter { it.startsWith("GPU_ERROR=") }.toList()
+        gpuErrors.forEach { errLine ->
             System.err.println("Lucense [onnx-worker]: $errLine")
         }
         if (p.exitValue() != 0) return@runCatching null
         val line = text.lineSequence().firstOrNull { it.startsWith("PROVIDERS=") }
             ?: return@runCatching null
-        line.removePrefix("PROVIDERS=").split(',')
+        val providers = line.removePrefix("PROVIDERS=").split(',')
             .mapNotNull { name -> OrtProvider.entries.firstOrNull { it.name == name.trim() } }
             .toSet()
+        val firstErr = gpuErrors.firstOrNull()?.removePrefix("GPU_ERROR=")?.trim()?.takeIf { it.isNotBlank() }
+        ProbeResult(providers = providers, gpuError = firstErr)
     }.getOrNull()
 
     fun detectCudaMajorVersion(): Int? {
@@ -354,102 +404,199 @@ class OnnxStemEngine(private val modelsRoot: File) {
     }
 
     /**
-     * Downloads Microsoft's official GPU-enabled ONNX Runtime `1.32.0` archive into
-     * `~/.local/share/Lucense/stem-runtime/` for Windows and non-Arch Linux users with
-     * an NVIDIA GPU. Clears [StemHardwareProbe]'s cache on success.
+     * Downloads Microsoft's official GPU-enabled ONNX Runtime `1.32.0` archive (plus, on
+     * Windows, the pinned official NVIDIA CUDA 12.9 + cuDNN 9.29 DLL wheels verified by SHA-256)
+     * into `AppDirs.root/stem-runtime/`. Clears [StemHardwareProbe]'s cache on success.
      */
-    fun downloadGpuRuntime(onProgress: (Float, String) -> Unit): Result<File> {
+    fun downloadGpuRuntime(forceReinstall: Boolean = false, onProgress: (Float, String) -> Unit): Result<File> {
         resetCancel()
-        val cudaMajor = StemHardwareProbe.detectCudaMajorVersion() ?: 12
-        val cudaTag = if (cudaMajor >= 13) "cuda13" else "cuda12"
+        shutdown()
         val isWin = Platform.isWindows
         if (!isWin && !Platform.isLinux) {
             return Result.failure(UnsupportedOperationException("CUDA GPU runtime download is only supported on Linux and Windows."))
         }
-        val ext = if (isWin) "zip" else "tgz"
-        val plat = if (isWin) "win-x64" else "linux-x64"
-        val fileName = "onnxruntime-$plat-gpu_$cudaTag-1.32.0.$ext"
-        val url = "https://github.com/microsoft/onnxruntime/releases/download/v1.32.0/$fileName"
         val runtimeRoot = OnnxGpuRuntime.runtimeRoot.also { it.mkdirs() }
-        val archive = File(runtimeRoot, "$fileName.part")
+        val libDir = File(runtimeRoot, "lib").apply { mkdirs() }
+
+        return if (isWin) {
+            downloadWindowsCudaBundle(runtimeRoot, libDir, forceReinstall, onProgress)
+        } else {
+            downloadLinuxCudaRuntime(runtimeRoot, libDir, onProgress)
+        }
+    }
+
+    private fun downloadWindowsCudaBundle(
+        runtimeRoot: File,
+        libDir: File,
+        forceReinstall: Boolean,
+        onProgress: (Float, String) -> Unit
+    ): Result<File> {
+        data class BundleItem(
+            val label: String,
+            val fileName: String,
+            val url: String,
+            val sizeBytes: Long,
+            val sha256: String?
+        )
+        var currentArchive: File? = null
         return try {
-            onProgress(0f, "Connecting to download ONNX CUDA runtime ($cudaTag)…")
-            var currentUrl = url
-            var conn: HttpURLConnection? = null
-            for (hop in 0..8) {
-                val c = (URI.create(currentUrl).toURL().openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 20_000
-                    readTimeout = 60_000
-                    instanceFollowRedirects = false
-                    setRequestProperty("User-Agent", "Lucense-Desktop")
-                }
-                activeConnection = c
-                val code = c.responseCode
-                if (code in listOf(301, 302, 303, 307, 308)) {
-                    val loc = c.getHeaderField("Location")
-                        ?: error("Redirect without Location header while downloading GPU runtime.")
-                    c.disconnect()
-                    currentUrl = URI.create(currentUrl).resolve(loc).toString()
-                    continue
-                }
-                if (code !in 200..299) {
-                    c.disconnect()
-                    error("HTTP $code downloading GPU runtime ($fileName).")
-                }
-                conn = c
-                break
+            // Remove any old shim first so DLLs aren't locked/stale.
+            runtimeRoot.listFiles()?.filter { it.name.startsWith(".active-") }?.forEach { it.deleteRecursively() }
+            if (forceReinstall) {
+                libDir.listFiles()
+                    ?.filter { it.name.lowercase().endsWith(".dll") || it.name == ".cuda-bundle-tag" }
+                    ?.forEach { it.delete() }
             }
-            val connection = conn ?: error("Too many redirects downloading GPU runtime.")
-            val total = connection.contentLengthLong.takeIf { it > 0L } ?: 250_000_000L
-            var downloaded = 0L
-            var lastPct = -1
-            connection.inputStream.use { ins ->
-                BufferedOutputStream(FileOutputStream(archive), 65_536).use { out ->
-                    val buf = ByteArray(65_536)
-                    while (true) {
-                        if (cancelled.get()) error("Download cancelled.")
-                        val n = ins.read(buf)
-                        if (n < 0) break
-                        out.write(buf, 0, n)
-                        downloaded += n
-                        val pct = ((downloaded * 100L) / total).toInt().coerceIn(0, 99)
-                        if (pct != lastPct) {
-                            lastPct = pct
-                            val mbDone = downloaded / (1024.0 * 1024.0)
-                            val mbAll = total / (1024.0 * 1024.0)
-                            onProgress((pct / 100f) * 0.85f, "Downloading CUDA runtime… %.1f / %.1f MB".format(mbDone, mbAll))
-                        }
+
+            val hasCuda12Ort = !forceReinstall &&
+                File(libDir, "onnxruntime.dll").isFile &&
+                File(libDir, "onnxruntime_providers_cuda.dll").let {
+                    it.isFile && it.length() > OnnxGpuRuntime.WINDOWS_CUDA12_MIN_PROVIDER_BYTES
+                }
+
+            val items = buildList {
+                if (!hasCuda12Ort) {
+                    val fileName = "onnxruntime-win-x64-gpu_cuda12-1.32.0.zip"
+                    add(
+                        BundleItem(
+                            label = "ONNX CUDA 12 Runtime",
+                            fileName = fileName,
+                            url = "https://github.com/microsoft/onnxruntime/releases/download/v1.32.0/$fileName",
+                            sizeBytes = 463_262_000L,
+                            sha256 = null
+                        )
+                    )
+                }
+                for (wheel in OnnxGpuRuntime.WINDOWS_CUDA12_WHEELS) {
+                    val marker = File(libDir, wheel.markerDll)
+                    if (forceReinstall || !marker.isFile || marker.length() <= 0L) {
+                        add(
+                            BundleItem(
+                                label = wheel.label,
+                                fileName = "${wheel.markerDll.removeSuffix(".dll")}.whl",
+                                url = wheel.url,
+                                sizeBytes = wheel.sizeBytes,
+                                sha256 = wheel.sha256
+                            )
+                        )
                     }
                 }
             }
-            activeConnection = null
-            if (cancelled.get()) error("Download cancelled.")
-            onProgress(0.88f, "Extracting CUDA runtime libraries…")
-            val libDir = File(runtimeRoot, "lib").apply { mkdirs() }
-            if (isWin) {
-                java.util.zip.ZipInputStream(archive.inputStream().buffered()).use { zis ->
+
+            val grandTotal = items.sumOf { it.sizeBytes }.coerceAtLeast(1L)
+            var completedBefore = 0L
+
+            items.forEachIndexed { idx, item ->
+                if (cancelled.get()) error("Download cancelled.")
+                val part = File(runtimeRoot, "${item.fileName}.part")
+                currentArchive = part
+                val stepLabel = "${item.label} (${idx + 1}/${items.size})"
+                onProgress((completedBefore.toDouble() / grandTotal).toFloat() * 0.94f, "Connecting for $stepLabel…")
+                var lastPct = -1
+                val actualBytes = downloadFileWithRedirects(item.url, part, item.sizeBytes) { done, total ->
+                    val overall = ((completedBefore + done).toDouble() / grandTotal).coerceIn(0.0, 1.0)
+                    val pct = (overall * 100.0).toInt()
+                    if (pct != lastPct) {
+                        lastPct = pct
+                        val mbDone = done / (1024.0 * 1024.0)
+                        val mbAll = total / (1024.0 * 1024.0)
+                        onProgress(
+                            (overall * 0.94).toFloat(),
+                            "Downloading $stepLabel… %.1f / %.1f MB".format(mbDone, mbAll)
+                        )
+                    }
+                }
+                if (cancelled.get()) error("Download cancelled.")
+                item.sha256?.let { expected ->
+                    onProgress(
+                        (((completedBefore + actualBytes).toDouble() / grandTotal).coerceIn(0.0, 1.0) * 0.94).toFloat(),
+                        "Verifying $stepLabel…"
+                    )
+                    val got = StemWavIo.sha256Hex(part)
+                    if (!got.equals(expected, ignoreCase = true)) {
+                        part.delete()
+                        error("Checksum mismatch for ${item.label}. Please retry the download.")
+                    }
+                }
+                onProgress(
+                    (((completedBefore + actualBytes).toDouble() / grandTotal).coerceIn(0.0, 1.0) * 0.94).toFloat(),
+                    "Extracting $stepLabel…"
+                )
+                java.util.zip.ZipInputStream(part.inputStream().buffered()).use { zis ->
                     while (true) {
+                        if (cancelled.get()) error("Download cancelled.")
                         val entry = zis.nextEntry ?: break
                         if (!entry.isDirectory) {
-                            val name = File(entry.name).name
-                            if (name.lowercase().endsWith(".dll") && entry.name.contains("/lib/")) {
+                            val norm = entry.name.replace('\\', '/')
+                            val name = norm.substringAfterLast('/')
+                            if (name.lowercase().endsWith(".dll") && (norm.contains("/lib/") || norm.contains("/bin/"))) {
                                 File(libDir, name).outputStream().buffered().use { out -> zis.copyTo(out) }
                             }
                         }
                         zis.closeEntry()
                     }
                 }
-            } else {
-                val p = ProcessBuilder(
-                    "tar", "-xzf", archive.absolutePath,
-                    "--strip-components=2", "-C", libDir.absolutePath,
-                    "--wildcards", "*/lib/libonnxruntime*.so*"
-                ).redirectErrorStream(true).start()
-                val errOut = p.inputStream.bufferedReader().readText()
-                if (p.waitFor() != 0) error("Failed to extract CUDA runtime: ${errOut.take(200)}")
+                part.delete()
+                currentArchive = null
+                completedBefore += item.sizeBytes
             }
+
+            if (!File(libDir, "onnxruntime.dll").isFile || !File(libDir, "onnxruntime_providers_cuda.dll").isFile) {
+                error("Downloaded runtime did not contain onnxruntime.dll and onnxruntime_providers_cuda.dll.")
+            }
+            if (!OnnxGpuRuntime.hasBundledWindowsCudaLibs(libDir)) {
+                error("One or more NVIDIA CUDA 12.9 / cuDNN 9.29 DLLs were missing after extraction.")
+            }
+            File(libDir, ".cuda-bundle-tag").writeText(OnnxGpuRuntime.WINDOWS_CUDA_BUNDLE_TAG)
+            runtimeRoot.listFiles()?.filter { it.name.startsWith(".active-") }?.forEach { it.deleteRecursively() }
+            StemHardwareProbe.clearCache()
+            onProgress(1f, "CUDA 12.9 + cuDNN 9.29 installed.")
+            Result.success(libDir)
+        } catch (t: Throwable) {
+            activeConnection = null
+            currentArchive?.delete()
+            Result.failure(t)
+        }
+    }
+
+    private fun downloadLinuxCudaRuntime(
+        runtimeRoot: File,
+        libDir: File,
+        onProgress: (Float, String) -> Unit
+    ): Result<File> {
+        val cudaMajor = StemHardwareProbe.detectCudaMajorVersion() ?: 12
+        val cudaTag = if (cudaMajor >= 13) "cuda13" else "cuda12"
+        val fileName = "onnxruntime-linux-x64-gpu_$cudaTag-1.32.0.tgz"
+        val url = "https://github.com/microsoft/onnxruntime/releases/download/v1.32.0/$fileName"
+        val archive = File(runtimeRoot, "$fileName.part")
+        return try {
+            onProgress(0f, "Connecting to download ONNX CUDA runtime ($cudaTag)…")
+            var lastPct = -1
+            downloadFileWithRedirects(url, archive, 250_000_000L) { downloaded, total ->
+                val pct = ((downloaded * 100L) / total).toInt().coerceIn(0, 99)
+                if (pct != lastPct) {
+                    lastPct = pct
+                    val mbDone = downloaded / (1024.0 * 1024.0)
+                    val mbAll = total / (1024.0 * 1024.0)
+                    onProgress((pct / 100f) * 0.85f, "Downloading CUDA runtime… %.1f / %.1f MB".format(mbDone, mbAll))
+                }
+            }
+            if (cancelled.get()) error("Download cancelled.")
+            onProgress(0.88f, "Extracting CUDA runtime libraries…")
+            val p = ProcessBuilder(
+                "tar", "-xzf", archive.absolutePath,
+                "--strip-components=2", "-C", libDir.absolutePath,
+                "--wildcards", "*/lib/libonnxruntime*.so*"
+            ).redirectErrorStream(true).start()
+            val errOut = p.inputStream.bufferedReader().readText()
+            if (p.waitFor() != 0) error("Failed to extract CUDA runtime: ${errOut.take(200)}")
             archive.delete()
-            // Remove any old shim so the next probe regenerates symlinks cleanly.
+            val hasOrt = File(libDir, "libonnxruntime.so").isFile
+            val hasGpu = File(libDir, "libonnxruntime_providers_cuda.so").isFile ||
+                File(libDir, "libonnxruntime_providers_rocm.so").isFile
+            if (!hasOrt || !hasGpu) {
+                error("Downloaded archive did not contain libonnxruntime.so and GPU provider libraries.")
+            }
             runtimeRoot.listFiles()?.filter { it.name.startsWith(".active-") }?.forEach { it.deleteRecursively() }
             StemHardwareProbe.clearCache()
             onProgress(1f, "CUDA runtime installed.")
@@ -459,6 +606,57 @@ class OnnxStemEngine(private val modelsRoot: File) {
             archive.delete()
             Result.failure(t)
         }
+    }
+
+    private fun downloadFileWithRedirects(
+        url: String,
+        dest: File,
+        fallbackTotal: Long,
+        onBytes: (Long, Long) -> Unit
+    ): Long {
+        var currentUrl = url
+        var conn: HttpURLConnection? = null
+        for (hop in 0..8) {
+            val c = (URI.create(currentUrl).toURL().openConnection() as HttpURLConnection).apply {
+                connectTimeout = 20_000
+                readTimeout = 60_000
+                instanceFollowRedirects = false
+                setRequestProperty("User-Agent", "Lucense-Desktop")
+            }
+            activeConnection = c
+            val code = c.responseCode
+            if (code in listOf(301, 302, 303, 307, 308)) {
+                val loc = c.getHeaderField("Location")
+                    ?: error("Redirect without Location header while downloading ${dest.name}.")
+                c.disconnect()
+                currentUrl = URI.create(currentUrl).resolve(loc).toString()
+                continue
+            }
+            if (code !in 200..299) {
+                c.disconnect()
+                error("HTTP $code downloading ${dest.name}.")
+            }
+            conn = c
+            break
+        }
+        val connection = conn ?: error("Too many redirects downloading ${dest.name}.")
+        val total = connection.contentLengthLong.takeIf { it > 0L } ?: fallbackTotal
+        var downloaded = 0L
+        connection.inputStream.use { ins ->
+            BufferedOutputStream(FileOutputStream(dest), 65_536).use { out ->
+                val buf = ByteArray(65_536)
+                while (true) {
+                    if (cancelled.get()) error("Download cancelled.")
+                    val n = ins.read(buf)
+                    if (n < 0) break
+                    out.write(buf, 0, n)
+                    downloaded += n
+                    onBytes(downloaded, total)
+                }
+            }
+        }
+        activeConnection = null
+        return downloaded
     }
 
     /**
