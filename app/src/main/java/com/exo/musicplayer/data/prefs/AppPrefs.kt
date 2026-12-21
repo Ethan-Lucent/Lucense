@@ -119,6 +119,11 @@ class AppPrefs(context: Context) {
     val sleepFade: StateFlow<Boolean> = _sleepFade.asStateFlow()
     fun setSleepFade(value: Boolean) = put(_sleepFade, value) { putBoolean(KEY_SLEEP_FADE, value) }
 
+    /** Experimental opt-in flag for the Stem Splitter in Effects (off by default). */
+    private val _stemSplitterEnabled = MutableStateFlow(prefs.getBoolean(KEY_STEM_SPLITTER_ENABLED, false))
+    val stemSplitterEnabled: StateFlow<Boolean> = _stemSplitterEnabled.asStateFlow()
+    fun setStemSplitterEnabled(value: Boolean) = put(_stemSplitterEnabled, value) { putBoolean(KEY_STEM_SPLITTER_ENABLED, value) }
+
     /** Whether Lucense has asked once to be let off battery saving; it doesn't ask again. */
     private val _backgroundAsked = MutableStateFlow(prefs.getBoolean(KEY_BACKGROUND_ASKED, false))
     val backgroundAsked: StateFlow<Boolean> = _backgroundAsked.asStateFlow()
@@ -321,6 +326,7 @@ class AppPrefs(context: Context) {
         const val KEY_CROSSFADE = "crossfade_seconds"
         const val KEY_LEVELLING = "levelling"
         const val KEY_SLEEP_FADE = "sleep_fade"
+        const val KEY_STEM_SPLITTER_ENABLED = "stem_splitter_enabled"
         const val KEY_BACKGROUND_ASKED = "background_asked"
         const val KEY_LYRICS_TERM = "lyrics_term"
         const val KEY_LYRICS_PATTERN = "lyrics_term_custom"

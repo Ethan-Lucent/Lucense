@@ -48,6 +48,27 @@ object ToolPaths {
     /** QuickJS, the JavaScript engine yt-dlp runs YouTube's challenges in. */
     val qjs: File get() = resolve("qjs")
 
+    /** Bundled lightweight SCNet ONNX model (~41 MB, MIT) packaged inside desktop installers. */
+    val bundledScnetModel: File? get() = bundledModelFile("scnet.onnx")
+
+    /** Optional pre-staged BS-RoFormer-SW FP16 ONNX model (~336 MB, MIT) if bundled in resources. */
+    val bundledRoformerModel: File? get() = bundledModelFile("bs_roformer_sw_6stem_fp16.onnx")
+
+    private fun bundledModelFile(name: String): File? {
+        bundledDir?.let { File(it, name) }?.takeIf { it.isFile && it.length() > 1_000_000L }?.let { return it }
+        val arch = System.getProperty("os.arch").orEmpty().lowercase()
+        val folder = when {
+            Platform.isWindows -> "windows-x64"
+            Platform.isMac && (arch == "aarch64" || arch == "arm64") -> "macos-arm64"
+            Platform.isMac -> "macos-x64"
+            else -> "linux-x64"
+        }
+        return listOf(
+            File("resources/$folder/$name"),
+            File("desktop/resources/$folder/$name")
+        ).firstOrNull { it.isFile && it.length() > 1_000_000L }
+    }
+
     /** Native Windows SMTC bridge DLL packaged inside desktop resources (when built on Windows). */
     val smtcDll: File? get() = windowsNativeDll("lucense-smtc.dll")
 

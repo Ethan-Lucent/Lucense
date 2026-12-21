@@ -31,6 +31,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -93,7 +94,17 @@ class PlaybackService : MediaLibraryService(), PlayerHost {
         app = application as MusicApp
         memory = PlaybackMemory(this)
 
-        decks = Deck(this, listOf(mirror, spectrum)) to Deck(this, listOf(mirror, spectrum))
+        decks = Deck(
+            context = this,
+            sinks = listOf(mirror, spectrum),
+            stemLookup = { key -> app.aiStems.stemsByKey(key) },
+            stemMixProvider = { app.audioFx.state.value.stemMix }
+        ) to Deck(
+            context = this,
+            sinks = listOf(mirror, spectrum),
+            stemLookup = { key -> app.aiStems.stemsByKey(key) },
+            stemMixProvider = { app.audioFx.state.value.stemMix }
+        )
         active = decks.first
         active.live = true
         decks.first.player.addListener(deckListener(decks.first))
@@ -128,6 +139,14 @@ class PlaybackService : MediaLibraryService(), PlayerHost {
         // The UI writes the same settings objects; both live in this process,
         // so effects follow a slider without a round trip through the session.
         serviceScope.launch { app.audioFx.state.collect { applyFx(active) } }
+        serviceScope.launch {
+            app.aiStems.status
+                .distinctUntilChangedBy { it.selectedModel to it.cacheBytes }
+                .collect {
+                    syncActiveAiStems(active, app.audioFx.state.value.stemMix)
+                    applyTone(active)
+                }
+        }
         serviceScope.launch { app.prefs.levelling.collect { applyTone(decks.first); applyTone(decks.second) } }
         serviceScope.launch {
             app.library.observeAllTracks().collect { tracks ->
@@ -386,9 +405,9 @@ class PlaybackService : MediaLibraryService(), PlayerHost {
 
     private fun applyFx(deck: Deck, immediateSpeedSync: Boolean = false) {
         val state = app.audioFx.state.value
-        // Update pitch, EQ, CharacterFX, and Freeverb immediately on the audio thread
-        // without tearing down or flushing the AudioProcessingPipeline.
+        // Speed, pitch, EQ, CharacterFX, and Freeverb update immediately.
         deck.speedPitch.setPitch(state.pitchRatio)
+        syncActiveAiStems(deck, state.stemMix)
         applyTone(deck)
 
         // Speed MUST stay synchronized with DefaultAudioSink's PlaybackParameters so
@@ -421,8 +440,12 @@ class PlaybackService : MediaLibraryService(), PlayerHost {
 
     private fun applyTone(deck: Deck) {
         val state = app.audioFx.state.value
-        val id = deck.player.currentMediaItem?.trackId()
-        val gain = if (app.prefs.levelling.value) levelGain(library[id]) else 1f
+        val currentItem = deck.player.currentMediaItem
+        val id = currentItem?.trackId()
+        val track = library[id]
+        val uriScheme = currentItem?.localConfiguration?.uri?.scheme
+        val usingExternalStems = uriScheme == AndroidAiStemSeparator.SCHEME
+        val gain = if (app.prefs.levelling.value) levelGain(track) else 1f
         deck.tone.set(
             eqEnabled = state.eqEnabled,
             eqGains = state.eqGains,
@@ -435,8 +458,47 @@ class PlaybackService : MediaLibraryService(), PlayerHost {
             reverbOn = state.reverbEnabled,
             reverbRoom = state.reverbRoom,
             reverbMix = state.reverbAmount,
-            stemMix = state.stemMix
+            stemMix = state.stemMix,
+            externalStemsActive = usingExternalStems
         )
+    }
+
+    /**
+     * Seamlessly swaps the active MediaItem URI between the original file and
+     * `lucense-stems://<key>` when cached AI stems exist and AI stem mixing is toggled.
+     */
+    private fun syncActiveAiStems(deck: Deck, stemMix: com.exo.musicplayer.data.audio.StemMixState) {
+        val item = deck.player.currentMediaItem ?: return
+        val currentUri = item.localConfiguration?.uri ?: return
+        val origUriStr = item.mediaMetadata.extras?.getString(EXTRA_ORIG_URI)
+            ?: currentUri.takeIf { it.scheme != AndroidAiStemSeparator.SCHEME }?.toString()
+            ?: return
+        val origPath = Uri.parse(origUriStr).path ?: return
+        val cached = app.aiStems.cachedStems(origPath)
+        val wantAi = stemMix.enabled && stemMix.preferAi && cached != null
+        val isAi = currentUri.scheme == AndroidAiStemSeparator.SCHEME
+        val currentKey = if (isAi) currentUri.host else null
+        val targetKey = if (wantAi) cached?.key else null
+
+        if (wantAi == isAi && (!wantAi || currentKey == targetKey)) return
+        val targetUri = if (wantAi) {
+            Uri.parse("${AndroidAiStemSeparator.SCHEME}://${cached!!.key}")
+        } else {
+            Uri.parse(origUriStr)
+        }
+        val extras = android.os.Bundle(item.mediaMetadata.extras ?: android.os.Bundle()).apply {
+            putString(EXTRA_ORIG_URI, origUriStr)
+        }
+        val replacement = item.buildUpon()
+            .setUri(targetUri)
+            .setMediaMetadata(item.mediaMetadata.buildUpon().setExtras(extras).build())
+            .build()
+        val index = deck.player.currentMediaItemIndex
+        val pos = deck.player.currentPosition
+        val wasPlaying = deck.player.playWhenReady
+        deck.player.replaceMediaItem(index, replacement)
+        deck.player.seekTo(index, pos)
+        deck.player.playWhenReady = wasPlaying
     }
 
     /**
@@ -904,5 +966,6 @@ class PlaybackService : MediaLibraryService(), PlayerHost {
         const val PREFIX_ALBUM = "album:"
         const val PREFIX_ARTIST = "artist:"
         const val PREFIX_PLAYLIST = "playlist:"
+        const val EXTRA_ORIG_URI = "lucense_orig_uri"
     }
 }

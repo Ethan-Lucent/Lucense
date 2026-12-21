@@ -536,6 +536,7 @@ class EffectChain(private val sampleRate: Int = 44_100) {
     val reverb = Reverb(sampleRate)
     val equalizer = Equalizer(sampleRate.toDouble())
     val stemSplitter = DspStemSplitter(sampleRate)
+    val liveNeuralStems = LiveNeuralStemBridge(sampleRate)
 
     /** Live 4-stem mix state (Vocals, Drums, Bass, Other). */
     @Volatile
@@ -552,6 +553,7 @@ class EffectChain(private val sampleRate: Int = 44_100) {
      */
     private val pitchResampler = StreamingResampler(2)
     private var pitchActive = false
+    private var liveNeuralWasActive = false
 
     @Volatile
     var speed: Float = 1f
@@ -578,7 +580,7 @@ class EffectChain(private val sampleRate: Int = 44_100) {
             abs(pitchSemitones) >= 0.05f ||
             equalizer.enabled ||
             reverb.enabled ||
-            (!externalStemsActive && !stemMix.isUnity) ||
+            (!externalStemsActive && !stemMix.isUnityFor(false)) ||
             CharacterFx.on(character.drive) ||
             CharacterFx.on(character.lofi) ||
             CharacterFx.on(character.tremolo) ||
@@ -599,6 +601,8 @@ class EffectChain(private val sampleRate: Int = 44_100) {
         reverb.reset()
         equalizer.reset()
         stemSplitter.reset()
+        liveNeuralStems.reset()
+        liveNeuralWasActive = false
         pitchResampler.reset()
         pitchActive = false
         character.reset()
@@ -614,8 +618,21 @@ class EffectChain(private val sampleRate: Int = 44_100) {
         val pitch = 2f.pow(pitchSemitones / 12f)
         var buffer = input
 
-        if (!externalStemsActive && !stemMix.isUnity) {
-            stemSplitter.process(buffer, stemMix)
+        if (!externalStemsActive && !stemMix.isUnityFor(false)) {
+            val neural = liveNeuralStems.process(buffer, stemMix)
+            if (neural != null) {
+                liveNeuralWasActive = true
+                buffer = neural
+                if (buffer.isEmpty()) return buffer
+            } else {
+                if (liveNeuralWasActive) {
+                    liveNeuralWasActive = false
+                }
+                stemSplitter.process(buffer, stemMix)
+            }
+        } else if (liveNeuralWasActive) {
+            liveNeuralWasActive = false
+            liveNeuralStems.reset()
         }
 
         if (pitch !in 0.999f..1.001f) {

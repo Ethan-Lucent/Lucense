@@ -100,6 +100,8 @@ optdepends=(
     'kdialog: native KDE Plasma file picker dialogs'
     'zenity: native GTK file picker dialogs'
     'playerctl: CLI MPRIS inspection and control'
+    'onnxruntime-opt-cuda: NVIDIA CUDA GPU acceleration for AI Stem Splitter'
+    'onnxruntime-rocm: AMD ROCm GPU acceleration for AI Stem Splitter'
 )
 options=('!strip' '!debug')
 install=lucense.install
@@ -172,6 +174,8 @@ optdepend = polkit: elevation prompt for in-app updates when installed under /op
 optdepend = kdialog: native KDE Plasma file picker dialogs
 optdepend = zenity: native GTK file picker dialogs
 optdepend = playerctl: CLI MPRIS inspection and control
+optdepend = onnxruntime-opt-cuda: NVIDIA CUDA GPU acceleration for AI Stem Splitter
+optdepend = onnxruntime-rocm: AMD ROCm GPU acceleration for AI Stem Splitter
 EOF
 
   # Generate a valid gzipped .MTREE manifest for pacman.

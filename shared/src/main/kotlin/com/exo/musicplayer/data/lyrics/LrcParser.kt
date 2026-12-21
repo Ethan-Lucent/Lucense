@@ -67,9 +67,42 @@ object LrcParser {
     const val MIN_SPEED = 0.50f
     const val MAX_SPEED = 2.00f
     const val DEFAULT_SPEED = 1.00f
+    const val SPEED_STEP = 0.01f
 
     fun clampSpeed(speed: Float): Float =
         if (speed.isNaN()) DEFAULT_SPEED else speed.coerceIn(MIN_SPEED, MAX_SPEED)
+
+    fun roundSpeed(speed: Float): Float =
+        kotlin.math.round(clampSpeed(speed) * 100f) / 100f
+
+    /**
+     * Maps a normalized slider position (`0f..1f`) to a playback speed (`0.50×..2.00×`)
+     * using a symmetric fine-center cubic curve in log2 space so `1.00×` sits at `0.5f`
+     * with ~3× finer drag resolution around normal speed.
+     */
+    fun sliderPositionToSpeed(position: Float): Float {
+        if (position.isNaN()) return DEFAULT_SPEED
+        val p = position.coerceIn(0f, 1f).toDouble()
+        val u = 2.0 * p - 1.0
+        val exp = 0.35 * u + 0.65 * u * u * u
+        val raw = Math.pow(2.0, exp)
+        return roundSpeed(raw.toFloat())
+    }
+
+    /** Inverse of [sliderPositionToSpeed]: maps a speed (`0.50×..2.00×`) to slider position (`0f..1f`). */
+    fun speedToSliderPosition(speed: Float): Float {
+        val clamped = clampSpeed(speed).toDouble()
+        val target = kotlin.math.ln(clamped) / kotlin.math.ln(2.0)
+        var lo = -1.0
+        var hi = 1.0
+        repeat(32) {
+            val mid = (lo + hi) * 0.5
+            val v = 0.35 * mid + 0.65 * mid * mid * mid
+            if (v < target) lo = mid else hi = mid
+        }
+        val u = (lo + hi) * 0.5
+        return ((u + 1.0) * 0.5).toFloat().coerceIn(0f, 1f)
+    }
 
     /**
      * Converts track playback position to effective synced-lyric lookup time

@@ -34,8 +34,6 @@ import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -49,6 +47,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.exo.musicplayer.data.lyrics.LrcParser
 import com.exo.musicplayer.desktop.data.DesktopController
@@ -191,28 +190,57 @@ fun LyricsPanel(controller: DesktopController, track: DesktopTrack?, positionMs:
                         modifier = Modifier.clickable { controller.resetLyricsOffset() }
                     )
                 }
-                Spacer(Modifier.height(4.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Speed", style = MaterialTheme.typography.labelMedium, color = Palette.TextDim)
-                    Spacer(Modifier.width(8.dp))
-                    Slider(
-                        value = controller.lyricsSpeed,
-                        onValueChange = { controller.updateLyricsSpeed(it) },
-                        valueRange = LrcParser.MIN_SPEED..LrcParser.MAX_SPEED,
-                        colors = SliderDefaults.colors(
-                            thumbColor = Palette.Accent,
-                            activeTrackColor = Palette.Accent,
-                            inactiveTrackColor = Palette.Line
-                        ),
-                        modifier = Modifier.weight(1f)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = if (controller.lyricsSpeed == LrcParser.DEFAULT_SPEED) "1.00×"
-                        else "${LrcParser.formatSpeed(controller.lyricsSpeed)} · reset",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (controller.lyricsSpeed == LrcParser.DEFAULT_SPEED) Palette.TextFaint else Palette.Accent,
-                        modifier = Modifier.clickable { controller.resetLyricsSpeed() }
+                Spacer(Modifier.height(6.dp))
+                Column(Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Speed", style = MaterialTheme.typography.labelMedium, color = Palette.TextDim)
+                        Spacer(Modifier.width(8.dp))
+                        GhostButton(
+                            "−",
+                            enabled = controller.lyricsSpeed > LrcParser.MIN_SPEED
+                        ) { controller.nudgeLyricsSpeed(-LrcParser.SPEED_STEP) }
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = LrcParser.formatSpeed(controller.lyricsSpeed),
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            color = if (controller.lyricsSpeed == LrcParser.DEFAULT_SPEED) Palette.TextFaint else Palette.Accent,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.width(44.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        GhostButton(
+                            "+",
+                            enabled = controller.lyricsSpeed < LrcParser.MAX_SPEED
+                        ) { controller.nudgeLyricsSpeed(LrcParser.SPEED_STEP) }
+                        if (controller.lyricsSpeed != LrcParser.DEFAULT_SPEED) {
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "Reset",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Palette.Accent,
+                                modifier = Modifier.clickable { controller.resetLyricsSpeed() }
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(2.dp))
+                    LineSlider(
+                        value = LrcParser.speedToSliderPosition(controller.lyricsSpeed),
+                        from = 0.5f,
+                        onPreview = { frac ->
+                            if (frac != null) {
+                                controller.updateLyricsSpeed(LrcParser.sliderPositionToSpeed(frac), persist = false)
+                            }
+                        },
+                        onSet = { frac ->
+                            controller.updateLyricsSpeed(LrcParser.sliderPositionToSpeed(frac), persist = true)
+                        },
+                        onWheelSteps = { dir -> controller.nudgeLyricsSpeed(dir * LrcParser.SPEED_STEP) },
+                        restColor = if (controller.lyricsSpeed == LrcParser.DEFAULT_SPEED) Palette.TextDim else Palette.Accent,
+                        activeColor = Palette.Accent,
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
             }

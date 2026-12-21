@@ -95,6 +95,9 @@
                                     </Grid>
                                 </Border>
                                 <CheckBox x:Name="DesktopShortcut" Content="Put Lucense on the desktop" IsChecked="True" Margin="2,16,0,0"/>
+                                <CheckBox x:Name="DownloadRoformerModel"
+                                          Content="Download BS-RoFormer-SW Studio 6-stem AI model (~336 MB, recommended for GPUs)"
+                                          IsChecked="False" Margin="2,10,0,0"/>
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,24,0,0">
                                     <Button x:Name="InstallButton" Style="{StaticResource AccentButton}" Content="Install"
                                             Click="OnInstall" IsDefault="True"/>

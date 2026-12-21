@@ -60,7 +60,12 @@ interface Decoder : AutoCloseable {
          * Before this, m4a, AAC, ALAC, Opus, WebM, Matroska, WMA, WavPack, AC-3 and
          * TTA files were listed in the library and then could not be played.
          */
-        fun open(file: File, startFrame: Long = 0L, rate: Int = DEFAULT_RATE): Decoder {
+        fun open(
+            file: File,
+            startFrame: Long = 0L,
+            rate: Int = DEFAULT_RATE,
+            exactSeek: Boolean = false
+        ): Decoder {
             // By content, so an M4A called .mp3 goes straight to ffmpeg rather
             // than to an MP3 decoder hunting through it for frames.
             if (AudioKind.of(file) in JAVA_SOUND_EXTENSIONS) {
@@ -71,7 +76,7 @@ interface Decoder : AutoCloseable {
                 }
             }
             val ffmpeg = ToolPaths.ffmpeg
-            if (ffmpeg.isFile) return FfmpegDecoder(ffmpeg, file, startFrame, rate)
+            if (ffmpeg.isFile) return FfmpegDecoder(ffmpeg, file, startFrame, rate, exactSeek = exactSeek)
 
             // No ffmpeg, as when running from a plain classpath: whatever Java Sound
             // manages is better than nothing.
@@ -239,9 +244,10 @@ class JavaSoundDecoder(file: File, rate: Int = DEFAULT_RATE) : Decoder {
 class FfmpegDecoder(
     private val ffmpeg: File,
     private val file: File,
-    startFrame: Long = 0L
-,
-    rate: Int = DEFAULT_RATE) : Decoder {
+    startFrame: Long = 0L,
+    rate: Int = DEFAULT_RATE,
+    private val exactSeek: Boolean = false
+) : Decoder {
 
     /** Frames a second ffmpeg is asked for. */
     private val OUTPUT_RATE = rate.toFloat()
@@ -269,15 +275,26 @@ class FfmpegDecoder(
         val command = buildList {
             add(ffmpeg.absolutePath)
             addAll(listOf("-hide_banner", "-loglevel", "error", "-nostdin"))
-            if (frame > 0) {
+            if (frame > 0 && !exactSeek) {
+                val seconds = frame / OUTPUT_RATE.toDouble()
                 add("-ss")
-                add(String.format(Locale.ROOT, "%.3f", frame / OUTPUT_RATE.toDouble()))
+                add(String.format(Locale.US, "%.6f", seconds))
             }
             addAll(
                 listOf(
                     "-i", file.absolutePath,
-                    "-vn",   // embedded cover art is a video stream; ignore it
-                    "-f", "s16le", "-ac", "2", "-ar", OUTPUT_RATE.toInt().toString(),
+                    "-vn"   // embedded cover art is a video stream; ignore it
+                )
+            )
+            if (frame > 0 && exactSeek) {
+                // Sample-exact filtergraph trim guarantees 0-sample drift across all 4 stems
+                // (fast `-ss` input seek can land on different packet boundaries per FLAC/Opus file).
+                add("-af")
+                add("aresample=${OUTPUT_RATE.toInt()},atrim=start_sample=$frame,asetpts=PTS-STARTPTS")
+            }
+            addAll(
+                listOf(
+                    "-f", "f32le", "-ac", "2", "-ar", OUTPUT_RATE.toInt().toString(),
                     "pipe:1"
                 )
             )
@@ -294,7 +311,8 @@ class FfmpegDecoder(
 
     override fun read(frames: Int): FloatArray? {
         val stream = input ?: return null
-        val wanted = frames * 4
+        val bytesPerFrame = 8 // stereo f32le
+        val wanted = frames * bytesPerFrame
         if (bytes.size < wanted) bytes = ByteArray(wanted)
         var filled = 0
         while (filled < wanted) {
@@ -302,13 +320,17 @@ class FfmpegDecoder(
             if (read <= 0) break
             filled += read
         }
-        val frameCount = filled / 4
+        val frameCount = filled / bytesPerFrame
         if (frameCount <= 0) return null
 
         val out = FloatArray(frameCount * 2)
         for (i in out.indices) {
-            val b = i * 2
-            out[i] = ((bytes[b + 1].toInt() shl 8) or (bytes[b].toInt() and 0xFF)) / 32768f
+            val b = i * 4
+            val bits = (bytes[b].toInt() and 0xFF) or
+                ((bytes[b + 1].toInt() and 0xFF) shl 8) or
+                ((bytes[b + 2].toInt() and 0xFF) shl 16) or
+                ((bytes[b + 3].toInt() and 0xFF) shl 24)
+            out[i] = Float.fromBits(bits)
         }
         positionFrames += frameCount
         return out
@@ -321,7 +343,8 @@ class FfmpegDecoder(
             return frames
         }
         val stream = input ?: return 0L
-        var remaining = frames * 4
+        val bytesPerFrame = 8L // stereo f32le
+        var remaining = frames * bytesPerFrame
         while (remaining > 0) {
             val chunk = minOf(remaining, 65536L).toInt()
             if (bytes.size < chunk) bytes = ByteArray(chunk)
@@ -329,7 +352,7 @@ class FfmpegDecoder(
             if (read <= 0) break
             remaining -= read
         }
-        val moved = (frames * 4 - remaining) / 4
+        val moved = (frames * bytesPerFrame - remaining) / bytesPerFrame
         positionFrames += moved
         return moved
     }

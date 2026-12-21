@@ -2,6 +2,7 @@ package com.exo.musicplayer.desktop.ui
 
 import com.exo.musicplayer.desktop.system.Platform
 import com.sun.jna.Library
+import com.sun.jna.Memory
 import com.sun.jna.Native
 import com.sun.jna.NativeLong
 import com.sun.jna.Pointer
@@ -88,6 +89,61 @@ object LinuxFrame {
         runCatching { Native.load("X11", Grabs::class.java) }
             .onFailure { trace { "libX11 not loaded: ${it.message}" } }
             .getOrNull()
+    }
+
+    /** XShape extension so drag-ghost overlays are completely click-through on X11/Xwayland. */
+    @Suppress("FunctionName")
+    private interface XExt : Library {
+        fun XShapeCombineRectangles(
+            display: X11.Display,
+            dest: X11.Window,
+            destKind: Int,
+            xOff: Int,
+            yOff: Int,
+            rectangles: Pointer?,
+            nRects: Int,
+            op: Int,
+            ordering: Int
+        )
+    }
+
+    private val xext: XExt? by lazy {
+        runCatching { Native.load("Xext", XExt::class.java) }
+            .onFailure { trace { "libXext not loaded: ${it.message}" } }
+            .getOrNull()
+    }
+
+    private const val SHAPE_SET = 0
+    private const val SHAPE_INPUT = 2
+    private const val YX_BANDED = 3
+
+    /**
+     * Marks a floating drag-out badge window as `_NET_WM_WINDOW_TYPE_DND` and gives it an
+     * empty XShape input region so GNOME/Mutter never animates it as a popup menu and pointer
+     * hit-testing always passes straight through to underlying drop targets.
+     */
+    fun configureDragGhost(window: Window): Boolean {
+        if (!Platform.isLinux) return false
+        return locked { x, display ->
+            val rawId = runCatching { Native.getWindowID(window) }.getOrDefault(0L)
+            val win = if (rawId != 0L) X11.Window(rawId) else topLevel(x, display, window)
+                ?: return@locked false
+            val typeAtom = atom(x, display, "_NET_WM_WINDOW_TYPE")
+            val dndAtom = atom(x, display, "_NET_WM_WINDOW_TYPE_DND")
+            if (typeAtom != null && dndAtom != null) {
+                val value = Memory(NativeLong.SIZE.toLong())
+                value.setNativeLong(0, NativeLong(dndAtom.toLong()))
+                x.XChangeProperty(
+                    display, win, typeAtom, X11.XA_ATOM, 32, X11.PropModeReplace, value, 1
+                )
+            }
+            xext?.XShapeCombineRectangles(
+                display, win, SHAPE_INPUT, 0, 0, null, 0, SHAPE_SET, YX_BANDED
+            )
+            x.XFlush(display)
+            trace { "configureDragGhost 0x${java.lang.Long.toHexString(win.toLong())}: applied" }
+            true
+        } ?: false
     }
 
     /** The window manager takes moves and sizes from Lucense; asked of it once. */

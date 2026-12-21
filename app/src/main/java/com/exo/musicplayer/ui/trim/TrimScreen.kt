@@ -85,8 +85,10 @@ fun TrimScreen(
     preview: YouTubePreviewPlayer,
     /** Pauses the library's music, so the preview isn't played over it. */
     onPausePlayer: () -> Unit,
-    onSave: suspend (startMs: Long, endMs: Long) -> Result<Track>,
-    onClose: () -> Unit
+    onSave: suspend (startMs: Long, endMs: Long, withEffects: Boolean) -> Result<Track>,
+    onClose: () -> Unit,
+    effectsOn: Boolean = false,
+    effectsLabel: String = ""
 ) {
     Dialog(
         onDismissRequest = onClose,
@@ -94,7 +96,7 @@ fun TrimScreen(
     ) {
         val tokens = LocalUiTokens.current
         Surface(Modifier.fillMaxSize(), color = tokens.canvas) {
-            Trimmer(track, preview, onPausePlayer, onSave, onClose)
+            Trimmer(track, preview, onPausePlayer, onSave, onClose, effectsOn, effectsLabel)
         }
     }
 }
@@ -106,8 +108,10 @@ private fun Trimmer(
     track: Track,
     preview: YouTubePreviewPlayer,
     onPausePlayer: () -> Unit,
-    onSave: suspend (Long, Long) -> Result<Track>,
-    onClose: () -> Unit
+    onSave: suspend (Long, Long, Boolean) -> Result<Track>,
+    onClose: () -> Unit,
+    effectsOn: Boolean,
+    effectsLabel: String
 ) {
     // The song's loudness, read once: a value every 10 ms, shown as it fills in.
     // Its length comes from what was read, which beats a tag that has it wrong.
@@ -136,6 +140,8 @@ private fun Trimmer(
     var endSet by remember(track.id) { mutableStateOf<Long?>(null) }
     val endMs = (endSet ?: lengthMs).coerceAtMost(lengthMs)
     var saving by remember { mutableStateOf(false) }
+    var withEffects by remember(track.id) { mutableStateOf(effectsOn) }
+    val bakeEffects = effectsOn && withEffects
     var saved by remember { mutableStateOf<Track?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -269,10 +275,44 @@ private fun Trimmer(
             )
         }
 
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(14.dp))
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .refCard(shape = RoundedCornerShape(12.dp), bg = tokens.elevated, border = tokens.hairline)
+                .clickable(enabled = effectsOn) { withEffects = !withEffects }
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    if (effectsOn) "With active effects ($effectsLabel)" else "Bake active effects & stem splitter",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = if (effectsOn) tokens.textPrimary else tokens.textTertiary
+                )
+                Text(
+                    if (effectsOn) "Renders speed, pitch, reverb, EQ, character FX, and stem splitter levels into the new song."
+                    else "Turn on Effects or Stem Splitter first to bake them into the trimmed song.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.textTertiary
+                )
+            }
+            androidx.compose.material3.Switch(
+                checked = bakeEffects,
+                onCheckedChange = { withEffects = it },
+                enabled = effectsOn
+            )
+        }
+
+        Spacer(Modifier.height(12.dp))
         Text(
-            "Lossless: the audio is cut, not encoded again, so it sounds exactly as before. A cut lands within " +
-                "a few hundredths of a second. The piece is added to your library as a new song; the original stays.",
+            if (bakeEffects) {
+                "Rendered through your active effects and stem splitter into a new song. The original stays untouched."
+            } else {
+                "Lossless: the audio is cut, not encoded again, so it sounds exactly as before. A cut lands within " +
+                    "a few hundredths of a second. The piece is added to your library as a new song; the original stays."
+            },
             style = MaterialTheme.typography.bodySmall,
             color = tokens.textTertiary
         )
@@ -280,12 +320,12 @@ private fun Trimmer(
         RefPrimaryButton(
             label = if (saving) "Saving…" else "Save as a new song",
             icon = Icons.Default.ContentCut,
-            enabled = !saving && lengthMs > 0 && endMs - startMs >= Trim.MIN_LENGTH_MS && (startMs > 0 || endMs < lengthMs),
+            enabled = !saving && lengthMs > 0 && endMs - startMs >= Trim.MIN_LENGTH_MS && (startMs > 0 || endMs < lengthMs || bakeEffects),
             onClick = {
                 saving = true
                 problem = null
                 scope.launch {
-                    onSave(startMs, endMs)
+                    onSave(startMs, endMs, bakeEffects)
                         .onSuccess { saved = it }
                         .onFailure { problem = "Couldn't save it: ${it.message}" }
                     saving = false

@@ -166,7 +166,9 @@ fun <T> SegmentedRow(
     label: (T) -> String,
     onSelect: (T) -> Unit,
     /** Scroll sideways, rather than wrap, when the options don't fit. */
-    scrollWhenTight: Boolean = options.size > SEGMENT_WRAP_LIMIT
+    scrollWhenTight: Boolean = options.size > SEGMENT_WRAP_LIMIT,
+    /** Optional hover tooltip text per choice. */
+    tooltip: ((T) -> String?)? = null
 ) {
     val glass = Glass.on
     val scroll = remember { SegmentScroll() }
@@ -203,7 +205,14 @@ fun <T> SegmentedRow(
     Layout(
         content = {
             options.forEach { option ->
-                SegmentPill(label(option), option == selected, glass) { onSelect(option) }
+                val tip = tooltip?.invoke(option)
+                if (tip != null) {
+                    Noted(label(option), tip) {
+                        SegmentPill(label(option), option == selected, glass) { onSelect(option) }
+                    }
+                } else {
+                    SegmentPill(label(option), option == selected, glass) { onSelect(option) }
+                }
             }
         },
         modifier = Modifier

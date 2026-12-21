@@ -107,6 +107,7 @@ class SettingsValues(
     val crossfadeSeconds: Int,
     val levelling: Boolean,
     val sleepFade: Boolean,
+    val stemSplitterEnabled: Boolean = false,
     val lyricsTerm: LyricsTerm,
     val lyricsPattern: String,
     val coverProvider: String,
@@ -154,6 +155,7 @@ class SettingsActions(
     val onCrossfade: (Int) -> Unit,
     val onLevelling: (Boolean) -> Unit,
     val onSleepFade: (Boolean) -> Unit,
+    val onStemSplitterEnabled: (Boolean) -> Unit = {},
     val onLyricsTerm: (LyricsTerm) -> Unit,
     val onLyricsPattern: (String) -> Unit,
     val onCoverProvider: (String) -> Unit,
@@ -216,6 +218,7 @@ private val ANDROID_SETTINGS_INDEX: List<SettingIndexEntry> = listOf(
     SettingIndexEntry("Crossfade", "overlap one song into the next", SettingsTab.PLAYBACK),
     SettingIndexEntry("Even out volumes", "same loudness for every song, normalise, levelling, replaygain", SettingsTab.PLAYBACK),
     SettingIndexEntry("Fade out the sleep timer", "gentle ending", SettingsTab.PLAYBACK),
+    SettingIndexEntry("Stem Splitter (Experimental)", "vocal drums bass isolation opt in experimental", SettingsTab.PLAYBACK),
     SettingIndexEntry("Keep playing with the screen off", "background battery saving oem", SettingsTab.PLAYBACK),
     SettingIndexEntry("Appearance", "theme, colour scheme, backgrounds, wallpaper, lyric colours", SettingsTab.APPEARANCE),
     SettingIndexEntry("Show advanced options", "expert extra controls", SettingsTab.APPEARANCE),
@@ -710,6 +713,13 @@ private fun PlaybackSettingsTab(values: SettingsValues, actions: SettingsActions
             "Gently fades volume down over the final 30 seconds.",
             values.sleepFade,
             actions.onSleepFade
+        )
+        RefSettingDivider()
+        GroupedSwitchRow(
+            "Stem Splitter (Experimental)",
+            "Opt-in vocal/instrument isolation in the Effects sheet. Off by default while quality is being improved.",
+            values.stemSplitterEnabled,
+            actions.onStemSplitterEnabled
         )
         RefSettingDivider()
         GroupedSettingBlock(

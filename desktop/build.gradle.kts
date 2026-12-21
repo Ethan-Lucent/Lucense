@@ -65,6 +65,9 @@ dependencies {
     implementation(libs.dbus.java.core)
     implementation(libs.dbus.java.transport)
 
+    // ONNX Runtime for native AI Stem Separation (SCNet + HTDemucs) with zero Python required.
+    implementation(libs.onnxruntime.jvm)
+
     testImplementation(kotlin("test-junit5"))
     // Drives pages with a pretend mouse: the album page's drag to reorder.
     @OptIn(org.jetbrains.compose.ExperimentalComposeLibrary::class)
@@ -170,6 +173,7 @@ compose.desktop {
                 "java.sql",         // JDBC, for the library database
                 "java.naming",      // required by java.sql
                 "java.prefs",       // settings live in the registry via Preferences
+                "java.logging",     // used by ONNX Runtime Java bindings
                 "jdk.crypto.ec",    // elliptic-curve TLS: most of the APIs need it
                 "java.net.http",    // WebSocket, to read the sign-in window's cookies
                 "jdk.unsupported"   // sun.misc.Unsafe, used by the audio SPIs

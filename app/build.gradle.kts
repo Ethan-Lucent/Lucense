@@ -160,6 +160,7 @@ dependencies {
 
     implementation(libs.ytdlp.library)
     implementation(libs.ytdlp.ffmpeg)
+    implementation(libs.onnxruntime.android)
 
     testImplementation(kotlin("test-junit"))
 

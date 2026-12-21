@@ -5,6 +5,7 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
@@ -12,6 +13,7 @@ import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.TeeAudioProcessor
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.extractor.DefaultExtractorsFactory
+import com.exo.musicplayer.data.audio.StemMixState
 import java.nio.ByteBuffer
 
 /**
@@ -23,7 +25,12 @@ import java.nio.ByteBuffer
  * songs follow each other gaplessly on it.
  */
 @UnstableApi
-class Deck(context: Context, sinks: List<TeeAudioProcessor.AudioBufferSink>) {
+class Deck(
+    context: Context,
+    sinks: List<TeeAudioProcessor.AudioBufferSink>,
+    stemLookup: (String) -> AndroidStemFiles? = { null },
+    stemMixProvider: () -> StemMixState = { StemMixState() }
+) {
 
     /** Whether this deck is the one the session is showing; only that one feeds the taps. */
     @Volatile
@@ -79,8 +86,13 @@ class Deck(context: Context, sinks: List<TeeAudioProcessor.AudioBufferSink>) {
         // it a length - Telegram's exports often arrive like that, and without
         // this they showed 0:00 and the seek bar did nothing.
         val extractors = DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true)
+        val dataSourceFactory = StemRoutingDataSourceFactory(
+            delegate = DefaultDataSource.Factory(context),
+            lookup = stemLookup,
+            mixProvider = stemMixProvider
+        )
         player = ExoPlayer.Builder(context, renderers)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(context, extractors))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory, extractors))
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)

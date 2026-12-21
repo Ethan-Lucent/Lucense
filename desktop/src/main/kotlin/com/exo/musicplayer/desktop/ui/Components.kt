@@ -898,7 +898,9 @@ fun LineSlider(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     live: Boolean = false,
+    from: Float = 0f,
     wheelStep: Float = 0f,
+    onWheelSteps: ((Int) -> Unit)? = null,
     restColor: Color = Palette.Accent,
     activeColor: Color = restColor,
     onPreview: (Float?) -> Unit = {}
@@ -909,6 +911,7 @@ fun LineSlider(
     val latestValue by rememberUpdatedState(value)
     val latestSet by rememberUpdatedState(onSet)
     val latestPreview by rememberUpdatedState(onPreview)
+    val latestWheelSteps by rememberUpdatedState(onWheelSteps)
 
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
@@ -962,15 +965,20 @@ fun LineSlider(
                     onEnd = { dragging = null }
                 )
             }
-            .pointerInput(enabled, wheelStep) {
-                if (!enabled || wheelStep <= 0f) return@pointerInput
+            .pointerInput(enabled, wheelStep, onWheelSteps != null) {
+                if (!enabled || (wheelStep <= 0f && latestWheelSteps == null)) return@pointerInput
                 awaitPointerEventScope {
                     while (true) {
                         val event = awaitPointerEvent()
                         if (event.type != PointerEventType.Scroll) continue
                         val dy = event.changes.firstOrNull()?.scrollDelta?.y ?: 0f
                         if (dy == 0f) continue
-                        latestSet((latestValue - sign(dy) * wheelStep).coerceIn(0f, 1f))
+                        val stepHandler = latestWheelSteps
+                        if (stepHandler != null) {
+                            stepHandler((-sign(dy)).toInt())
+                        } else {
+                            latestSet((latestValue - sign(dy) * wheelStep).coerceIn(0f, 1f))
+                        }
                         event.changes.forEach { it.consume() }
                     }
                 }
@@ -982,10 +990,16 @@ fun LineSlider(
             val y = size.height / 2f
             val start = inset
             val end = size.width - inset
+            val originFraction = from.coerceIn(0f, 1f)
+            val originX = start + originFraction * (end - start)
             val x = start + shown * (end - start)
             drawLine(line, Offset(start, y), Offset(end, y), thickness, StrokeCap.Round)
+            if (originFraction in 0.01f..0.99f) {
+                val tickHalf = 4.dp.toPx()
+                drawLine(line, Offset(originX, y - tickHalf), Offset(originX, y + tickHalf), 1.5.dp.toPx(), StrokeCap.Round)
+            }
             if (!enabled) return@Canvas
-            drawLine(colour, Offset(start, y), Offset(x, y), thickness, StrokeCap.Round)
+            drawLine(colour, Offset(minOf(originX, x), y), Offset(maxOf(originX, x), y), thickness, StrokeCap.Round)
             val rest = SLIDER_REST_RADIUS.toPx()
             val radius = rest + (inset - rest) * emphasis
             if (emphasis > 0f) {

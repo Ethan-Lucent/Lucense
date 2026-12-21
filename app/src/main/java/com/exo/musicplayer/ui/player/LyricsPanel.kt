@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -385,36 +386,45 @@ private fun LyricsTools(
         }
         if (synced) {
             Spacer(Modifier.height(6.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth().then(hPad),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    text = "Speed",
-                    fontSize = 11.5.sp,
-                    color = Color.White.copy(alpha = 0.65f)
-                )
-                val norm = ((extras.speed - LrcParser.MIN_SPEED) / (LrcParser.MAX_SPEED - LrcParser.MIN_SPEED))
-                    .coerceIn(0f, 1f)
-                val center = ((LrcParser.DEFAULT_SPEED - LrcParser.MIN_SPEED) / (LrcParser.MAX_SPEED - LrcParser.MIN_SPEED))
-                    .coerceIn(0f, 1f)
+            Column(modifier = Modifier.fillMaxWidth().then(hPad)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Speed",
+                        fontSize = 11.5.sp,
+                        color = Color.White.copy(alpha = 0.65f)
+                    )
+                    RefGlassPill(
+                        label = "−",
+                        selected = false,
+                        onClick = { extras.onSpeedChange(extras.speed - LrcParser.SPEED_STEP) }
+                    )
+                    RefGlassPill(
+                        label = LrcParser.formatSpeed(extras.speed),
+                        selected = extras.speed != LrcParser.DEFAULT_SPEED,
+                        onClick = extras.onResetSpeed,
+                        modifier = Modifier.widthIn(min = 56.dp)
+                    )
+                    RefGlassPill(
+                        label = "+",
+                        selected = false,
+                        onClick = { extras.onSpeedChange(extras.speed + LrcParser.SPEED_STEP) }
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
                 LineSlider(
-                    value = norm,
+                    value = LrcParser.speedToSliderPosition(extras.speed),
                     onValueChange = { frac ->
-                        val mapped = LrcParser.MIN_SPEED + frac.coerceIn(0f, 1f) * (LrcParser.MAX_SPEED - LrcParser.MIN_SPEED)
-                        extras.onSpeedChange(mapped)
+                        extras.onSpeedChange(LrcParser.sliderPositionToSpeed(frac))
                     },
-                    from = center,
+                    from = 0.5f,
                     description = "Synced lyrics speed",
                     activeColor = if (extras.speed != LrcParser.DEFAULT_SPEED) LocalUiTokens.current.accent else Color.White,
                     trackColor = Color.White.copy(alpha = 0.22f),
-                    modifier = Modifier.weight(1f)
-                )
-                RefGlassPill(
-                    label = LrcParser.formatSpeed(extras.speed),
-                    selected = extras.speed != LrcParser.DEFAULT_SPEED,
-                    onClick = extras.onResetSpeed
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
         }

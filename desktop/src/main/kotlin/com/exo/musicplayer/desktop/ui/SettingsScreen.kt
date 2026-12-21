@@ -4,6 +4,9 @@ import com.exo.musicplayer.compat.AudioDeviceConnectAction
 import com.exo.musicplayer.compat.AudioDeviceDisconnectAction
 import com.exo.musicplayer.compat.HealthStatus
 import com.exo.musicplayer.data.ProviderNotes
+import com.exo.musicplayer.data.audio.OnnxStemModel
+import com.exo.musicplayer.data.audio.StemCacheFormat
+import com.exo.musicplayer.data.audio.StemEngineMode
 import com.exo.musicplayer.desktop.system.GraphicsRendererMode
 import com.exo.musicplayer.desktop.system.NativeFileDialogs
 import com.exo.musicplayer.desktop.system.Platform
@@ -42,11 +45,13 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -309,7 +314,7 @@ fun SettingsScreen(
                             LyricsAndArtworkSettings(controller)
                         }
                         SettingsTab.PLAYBACK -> {
-                            PlaybackOptionsSettings(controller)
+                            PlaybackOptionsSettings(controller, onChooseFolder)
                             GameDuckingSettings(controller)
                         }
                         SettingsTab.APPEARANCE -> AppearanceSettings(controller)
@@ -915,7 +920,7 @@ private fun GameDuckingSettings(controller: DesktopController) {
 private fun kiloHertz(rate: Int): String = if (rate % 1000 == 0) "${rate / 1000} kHz" else "${rate / 1000.0} kHz"
 
 @Composable
-private fun PlaybackOptionsSettings(controller: DesktopController) {
+private fun PlaybackOptionsSettings(controller: DesktopController, onChooseFolder: () -> File?) {
     Panel(Modifier.fillMaxWidth()) {
         SectionTitle("Playback")
         Spacer(Modifier.height(10.dp))
@@ -995,6 +1000,9 @@ private fun PlaybackOptionsSettings(controller: DesktopController) {
             ) { controller.ignoreExternalPause = it }
         }
         Spacer(Modifier.height(18.dp))
+        StemSplitterSettings(controller, onChooseFolder)
+
+        Spacer(Modifier.height(18.dp))
         Text("When a new audio device connects", style = MaterialTheme.typography.titleMedium, color = Palette.Text)
         Spacer(Modifier.height(6.dp))
         SegmentedRow(
@@ -1071,6 +1079,294 @@ private fun PlaybackOptionsSettings(controller: DesktopController) {
             ) { controller.changeFileTypes(it) }
         }
 
+    }
+}
+
+@Composable
+private fun StemSplitterSettings(controller: DesktopController, onChooseFolder: () -> File?) {
+    val enabled = controller.stemSplitterEnabled
+    val status = controller.aiSplitterStatus
+    val mode = controller.stemEngineMode
+    CheckRow(
+        label = "Enable Stem Splitter (Experimental)",
+        checked = enabled,
+        note = "Opt-in vocal/drums/bass/other isolation in the Effects panel (${status.activeBackendLabel.ifBlank { mode.label }} + Mid/Side DSP). Off by default."
+    ) { controller.stemSplitterEnabled = it }
+    if (!enabled) return
+
+    val hw = status.hardwareInfo
+    LaunchedEffect(Unit) {
+        if (hw == null) controller.refreshAiSplitterStatus()
+    }
+
+    Spacer(Modifier.height(10.dp))
+    Hint(
+        "Auto uses fast, low-VRAM SCNet (~41 MB, bundled). Choose Live CPU (StemgenRT) for instant 5.8 ms streaming with 0% GPU, " +
+            "MDX Vocals for fast karaoke/vocals, BS-RoFormer for studio quality, or legacy Python Demucs."
+    )
+    if (hw != null) {
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "Detected: ${hw.acceleratorLabel} · Active: ${status.activeBackendLabel.ifBlank { mode.label }}",
+            style = MaterialTheme.typography.labelSmall,
+            color = Palette.Accent
+        )
+    }
+    Spacer(Modifier.height(8.dp))
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+        SegmentedRow(
+            options = StemEngineMode.entries,
+            selected = mode,
+            label = { it.label },
+            onSelect = { controller.stemEngineMode = it },
+            tooltip = { it.tooltip }
+        )
+    }
+    Spacer(Modifier.height(10.dp))
+    Text("Stem cache format", style = MaterialTheme.typography.bodySmall, color = Palette.Text)
+    Spacer(Modifier.height(4.dp))
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+        SegmentedRow(
+            options = StemCacheFormat.entries,
+            selected = controller.stemCacheFormat,
+            label = { it.label },
+            onSelect = { controller.stemCacheFormat = it }
+        )
+    }
+    Spacer(Modifier.height(4.dp))
+    Hint(controller.stemCacheFormat.note)
+    Spacer(Modifier.height(10.dp))
+    Text("Stem cache folder", style = MaterialTheme.typography.bodySmall, color = Palette.Text)
+    Spacer(Modifier.height(4.dp))
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            controller.stemCacheDir,
+            style = MaterialTheme.typography.bodySmall,
+            color = Palette.TextDim,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        Spacer(Modifier.width(8.dp))
+        GhostButton("Open") { controller.openStemCacheDir() }
+        Spacer(Modifier.width(6.dp))
+        GhostButton("Change") { onChooseFolder()?.let { controller.chooseStemCacheDir(it) } }
+        if (controller.isCustomStemCacheDir) {
+            Spacer(Modifier.width(6.dp))
+            GhostButton("Reset") { controller.resetStemCacheDir() }
+        }
+    }
+    Spacer(Modifier.height(10.dp))
+
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(Palette.Hover.copy(alpha = 0.5f))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        // SCNet Base (Default fast bundled model)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("SCNet Base (Default · Fast · ONNX)", style = MaterialTheme.typography.bodyMedium, color = Palette.Text)
+                Text(
+                    "~41 MB · MIT license · Low VRAM, fast 4-stem separation on CPU & GPU",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Palette.TextDim
+                )
+            }
+            when {
+                status.downloadingModel == OnnxStemModel.SCNET_BASE ->
+                    GhostButton("Cancel") { controller.cancelAiSplitter() }
+                status.scnetReady ->
+                    Text("Ready (bundled)", style = MaterialTheme.typography.labelSmall, color = Palette.Accent)
+                else ->
+                    GhostButton("Download (~41 MB)") { controller.downloadStemModel(OnnxStemModel.SCNET_BASE) }
+            }
+        }
+        // StemgenRT Balanced (Live CPU streaming)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("StemgenRT Balanced (Live CPU · 5.8 ms)", style = MaterialTheme.typography.bodyMedium, color = Palette.Text)
+                Text(
+                    "~31 MB · 0% GPU, instant live 4-stem streaming · CC-BY-NC-SA-4.0 (non-commercial)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Palette.TextDim
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                when {
+                    status.downloadingModel == OnnxStemModel.STEMGEN_RT ->
+                        GhostButton("Cancel") { controller.cancelAiSplitter() }
+                    status.stemgenRtReady -> {
+                        Text("Ready", style = MaterialTheme.typography.labelSmall, color = Palette.Accent)
+                        if (status.stemgenRtDeletable) {
+                            GhostButton("Remove") { controller.deleteStemModel(OnnxStemModel.STEMGEN_RT) }
+                        }
+                    }
+                    else ->
+                        GhostButton("Download (~31 MB)") { controller.downloadStemModel(OnnxStemModel.STEMGEN_RT) }
+                }
+            }
+        }
+        // MDX-Net Inst HQ4 (Fast vocal/instrumental specialist)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("MDX-Net Inst HQ4 (Fast Vocals · ONNX)", style = MaterialTheme.typography.bodyMedium, color = Palette.Text)
+                Text(
+                    "~56 MB · MIT license · Fast vocal/instrumental specialist, low VRAM",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Palette.TextDim
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                when {
+                    status.downloadingModel == OnnxStemModel.MDX_VOCALS ->
+                        GhostButton("Cancel") { controller.cancelAiSplitter() }
+                    status.mdxReady -> {
+                        Text("Ready", style = MaterialTheme.typography.labelSmall, color = Palette.Accent)
+                        if (status.mdxDeletable) {
+                            GhostButton("Remove") { controller.deleteStemModel(OnnxStemModel.MDX_VOCALS) }
+                        }
+                    }
+                    else ->
+                        GhostButton("Download (~56 MB)") { controller.downloadStemModel(OnnxStemModel.MDX_VOCALS) }
+                }
+            }
+        }
+        // BS-RoFormer-SW (Studio, heavy VRAM)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("BS-RoFormer-SW (Studio 6-Stem · ONNX)", style = MaterialTheme.typography.bodyMedium, color = Palette.Text)
+                Text(
+                    "~336 MB · MIT license · Native 6-stem (Vocals, Drums, Bass, Guitar, Piano, Other); requires ~2+ GB free GPU VRAM",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Palette.TextDim
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                when {
+                    status.downloadingModel == OnnxStemModel.BS_ROFORMER_SW ->
+                        GhostButton("Cancel") { controller.cancelAiSplitter() }
+                    status.roformerReady -> {
+                        Text("Ready", style = MaterialTheme.typography.labelSmall, color = Palette.Accent)
+                        if (status.roformerDeletable) {
+                            GhostButton("Remove") { controller.deleteStemModel(OnnxStemModel.BS_ROFORMER_SW) }
+                        }
+                    }
+                    else ->
+                        GhostButton("Download (~336 MB)") { controller.downloadStemModel(OnnxStemModel.BS_ROFORMER_SW) }
+                }
+            }
+        }
+        // Legacy Python Demucs (heavy optional fallback)
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(6.dp))
+                .background(Palette.Well)
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                "Legacy Python Demucs (HTDemucs 6s · Heavy / Optional)",
+                style = MaterialTheme.typography.bodySmall,
+                color = Palette.Text
+            )
+            Text(
+                "Heavy download (~1.5–2.5 GB: isolated Python venv + PyTorch + Demucs), slow one-time setup. " +
+                    "Uses htdemucs_6s (Vocals, Drums, Bass, Guitar, Piano, Other) and automatically accelerates on CUDA GPU when available (CPU otherwise). " +
+                    "Requires Python 3.9+ on PATH.",
+                style = MaterialTheme.typography.labelSmall,
+                color = Palette.TextDim
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                when {
+                    status.installingPythonDemucs -> {
+                        Text(
+                            status.stageMessage.ifBlank { "Installing Python Demucs…" },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Palette.TextDim,
+                            modifier = Modifier.weight(1f)
+                        )
+                        GhostButton("Cancel") { controller.cancelAiSplitter() }
+                    }
+                    status.pythonDemucsInstalled -> {
+                        Text("Installed", style = MaterialTheme.typography.labelSmall, color = Palette.Accent)
+                        if (mode != StemEngineMode.PYTHON_LEGACY) {
+                            GhostButton("Use Python Demucs") { controller.stemEngineMode = StemEngineMode.PYTHON_LEGACY }
+                        }
+                    }
+                    else -> {
+                        GhostButton("Install Python Demucs (~1.5–2.5 GB)") { controller.installPythonDemucs() }
+                    }
+                }
+            }
+        }
+        if (hw != null && !hw.hasGpuAccelerator && hw.gpuName != null) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "NVIDIA GPU detected (${hw.gpuName}) — CUDA runtime not active",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Palette.Text
+                    )
+                    Text(
+                        "Install ONNX CUDA runtime (or `onnxruntime-opt-cuda` on Arch Linux) for much faster stem separation.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Palette.TextDim
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                if (status.installingGpuRuntime) {
+                    GhostButton("Cancel") { controller.cancelAiSplitter() }
+                } else {
+                    GhostButton("Enable GPU (CUDA)") { controller.installGpuRuntime() }
+                }
+            }
+            if (status.installingGpuRuntime) {
+                Text(
+                    status.stageMessage.ifBlank { "Installing CUDA GPU runtime…" },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Palette.TextDim
+                )
+                LinearProgressIndicator(
+                    progress = { status.downloadProgress.coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)),
+                    color = Palette.Accent,
+                    trackColor = Palette.Line
+                )
+            }
+        }
+        if (status.downloadingModel != null) {
+            Text(
+                status.stageMessage.ifBlank { "Downloading ${status.downloadingModel.label}…" },
+                style = MaterialTheme.typography.labelSmall,
+                color = Palette.TextDim
+            )
+            LinearProgressIndicator(
+                progress = { status.downloadProgress.coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)),
+                color = Palette.Accent,
+                trackColor = Palette.Line
+            )
+        }
+        if (status.cacheBytes > 0L) {
+            val mb = status.cacheBytes / (1024.0 * 1024.0)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Cached AI stems: %.1f MB (auto-pruned at 1.5 GB)".format(mb),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Palette.TextDim,
+                    modifier = Modifier.weight(1f)
+                )
+                GhostButton("Clear cache") { controller.clearStemCache() }
+            }
+        }
+        status.error?.let { err ->
+            Text(err, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+        }
     }
 }
 

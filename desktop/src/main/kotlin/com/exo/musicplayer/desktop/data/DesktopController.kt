@@ -105,6 +105,8 @@ import com.exo.musicplayer.data.weather.WeatherSnapshot
 import com.exo.musicplayer.data.download.YouTubeTrouble
 import com.exo.musicplayer.data.download.DownloadFormat
 import com.exo.musicplayer.desktop.AppVersion
+import com.exo.musicplayer.data.audio.OnnxStemModel
+import com.exo.musicplayer.data.audio.StemEngineMode
 import com.exo.musicplayer.desktop.audio.AiSplitterStatus
 import com.exo.musicplayer.desktop.audio.AiStemSeparator
 import com.exo.musicplayer.desktop.audio.AudioDevices
@@ -112,6 +114,7 @@ import com.exo.musicplayer.desktop.audio.DesktopAudioOutput
 import com.exo.musicplayer.desktop.audio.MediaAudio
 import com.exo.musicplayer.desktop.audio.SampleOutcome
 import com.exo.musicplayer.desktop.audio.StemFiles
+import com.exo.musicplayer.desktop.audio.StemHardwareProbe
 import com.exo.musicplayer.desktop.audio.StemMixState
 import com.exo.musicplayer.data.youtube.PipedYouTubeBackend
 import com.exo.musicplayer.data.youtube.YouTubeLinkFinder
@@ -944,11 +947,11 @@ class DesktopController(parent: CoroutineScope) {
 
     fun rememberFxForCurrent() {
         val track = engine.status.value.track ?: return
-        val encoded = encodeFx(fx)
+        val encoded = encodeFxWithStems(fx, stemMix)
         fxRemembered = true
         scope.launch {
             io { store.saveFx(track.file.absolutePath, encoded) }
-            dropNote = "These effects will come back with \"${track.title}\"."
+            dropNote = "These effects & stem settings will come back with \"${track.title}\"."
         }
     }
 
@@ -972,7 +975,12 @@ class DesktopController(parent: CoroutineScope) {
         scope.launch {
             val saved = io { store.fxFor(track.file.absolutePath) }
             fxRemembered = saved != null
-            decodeFx(saved ?: return@launch)?.let { fx = it }
+            val (savedFx, savedStems) = decodeFxWithStems(saved ?: return@launch) ?: return@launch
+            fx = savedFx
+            if (savedStems != null && stemSplitterEnabled) {
+                stemMix = savedStems
+                syncActiveStems()
+            }
         }
     }
 
@@ -983,9 +991,83 @@ class DesktopController(parent: CoroutineScope) {
             engine.effects.use(value)
         }
 
-    // ---- Stem Splitter (Hybrid: Instant DSP + optional AI HTDemucs) ----------
+    // ---- Stem Splitter (Instant STFT DSP + ONNX BS-RoFormer-SW / SCNet) --------
 
-    val aiSeparator = AiStemSeparator(AppDirs.stems, AppDirs.aiSplitter)
+    private fun resolvedStemCacheDir(): File =
+        settings.stemCacheDir.trim().takeIf { it.isNotEmpty() }?.let(::File) ?: AppDirs.stems
+
+    val aiSeparator = AiStemSeparator(resolvedStemCacheDir(), AppDirs.stemModels)
+
+    private val stemCacheDirState = mutableStateOf(resolvedStemCacheDir().absolutePath)
+    var stemCacheDir: String
+        get() = stemCacheDirState.value
+        private set(value) { stemCacheDirState.value = value }
+
+    val isCustomStemCacheDir: Boolean
+        get() = settings.stemCacheDir.isNotBlank()
+
+    fun chooseStemCacheDir(dir: File) {
+        runCatching { dir.mkdirs() }
+        settings.stemCacheDir = dir.absolutePath
+        stemCacheDir = dir.absolutePath
+        aiSeparator.setStemsRoot(dir)
+        refreshCachedStemsFor(engine.status.value.track)
+        refreshAiSplitterStatus()
+        dropNote = "Stem cache folder set to ${dir.absolutePath}."
+    }
+
+    fun resetStemCacheDir() {
+        settings.stemCacheDir = ""
+        stemCacheDir = AppDirs.stems.absolutePath
+        aiSeparator.setStemsRoot(AppDirs.stems)
+        refreshCachedStemsFor(engine.status.value.track)
+        refreshAiSplitterStatus()
+        dropNote = "Stem cache folder reset to default."
+    }
+
+    fun openStemCacheDir() {
+        val dir = resolvedStemCacheDir()
+        runCatching {
+            dir.mkdirs()
+            java.awt.Desktop.getDesktop().open(dir)
+        }
+    }
+
+    private val stemSplitterEnabledState = mutableStateOf(settings.stemSplitterEnabled)
+    var stemSplitterEnabled: Boolean
+        get() = stemSplitterEnabledState.value
+        set(value) {
+            stemSplitterEnabledState.value = value
+            settings.stemSplitterEnabled = value
+            if (value) {
+                refreshAiSplitterStatus()
+            } else {
+                cancelAiSplitter()
+                engine.effects.liveNeuralStems.close()
+                stemMix = StemMixState()
+                engine.setStemFiles(null)
+            }
+        }
+
+    private val stemEngineModeState = mutableStateOf(StemEngineMode.fromName(settings.stemEngineMode))
+    var stemEngineMode: StemEngineMode
+        get() = stemEngineModeState.value
+        set(value) {
+            stemEngineModeState.value = value
+            settings.stemEngineMode = value.name
+            refreshAiSplitterStatus()
+            refreshCachedStemsFor(engine.status.value.track)
+        }
+
+    private val stemCacheFormatState = mutableStateOf(
+        com.exo.musicplayer.data.audio.StemCacheFormat.fromName(settings.stemCacheFormat)
+    )
+    var stemCacheFormat: com.exo.musicplayer.data.audio.StemCacheFormat
+        get() = stemCacheFormatState.value
+        set(value) {
+            stemCacheFormatState.value = value
+            settings.stemCacheFormat = value.name
+        }
 
     private val stemMixState = mutableStateOf(StemMixState())
     var stemMix: StemMixState
@@ -1002,10 +1084,56 @@ class DesktopController(parent: CoroutineScope) {
     var currentTrackAiStems by mutableStateOf<StemFiles?>(null)
         private set
 
-    var aiSplitterStatus by mutableStateOf(AiSplitterStatus())
+    var aiSplitterStatus by mutableStateOf(AiSplitterStatus(engineMode = stemEngineModeState.value))
         private set
 
     private var aiSplitterJob: Job? = null
+
+    fun refreshAiSplitterStatus() {
+        val mode = stemEngineModeState.value
+        val enabled = stemSplitterEnabledState.value
+        scope.launch {
+            val hw = io { StemHardwareProbe.detect() }
+            val scnetOk = io { aiSeparator.onnx.isModelAvailable(OnnxStemModel.SCNET_BASE) }
+            val mdxOk = io { aiSeparator.onnx.isModelAvailable(OnnxStemModel.MDX_VOCALS) }
+            val mdxDel = io { aiSeparator.onnx.isModelDeletable(OnnxStemModel.MDX_VOCALS) }
+            val stemgenFile = io { aiSeparator.onnx.findModelFile(OnnxStemModel.STEMGEN_RT) }
+            val stemgenOk = stemgenFile != null
+            val stemgenDel = io { aiSeparator.onnx.isModelDeletable(OnnxStemModel.STEMGEN_RT) }
+            val roformerOk = io { aiSeparator.onnx.isModelAvailable(OnnxStemModel.BS_ROFORMER_SW) }
+            val roformerDel = io { aiSeparator.onnx.isModelDeletable(OnnxStemModel.BS_ROFORMER_SW) }
+            val pyOk = io { aiSeparator.pythonDemucs.detectDemucsCommand() != null }
+            val bytes = io { aiSeparator.cacheSizeBytes() }
+
+            val liveActive = enabled && mode == StemEngineMode.STEMGEN_RT_LIVE && stemgenOk
+            engine.effects.liveNeuralStems.configure(enabled = liveActive, modelFile = stemgenFile)
+
+            val available = when (mode) {
+                StemEngineMode.AUTO -> scnetOk || roformerOk || mdxOk || stemgenOk
+                StemEngineMode.STEMGEN_RT_LIVE -> stemgenOk
+                StemEngineMode.MDX_VOCALS_ONNX -> mdxOk
+                StemEngineMode.SCNET_ONNX -> scnetOk
+                StemEngineMode.BS_ROFORMER_ONNX -> roformerOk
+                StemEngineMode.PYTHON_LEGACY -> pyOk
+            }
+            aiSplitterStatus = aiSplitterStatus.copy(
+                available = available,
+                engineMode = mode,
+                activeBackendLabel = aiSeparator.describeBackend(mode, hw),
+                hardwareInfo = hw,
+                scnetReady = scnetOk,
+                mdxReady = mdxOk,
+                mdxDeletable = mdxDel,
+                stemgenRtReady = stemgenOk,
+                stemgenRtDeletable = stemgenDel,
+                roformerReady = roformerOk,
+                roformerDeletable = roformerDel,
+                liveNeuralActive = liveActive,
+                pythonDemucsInstalled = pyOk,
+                cacheBytes = bytes
+            )
+        }
+    }
 
     private fun syncActiveStems() {
         val current = engine.status.value.track
@@ -1026,25 +1154,32 @@ class DesktopController(parent: CoroutineScope) {
             engine.setStemFiles(null)
         }
         scope.launch {
-            val cached = io { aiSeparator.cachedStems(track.file) }
+            val cached = io { aiSeparator.cachedStems(track.file, stemEngineModeState.value) }
             if (engine.status.value.track?.file?.absolutePath != track.file.absolutePath) return@launch
             currentTrackAiStems = cached
             engine.setStemFiles(if (stemMix.enabled && stemMix.preferAi) cached else null)
         }
     }
 
-    fun splitCurrentTrackWithAi() {
+    fun splitCurrentTrackWithAi(forceResplit: Boolean = false) {
         val track = engine.status.value.track ?: return
         if (aiSplitterJob?.isActive == true) return
+        val mode = stemEngineModeState.value
+        val cacheFmt = stemCacheFormatState.value
         aiSplitterStatus = aiSplitterStatus.copy(
             separatingTrackPath = track.file.absolutePath,
             progress = 0.02f,
-            stageMessage = "Preparing HTDemucs…",
+            stageMessage = "Preparing ${aiSeparator.describeBackend(mode)}…",
             error = null
         )
         aiSplitterJob = scope.launch {
             val result = io {
-                aiSeparator.separate(track.file) { pct, message ->
+                aiSeparator.separate(
+                    track.file,
+                    mode = mode,
+                    cacheFormat = cacheFmt,
+                    forceResplit = forceResplit
+                ) { pct, message ->
                     scope.launch {
                         if (aiSplitterStatus.separatingTrackPath == track.file.absolutePath) {
                             aiSplitterStatus = aiSplitterStatus.copy(
@@ -1055,15 +1190,13 @@ class DesktopController(parent: CoroutineScope) {
                     }
                 }
             }
-            val bytes = io { aiSeparator.cacheSizeBytes() }
+            refreshAiSplitterStatus()
             result.onSuccess { stems ->
                 aiSplitterStatus = aiSplitterStatus.copy(
-                    available = true,
                     separatingTrackPath = null,
                     progress = 1f,
-                    stageMessage = "Studio AI stems ready.",
-                    error = null,
-                    cacheBytes = bytes
+                    stageMessage = "AI stems ready.",
+                    error = null
                 )
                 if (engine.status.value.track?.file?.absolutePath == track.file.absolutePath) {
                     currentTrackAiStems = stems
@@ -1076,45 +1209,109 @@ class DesktopController(parent: CoroutineScope) {
                     separatingTrackPath = null,
                     progress = 0f,
                     stageMessage = "",
-                    error = err.message ?: "AI stem separation failed.",
-                    cacheBytes = bytes
+                    error = err.message ?: "AI stem separation failed."
                 )
             }
         }
     }
 
-    fun installAiSplitter() {
+    fun downloadStemModel(model: OnnxStemModel) {
         if (aiSplitterJob?.isActive == true) return
         aiSplitterStatus = aiSplitterStatus.copy(
-            installing = true,
-            installMessage = "Checking Python 3…",
+            downloadingModel = model,
+            downloadProgress = 0f,
+            stageMessage = "Downloading ${model.label}…",
             error = null
         )
         aiSplitterJob = scope.launch {
-            val result = io {
-                aiSeparator.installDemucs { line ->
+            val res = io {
+                aiSeparator.onnx.downloadModel(model) { pct, msg ->
                     scope.launch {
-                        if (aiSplitterStatus.installing) {
-                            aiSplitterStatus = aiSplitterStatus.copy(installMessage = line)
+                        if (aiSplitterStatus.downloadingModel == model) {
+                            aiSplitterStatus = aiSplitterStatus.copy(
+                                downloadProgress = pct,
+                                stageMessage = msg
+                            )
                         }
                     }
                 }
             }
-            result.onSuccess {
-                aiSplitterStatus = aiSplitterStatus.copy(
-                    available = true,
-                    installing = false,
-                    installMessage = "",
-                    error = null
-                )
-                dropNote = "AI Stem Splitter (Demucs) installed."
-            }.onFailure { err ->
-                aiSplitterStatus = aiSplitterStatus.copy(
-                    installing = false,
-                    installMessage = "",
-                    error = err.message ?: "Failed to install Demucs."
-                )
+            aiSplitterStatus = aiSplitterStatus.copy(
+                downloadingModel = null,
+                downloadProgress = 0f,
+                stageMessage = "",
+                error = res.exceptionOrNull()?.message
+            )
+            if (res.isSuccess) dropNote = "${model.label} downloaded."
+            refreshAiSplitterStatus()
+        }
+    }
+
+    fun deleteStemModel(model: OnnxStemModel) {
+        scope.launch {
+            val deleted = io { aiSeparator.onnx.deleteDownloadedModel(model) }
+            if (deleted) dropNote = "Removed ${model.label}."
+            refreshAiSplitterStatus()
+        }
+    }
+
+    fun installGpuRuntime() {
+        if (aiSplitterJob?.isActive == true) return
+        aiSplitterStatus = aiSplitterStatus.copy(
+            installingGpuRuntime = true,
+            downloadProgress = 0f,
+            stageMessage = "Preparing CUDA GPU runtime download…",
+            error = null
+        )
+        aiSplitterJob = scope.launch {
+            val res = io {
+                aiSeparator.onnx.downloadGpuRuntime { pct, msg ->
+                    scope.launch {
+                        if (aiSplitterStatus.installingGpuRuntime) {
+                            aiSplitterStatus = aiSplitterStatus.copy(
+                                downloadProgress = pct,
+                                stageMessage = msg
+                            )
+                        }
+                    }
+                }
             }
+            StemHardwareProbe.clearCache()
+            aiSplitterStatus = aiSplitterStatus.copy(
+                installingGpuRuntime = false,
+                downloadProgress = 0f,
+                stageMessage = "",
+                error = res.exceptionOrNull()?.message
+            )
+            if (res.isSuccess) dropNote = "CUDA GPU runtime installed."
+            refreshAiSplitterStatus()
+        }
+    }
+
+    fun installPythonDemucs() {
+        if (aiSplitterJob?.isActive == true) return
+        aiSplitterStatus = aiSplitterStatus.copy(
+            installingPythonDemucs = true,
+            stageMessage = "Setting up Python Demucs environment (~1.5–2.5 GB)…",
+            error = null
+        )
+        aiSplitterJob = scope.launch {
+            val res = io {
+                aiSeparator.pythonDemucs.installDemucs { msg ->
+                    scope.launch {
+                        if (aiSplitterStatus.installingPythonDemucs) {
+                            aiSplitterStatus = aiSplitterStatus.copy(stageMessage = msg)
+                        }
+                    }
+                }
+            }
+            aiSplitterStatus = aiSplitterStatus.copy(
+                installingPythonDemucs = false,
+                stageMessage = "",
+                error = res.exceptionOrNull()?.message
+            )
+            if (res.isSuccess) dropNote = "Python Demucs (HTDemucs) installed."
+            refreshAiSplitterStatus()
         }
     }
 
@@ -1123,8 +1320,10 @@ class DesktopController(parent: CoroutineScope) {
         aiSplitterJob = null
         aiSeparator.cancel()
         aiSplitterStatus = aiSplitterStatus.copy(
-            installing = false,
-            installMessage = "",
+            installingGpuRuntime = false,
+            installingPythonDemucs = false,
+            downloadingModel = null,
+            downloadProgress = 0f,
             separatingTrackPath = null,
             progress = 0f,
             stageMessage = ""
@@ -2989,23 +3188,21 @@ class DesktopController(parent: CoroutineScope) {
 
     fun resetLyricsOffset() = nudgeLyrics(-lyricsOffsetMs)
 
-    fun updateLyricsSpeed(speed: Float) {
+    fun updateLyricsSpeed(speed: Float, persist: Boolean = true) {
         val track = engine.status.value.track ?: return
-        val clamped = LrcParser.clampSpeed(speed)
-        val rounded = kotlin.math.round(clamped * 100f) / 100f
-        val finalSpeed = if (kotlin.math.abs(rounded - LrcParser.DEFAULT_SPEED) < 0.015f) {
-            LrcParser.DEFAULT_SPEED
-        } else {
-            rounded
-        }
+        val finalSpeed = LrcParser.roundSpeed(speed)
         lyricsSpeed = finalSpeed
-        runCatching {
-            if (finalSpeed == LrcParser.DEFAULT_SPEED) lyricsSpeeds.remove(offsetKey(track))
-            else lyricsSpeeds.putFloat(offsetKey(track), finalSpeed)
+        if (persist) {
+            runCatching {
+                if (finalSpeed == LrcParser.DEFAULT_SPEED) lyricsSpeeds.remove(offsetKey(track))
+                else lyricsSpeeds.putFloat(offsetKey(track), finalSpeed)
+            }
         }
     }
 
-    fun resetLyricsSpeed() = updateLyricsSpeed(LrcParser.DEFAULT_SPEED)
+    fun nudgeLyricsSpeed(delta: Float) = updateLyricsSpeed(lyricsSpeed + delta, persist = true)
+
+    fun resetLyricsSpeed() = updateLyricsSpeed(LrcParser.DEFAULT_SPEED, persist = true)
 
     /** Translations fetched before, so a song translated once shows it again without asking Google. */
     private val savedTranslations = SavedTranslations(File(AppDirs.root, "translations"))
@@ -3606,8 +3803,15 @@ class DesktopController(parent: CoroutineScope) {
             val kept = Trim.keptRanges(effectiveLen, startMs, endMs, mode)
             check(kept.isNotEmpty()) { "Nothing left to save." }
             val effects = fx
-            if (withEffects && !effects.isDefault) {
-                return@runCatching saveTrimWithEffects(track, kept, effects, ffmpeg, dir)
+            val activeStemMix = stemMix
+            val hasEffects = !effects.isDefault || !activeStemMix.isUnity
+            if (withEffects && hasEffects) {
+                val activeMode = stemEngineMode
+                val stemsForTrack = currentTrackAiStems?.takeIf {
+                    it.trackPath == track.file.absolutePath && it.allExist
+                } ?: aiSeparator.cachedStems(track.file, activeMode)
+                    ?: if (activeMode != StemEngineMode.STEMGEN_RT_LIVE) aiSeparator.cachedStems(track.file, null) else null
+                return@runCatching saveTrimWithEffects(track, kept, effects, activeStemMix, stemsForTrack, ffmpeg, dir)
             }
             val args = if (kept.size == 1) {
                 val out = File(dir, Trim.outputName(track.file.name) { File(dir, it).exists() })
@@ -3644,10 +3848,12 @@ class DesktopController(parent: CoroutineScope) {
         track: DesktopTrack,
         segments: List<LongRange>,
         effects: DesktopFxState,
+        activeStemMix: StemMixState,
+        aiStems: StemFiles?,
         ffmpeg: File,
         dir: File
     ): File {
-        val label = EffectTrim.describe(effects)
+        val label = EffectTrim.describe(effects, activeStemMix)
         val ext = EffectTrim.extension(track.file)
         val stem = track.file.nameWithoutExtension
         var out = File(dir, "$stem ($label).$ext")
@@ -3658,7 +3864,14 @@ class DesktopController(parent: CoroutineScope) {
         // Read as it comes, so ffmpeg never stalls on a full pipe while being fed.
         val log = StringBuilder()
         val reader = kotlin.concurrent.thread(isDaemon = true) { log.append(process.inputStream.bufferedReader().readText()) }
-        val fed = runCatching { process.outputStream.buffered().use { EffectTrim.render(track.file, segments, effects, it) } }
+        val liveModel = if (stemSplitterEnabled && stemEngineMode == StemEngineMode.STEMGEN_RT_LIVE) {
+            aiSeparator.onnx.findModelFile(OnnxStemModel.STEMGEN_RT)
+        } else null
+        val fed = runCatching {
+            process.outputStream.buffered().use {
+                EffectTrim.render(track.file, segments, effects, it, activeStemMix, aiStems, liveModel)
+            }
+        }
         val code = process.waitFor()
         reader.join(2_000)
         if (fed.isFailure || code != 0 || !out.isFile || out.length() == 0L) {
@@ -7002,9 +7215,7 @@ class DesktopController(parent: CoroutineScope) {
                 }
             }
             diagnosticsReport = io { compat.diagnostics() }
-            val hasDemucs = io { aiSeparator.detectDemucsCommand() != null }
-            val stemBytes = io { aiSeparator.cacheSizeBytes() }
-            aiSplitterStatus = aiSplitterStatus.copy(available = hasDemucs, cacheBytes = stemBytes)
+            if (stemSplitterEnabled) refreshAiSplitterStatus()
         }
         audioHotplug.start()
         wakeMonitor.start()
@@ -7047,6 +7258,7 @@ class DesktopController(parent: CoroutineScope) {
         watcher.stop()
         preview.release()
         aiSplitterJob?.cancel()
+        aiSeparator.shutdown()
         aiSeparator.cancel()
         downloader.stopAll()
         YouTubeAhead.clear()
