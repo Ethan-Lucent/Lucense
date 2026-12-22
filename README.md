@@ -212,7 +212,7 @@ Lucense is **local-first**: there is no telemetry, analytics, crash reporting se
 
 Lucense source code and release binaries are continuously scanned by public, independently verifiable tools:
 
-- **[OpenSSF Scorecard (`v5.7.0`)](https://scorecard.dev/viewer/?uri=github.com/Ethan-Lucent/Lucense):** **7.8 / 10** overall (**12 checks at 10/10**: `Binary-Artifacts`, `CI-Tests`, `Dangerous-Workflow`, `Dependency-Update-Tool`, `Fuzzing`, `License`, `Maintained`, `Pinned-Dependencies`, `SAST`, `Security-Policy`, `Token-Permissions`, `Vulnerabilities`; `Branch-Protection` **8/10**).
+- **[OpenSSF Scorecard (`v5.7.0`)](https://scorecard.dev/viewer/?uri=github.com/Ethan-Lucent/Lucense):** **8.0 / 10** overall (**12 checks at 10/10**: `Binary-Artifacts`, `CI-Tests`, `Dangerous-Workflow`, `Dependency-Update-Tool`, `Fuzzing`, `License`, `Maintained`, `Pinned-Dependencies`, `SAST`, `Security-Policy`, `Token-Permissions`, `Vulnerabilities`; `Branch-Protection` **8/10**, `CII-Best-Practices` **5/10**).
 - **[OpenSSF Best Practices Badge](https://www.bestpractices.dev/projects/18521):** **Passing** (`100%`).
 - **[GitHub CodeQL](https://github.com/Ethan-Lucent/Lucense/security/code-scanning):** **0 open alerts** across `actions`, `c-cpp`, `csharp`, and `python`.
 - **[Aqua Trivy, Google OSV-Scanner & Gitleaks](https://github.com/Ethan-Lucent/Lucense/actions/workflows/security-scan.yml):** Passing on every PR, push to `master`, and weekly schedule (0 open Trivy/OSV code-scanning alerts).
