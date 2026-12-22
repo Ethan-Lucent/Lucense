@@ -104,7 +104,8 @@ sealed interface UpdateState {
         val version: String,
         val url: String,
         val apkPath: String,
-        val apkSizeBytes: Long
+        val apkSizeBytes: Long,
+        val asset: Updates.Asset? = null
     ) : UpdateState
     data class Error(
         val message: String,

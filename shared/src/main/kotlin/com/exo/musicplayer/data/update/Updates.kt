@@ -37,6 +37,7 @@ object Updates {
     private val TAG_VALUE = Regex("v?([0-9]+(?:\\.[0-9]+)*)")
     private val PAGE = Regex("\"html_url\"\\s*:\\s*\"(https://github\\.com/[^\"]*/releases/tag/[^\"]+)\"")
     private val SHA256_DIGEST = Regex("sha256:([0-9a-fA-F]{64})")
+    private val SHA256SUM_LINE = Regex("^([0-9a-fA-F]{64})\\s+\\*?(.+)$")
     private val KNOWN_ANDROID_ABIS = listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
 
     fun newest(): Release? {
@@ -103,6 +104,45 @@ object Updates {
             val lower = asset.name.lowercase()
             KNOWN_ANDROID_ABIS.none { abi -> lower.contains(abi) }
         }
+    }
+
+    /** Parses GNU `sha256sum` output (`<hex>  <file>` or `<hex> *<file>`) into lowercase filename -> hex. */
+    fun parseSha256Sums(body: String): Map<String, String> {
+        val result = LinkedHashMap<String, String>()
+        for (rawLine in body.lineSequence()) {
+            val line = rawLine.trim()
+            if (line.isEmpty() || line.startsWith("#")) continue
+            val match = SHA256SUM_LINE.matchEntire(line) ?: continue
+            val digest = match.groupValues[1].lowercase()
+            val fileName = match.groupValues[2].trim().substringAfterLast('/').substringAfterLast('\\').lowercase()
+            if (fileName.isNotEmpty()) {
+                result[fileName] = digest
+            }
+        }
+        return result
+    }
+
+    /** Returns the highest-priority checksum manifest asset published alongside Android APKs. */
+    fun findAndroidChecksumsAsset(assets: List<Asset>): Asset? {
+        val priority = listOf("sha256sums-android", "sha256sums-android.txt", "sha256sums")
+        for (candidate in priority) {
+            assets.firstOrNull { it.name.equals(candidate, ignoreCase = true) }?.let { return it }
+        }
+        return null
+    }
+
+    /**
+     * Ensures [asset] has a SHA-256 digest by falling back to a published `SHA256SUMS-android`
+     * or `SHA256SUMS` asset on the same Lucense GitHub release when GitHub omits `asset.digest`.
+     */
+    fun resolveAssetSha256(asset: Asset, allAssets: List<Asset>, proxy: Proxy? = null): Asset {
+        if (asset.sha256 != null) return asset
+        val sumsAsset = findAndroidChecksumsAsset(allAssets) ?: return asset
+        if (!sumsAsset.url.startsWith("https://github.com/$REPOSITORY/releases/download/")) return asset
+        val body = runCatching { Http.get(sumsAsset.url, proxy = proxy) }.getOrNull() ?: return asset
+        val parsed = parseSha256Sums(body)
+        val digest = parsed[asset.name.lowercase()] ?: return asset
+        return asset.copy(sha256 = digest)
     }
 
     /**

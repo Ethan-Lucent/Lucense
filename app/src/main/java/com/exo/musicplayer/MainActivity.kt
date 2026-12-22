@@ -716,7 +716,7 @@ private fun AppScaffold(
     }
 
     fun triggerInstallUpdate() {
-        handleInstallResult(viewModel.installDownloadedUpdate(context))
+        viewModel.installDownloadedUpdate(context) { handleInstallResult(it) }
     }
 
     LaunchedEffect(settingsRoute) {
@@ -730,7 +730,7 @@ private fun AppScaffold(
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         backgroundAllowed = BackgroundPlay.allowed(context)
         hasAudioPermission = com.exo.musicplayer.data.ingest.DeviceAudioScanner.hasAudioPermission(context)
-        handleInstallResult(viewModel.resumePendingInstallIfPermitted(context))
+        viewModel.resumePendingInstallIfPermitted(context) { handleInstallResult(it) }
         if (settingsRoute == SettingsRoute.HOME) {
             diagnosticsReport = context.musicApp.compat.diagnostics()
         }

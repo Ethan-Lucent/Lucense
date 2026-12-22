@@ -133,16 +133,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // The same sources, in the same order, as Windows uses for covers and for
     // looking a song up by name: YouTube first, then the stores and free
     // catalogues, MusicBrainz last.
-    private val lookup = MetadataProviderChain(
-        listOf(
-            YouTubeSearchProvider(),
-            ITunesProvider(),
-            DeezerProvider(),
-            AudiusProvider(),
-            GeniusMetadataProvider(),
-            MusicBrainzProvider()
+    private val lookup by lazy {
+        MetadataProviderChain(
+            listOf(
+                YouTubeSearchProvider(),
+                ITunesProvider(),
+                DeezerProvider(),
+                AudiusProvider(),
+                GeniusMetadataProvider(),
+                MusicBrainzProvider()
+            )
         )
-    )
+    }
 
     /** The cover services, in their usual order, for the Settings choice. */
     val coverProviders: List<String> get() = lookup.labels
@@ -2310,6 +2312,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     return@withContext Triple(found, null, null)
                 }
                 val apkAsset = Updates.selectAndroidApk(found.assets, abis)
+                    ?.let { Updates.resolveAssetSha256(it, found.assets, proxy) }
                 val cachedApk = apkAsset?.let { app.appUpdater.findCachedValidApk(found.version, it) }
                 Triple(found, apkAsset, cachedApk)
             }
@@ -2322,7 +2325,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         version = newest.version,
                         url = newest.url,
                         apkPath = cached.absolutePath,
-                        apkSizeBytes = cached.length()
+                        apkSizeBytes = cached.length(),
+                        asset = asset
                     )
                 else -> {
                     _update.value = UpdateState.Available(newest.version, newest.url, asset, newest.notes)
@@ -2360,19 +2364,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             downloadedBytes = 0L,
             totalBytes = asset.size
         )
-        updateDownloadJob = viewModelScope.launch {
+        com.exo.musicplayer.data.update.UpdateDownloadService.start(app, version)
+        updateDownloadJob = app.appScope.launch {
             try {
                 val file = app.appUpdater.downloadApk(version, asset, proxy) { downloaded, total ->
                     val active = _update.value
                     if (active is UpdateState.Downloading && active.version == version) {
                         _update.value = active.copy(downloadedBytes = downloaded, totalBytes = total)
                     }
+                    com.exo.musicplayer.data.update.UpdateDownloadService.updateProgress(
+                        app,
+                        version,
+                        downloaded,
+                        total
+                    )
                 }
                 _update.value = UpdateState.ReadyToInstall(
                     version = version,
                     url = url,
                     apkPath = file.absolutePath,
-                    apkSizeBytes = file.length()
+                    apkSizeBytes = file.length(),
+                    asset = asset
                 )
             } catch (_: CancellationException) {
                 val active = _update.value
@@ -2386,6 +2398,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     url = url,
                     asset = asset
                 )
+            } finally {
+                com.exo.musicplayer.data.update.UpdateDownloadService.stop(app)
             }
         }
     }
@@ -2394,37 +2408,91 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val current = _update.value as? UpdateState.Downloading ?: return
         updateDownloadJob?.cancel()
         updateDownloadJob = null
+        com.exo.musicplayer.data.update.UpdateDownloadService.stop(app)
         _update.value = UpdateState.Available(current.version, current.url, current.asset)
     }
 
-    fun installDownloadedUpdate(context: Context): InstallResult {
-        val ready = _update.value as? UpdateState.ReadyToInstall ?: return InstallResult.FAILED
+    private var installInProgress = false
+
+    fun installDownloadedUpdate(context: Context, onResult: (InstallResult) -> Unit = {}) {
+        if (installInProgress) return
+        val ready = _update.value as? UpdateState.ReadyToInstall ?: run {
+            onResult(InstallResult.FAILED)
+            return
+        }
         val apkFile = File(ready.apkPath)
         if (!apkFile.isFile) {
             checkForUpdate(manual = true)
-            return InstallResult.MISSING_FILE
+            onResult(InstallResult.MISSING_FILE)
+            return
         }
         if (!AndroidAppUpdater.canRequestPackageInstalls(context)) {
             pendingInstallAfterPermission = true
             AndroidAppUpdater.openUnknownAppSourcesSettings(context)
-            return InstallResult.NEEDS_PERMISSION
+            onResult(InstallResult.NEEDS_PERMISSION)
+            return
         }
         pendingInstallAfterPermission = false
-        val result = AndroidAppUpdater.installApk(context, apkFile)
-        return if (result.isSuccess) InstallResult.LAUNCHED else InstallResult.FAILED
+        installInProgress = true
+        val appContext = context.applicationContext
+        app.appScope.launch {
+            try {
+                val verifiedFile = withContext(Dispatchers.IO) {
+                    val asset = ready.asset
+                    if (asset != null) {
+                        app.appUpdater.findCachedValidApk(ready.version, asset)
+                    } else if (apkFile.isFile && apkFile.length() > 0L && AndroidAppUpdater.validateZipArchive(apkFile)) {
+                        apkFile
+                    } else {
+                        apkFile.delete()
+                        null
+                    }
+                }
+                if (verifiedFile == null) {
+                    checkForUpdate(manual = true)
+                    onResult(InstallResult.MISSING_FILE)
+                    return@launch
+                }
+                val result = AndroidAppUpdater.installApkSession(appContext, verifiedFile)
+                onResult(if (result.isSuccess) InstallResult.LAUNCHED else InstallResult.FAILED)
+            } finally {
+                installInProgress = false
+            }
+        }
     }
 
-    fun resumePendingInstallIfPermitted(context: Context): InstallResult? {
-        if (!pendingInstallAfterPermission) return null
-        if (_update.value !is UpdateState.ReadyToInstall) return null
-        if (!AndroidAppUpdater.canRequestPackageInstalls(context)) return null
+    fun resumePendingInstallIfPermitted(context: Context, onResult: (InstallResult) -> Unit = {}) {
+        if (!pendingInstallAfterPermission) return
+        if (_update.value !is UpdateState.ReadyToInstall) return
+        if (!AndroidAppUpdater.canRequestPackageInstalls(context)) return
         pendingInstallAfterPermission = false
-        return installDownloadedUpdate(context)
+        installDownloadedUpdate(context, onResult)
     }
 
     init {
-        // Once a launch, quietly, as on Windows.
-        checkForUpdate(manual = false)
+        viewModelScope.launch {
+            AndroidAppUpdater.installEvents.collect { event ->
+                if (event is AndroidAppUpdater.InstallSessionEvent.Failed) {
+                    val current = _update.value
+                    val (version, url, asset) = when (current) {
+                        is UpdateState.ReadyToInstall -> Triple(current.version, current.url, current.asset)
+                        is UpdateState.Error -> Triple(current.version, current.url, current.asset)
+                        else -> Triple(null, null, null)
+                    }
+                    _update.value = UpdateState.Error(
+                        message = event.message,
+                        version = version,
+                        url = url,
+                        asset = asset
+                    )
+                }
+            }
+        }
+        // Once a launch, quietly, after first frame & DB/playback init settle.
+        viewModelScope.launch {
+            kotlinx.coroutines.delay(2_500L)
+            checkForUpdate(manual = false)
+        }
     }
 
     companion object {

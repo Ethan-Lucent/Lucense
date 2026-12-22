@@ -23,5 +23,6 @@
     <!-- Diagnostic logs shared from Settings > About > Logs -->
     <cache-path name="logs" path="logs/" />
     <!-- Verified APK downloads for in-app self-updates -->
+    <files-path name="updates_files" path="updates/" />
     <cache-path name="updates" path="updates/" />
 </paths>

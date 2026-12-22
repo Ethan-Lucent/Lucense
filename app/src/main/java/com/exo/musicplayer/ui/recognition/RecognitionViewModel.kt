@@ -60,17 +60,19 @@ class RecognitionViewModel(
     private val downloader get() = application.musicApp.downloader
     // Every keyless service, queried in parallel. YouTube last only in
     // declaration order; results are interleaved so each service shows up.
-    private val search = MetadataProviderChain(
-        listOf(
-            ITunesProvider(),
-            DeezerProvider(),
-            MusicBrainzProvider(),
-            AudiusProvider(),
-            InternetArchiveProvider(),
-            GeniusMetadataProvider(),
-            YouTubeSearchProvider()
+    private val search by lazy {
+        MetadataProviderChain(
+            listOf(
+                ITunesProvider(),
+                DeezerProvider(),
+                MusicBrainzProvider(),
+                AudiusProvider(),
+                InternetArchiveProvider(),
+                GeniusMetadataProvider(),
+                YouTubeSearchProvider()
+            )
         )
-    )
+    }
 
     /**
      * Lyric-text search, kept apart from the catalogue chain.
@@ -79,9 +81,11 @@ class RecognitionViewModel(
      * iTunes or MusicBrainz returns nothing, so mixing them in would add
      * latency and empty rows and nothing else.
      */
-    private val lyricSearch = MetadataProviderChain(
-        listOf(GeniusLyricSearch(), NeteaseLyricSearch())
-    )
+    private val lyricSearch by lazy {
+        MetadataProviderChain(
+            listOf(GeniusLyricSearch(), NeteaseLyricSearch())
+        )
+    }
 
     // ---- YouTube search ----
     //

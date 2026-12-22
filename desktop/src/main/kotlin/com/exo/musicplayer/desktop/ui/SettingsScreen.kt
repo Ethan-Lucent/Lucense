@@ -1111,6 +1111,13 @@ private fun StemSplitterSettings(controller: DesktopController, onChooseFolder: 
             style = MaterialTheme.typography.labelSmall,
             color = Palette.Accent
         )
+    } else {
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "Detecting hardware / GPU…",
+            style = MaterialTheme.typography.labelSmall,
+            color = Palette.TextDim
+        )
     }
     Spacer(Modifier.height(8.dp))
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
@@ -1304,70 +1311,84 @@ private fun StemSplitterSettings(controller: DesktopController, onChooseFolder: 
                 }
             }
         }
-        val gpuCardShownError = if (hw != null && !hw.hasGpuAccelerator && hw.gpuName != null) {
+        val gpuCardShownError = if (hw != null && !hw.hasGpuAccelerator && (hw.gpuName != null || hw.gpuRuntimeInstalled)) {
+            val gpuLabel = hw.gpuName ?: "NVIDIA GPU"
             val gpuErr = hw.gpuError?.takeIf { it.isNotBlank() }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        if (hw.gpuRuntimeInstalled) {
-                            "NVIDIA GPU detected (${hw.gpuName}) — CUDA runtime downloaded, not active"
-                        } else {
-                            "NVIDIA GPU detected (${hw.gpuName}) — CUDA runtime not active"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Palette.Text
-                    )
-                    if (gpuErr != null) {
-                        Text(
-                            gpuErr,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    } else {
-                        Text(
-                            when {
-                                hw.gpuRuntimeInstalled && !hw.gpuDepsInstalled ->
-                                    "Download matched CUDA 12.9 + cuDNN 9.29 DLLs (~1.5 GB, no manual toolkit needed)."
-                                hw.gpuRuntimeInstalled ->
-                                    "CUDA Toolkit 12.8+ / 13.x and cuDNN 9 are required to activate GPU stems."
-                                com.exo.musicplayer.desktop.system.Platform.isWindows ->
-                                    "Auto-downloads ONNX CUDA + CUDA 12.9 + cuDNN 9 (~1.9 GB, no manual toolkit needed) for much faster stem separation."
-                                else ->
-                                    "Install ONNX CUDA runtime (or `onnxruntime-opt-cuda` on Arch Linux) for much faster stem separation."
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Palette.TextDim
-                        )
-                    }
-                }
-                Spacer(Modifier.width(8.dp))
-                when {
-                    status.installingGpuRuntime ->
-                        GhostButton("Cancel") { controller.cancelAiSplitter() }
-                    hw.gpuRuntimeInstalled && !hw.gpuDepsInstalled -> Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        GhostButton("Install CUDA + cuDNN 9") { controller.installGpuRuntime(forceReinstall = false) }
-                        GhostButton("Retry GPU probe") { controller.retryGpuProbe() }
-                    }
-                    hw.gpuRuntimeInstalled -> Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        GhostButton("Retry GPU probe") { controller.retryGpuProbe() }
-                        GhostButton("Reinstall") { controller.installGpuRuntime(forceReinstall = true) }
-                    }
-                    else ->
-                        GhostButton("Enable GPU (CUDA)") { controller.installGpuRuntime(forceReinstall = false) }
-                }
-            }
-            if (status.installingGpuRuntime) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Palette.Well)
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 Text(
-                    status.stageMessage.ifBlank { "Installing CUDA GPU runtime…" },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Palette.TextDim
+                    when {
+                        hw.gpuRuntimeInstalled && !hw.gpuDepsInstalled ->
+                            "NVIDIA GPU detected ($gpuLabel) — CUDA + cuDNN 9 required to enable GPU"
+                        hw.gpuRuntimeInstalled ->
+                            "NVIDIA GPU detected ($gpuLabel) — CUDA runtime downloaded, not active"
+                        else ->
+                            "NVIDIA GPU detected ($gpuLabel) — GPU acceleration not enabled"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Palette.Text
                 )
-                LinearProgressIndicator(
-                    progress = { status.downloadProgress.coerceIn(0f, 1f) },
-                    modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)),
-                    color = Palette.Accent,
-                    trackColor = Palette.Line
-                )
+                if (gpuErr != null) {
+                    Text(
+                        gpuErr,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                } else {
+                    Text(
+                        when {
+                            hw.gpuRuntimeInstalled && !hw.gpuDepsInstalled ->
+                                "Download matched CUDA 12.9 + cuDNN 9.29 DLLs (~1.5 GB, no manual toolkit needed)."
+                            hw.gpuRuntimeInstalled ->
+                                "CUDA Toolkit 12.8+ / 13.x and cuDNN 9 are required to activate GPU stems."
+                            com.exo.musicplayer.desktop.system.Platform.isWindows ->
+                                "Auto-downloads ONNX CUDA + CUDA 12.9 + cuDNN 9 (~1.9 GB, no manual toolkit needed) for much faster stem separation."
+                            else ->
+                                "Install ONNX CUDA runtime (or `onnxruntime-opt-cuda` on Arch Linux) for much faster stem separation."
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Palette.TextDim
+                    )
+                }
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    when {
+                        status.installingGpuRuntime ->
+                            GhostButton("Cancel") { controller.cancelAiSplitter() }
+                        hw.gpuRuntimeInstalled && !hw.gpuDepsInstalled -> {
+                            GhostButton("Enable GPU — Install CUDA + cuDNN 9") { controller.installGpuRuntime(forceReinstall = false) }
+                            GhostButton("Retry GPU probe") { controller.retryGpuProbe() }
+                        }
+                        hw.gpuRuntimeInstalled -> {
+                            GhostButton("Retry GPU probe") { controller.retryGpuProbe() }
+                            GhostButton("Reinstall GPU runtime") { controller.installGpuRuntime(forceReinstall = true) }
+                        }
+                        else ->
+                            GhostButton("Enable GPU (CUDA)") { controller.installGpuRuntime(forceReinstall = false) }
+                    }
+                }
+                if (status.installingGpuRuntime) {
+                    Text(
+                        status.stageMessage.ifBlank { "Installing CUDA GPU runtime…" },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Palette.TextDim
+                    )
+                    LinearProgressIndicator(
+                        progress = { status.downloadProgress.coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)),
+                        color = Palette.Accent,
+                        trackColor = Palette.Line
+                    )
+                }
             }
             hw.gpuError
         } else {

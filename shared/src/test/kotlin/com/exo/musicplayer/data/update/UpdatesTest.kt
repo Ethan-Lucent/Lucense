@@ -82,4 +82,32 @@ class UpdatesTest {
         assertFalse(Updates.isNewer("1.64.0", "1.64.0"))
         assertFalse(Updates.isNewer("1.63.9", "1.64.0"))
     }
+
+    @Test
+    fun `parseSha256Sums parses standard and binary lines and skips comments`() {
+        val h1 = "1".repeat(64)
+        val h2 = "a".repeat(64)
+        val text = """
+            # comment line
+            
+            $h1  lucense-arm64-v8a-release.apk
+            $h2 *out/Lucense-Universal-Release.apk
+            not-a-valid-line
+        """.trimIndent()
+        val parsed = Updates.parseSha256Sums(text)
+        assertEquals(2, parsed.size)
+        assertEquals(h1, parsed["lucense-arm64-v8a-release.apk"])
+        assertEquals(h2, parsed["lucense-universal-release.apk"])
+    }
+
+    @Test
+    fun `findAndroidChecksumsAsset prefers android sums over generic sums`() {
+        val generic = Updates.Asset("SHA256SUMS", "https://example.com/SHA256SUMS", 10, null)
+        val androidTxt = Updates.Asset("SHA256SUMS-android.txt", "https://example.com/SHA256SUMS-android.txt", 10, null)
+        val android = Updates.Asset("SHA256SUMS-android", "https://example.com/SHA256SUMS-android", 10, null)
+        assertEquals(android, Updates.findAndroidChecksumsAsset(listOf(generic, androidTxt, android)))
+        assertEquals(androidTxt, Updates.findAndroidChecksumsAsset(listOf(generic, androidTxt)))
+        assertEquals(generic, Updates.findAndroidChecksumsAsset(listOf(generic)))
+        assertNull(Updates.findAndroidChecksumsAsset(emptyList()))
+    }
 }
