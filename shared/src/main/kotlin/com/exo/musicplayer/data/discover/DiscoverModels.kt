@@ -54,3 +54,10 @@ data class ArtistPage(
     val similar: List<DiscoverArtist>,
     val genres: List<String>
 )
+
+/** Cached Discover Home feed shown immediately on open while a refresh runs. */
+data class DiscoverHomeSnapshot(
+    val fresh: List<DiscoverRelease>,
+    val similar: List<DiscoverArtist>,
+    val recommendedGenres: List<String>
+)

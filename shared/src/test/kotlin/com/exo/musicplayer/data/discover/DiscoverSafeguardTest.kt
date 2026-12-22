@@ -8,6 +8,8 @@ import java.security.MessageDigest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class DiscoverSafeguardTest {
@@ -150,14 +152,125 @@ class DiscoverSafeguardTest {
         )
 
         val discovery = Discovery(tempDir)
+        val streamed = mutableListOf<List<String>>()
         val rec = discovery.recommendedGenres(
             libraryGenres = listOf("shoegaze"),
             similarArtists = listOf(DiscoverArtist(name = "Slowdive")),
-            limit = 10
+            limit = 10,
+            onProgress = { streamed += it }
         )
         assertFalse("shoegaze" in rec)
         assertEquals("dream pop", rec.firstOrNull())
         assertTrue("post-rock" in rec)
         assertTrue("noise pop" in rec)
+        assertTrue(streamed.size >= 2, "Expected streaming progress updates from genre and artist seeds")
+    }
+
+    @Test
+    fun homeSnapshotRoundTripsAndRespectsMaxAge(@TempDir tempDir: File) {
+        val discovery = Discovery(tempDir)
+        assertNull(discovery.loadHomeSnapshot("missing"))
+
+        val snapshot = DiscoverHomeSnapshot(
+            fresh = listOf(
+                DiscoverRelease(
+                    id = 10L,
+                    title = "New Single",
+                    artist = "Test Artist",
+                    date = "2026-12-20",
+                    kind = "single",
+                    coverUrl = "https://example.com/cover.jpg",
+                    artistId = 42L
+                )
+            ),
+            similar = listOf(
+                DiscoverArtist(
+                    name = "Peer Artist",
+                    deezerId = 99L,
+                    pictureUrl = "https://example.com/pic.jpg",
+                    fans = 1234,
+                    weight = 0.75f
+                ),
+                DiscoverArtist(name = "Minimal Artist")
+            ),
+            recommendedGenres = listOf("dream pop", "noise pop")
+        )
+        discovery.saveHomeSnapshot("fp-1", snapshot)
+
+        // Fresh reader should load from disk cache.
+        val loaded = Discovery(tempDir).loadHomeSnapshot("fp-1")
+        assertNotNull(loaded)
+        assertEquals(snapshot.fresh, loaded.fresh)
+        assertEquals(snapshot.similar, loaded.similar)
+        assertEquals(snapshot.recommendedGenres, loaded.recommendedGenres)
+
+        // Negative maxAgeMs simulates expiry cleanly.
+        assertNull(Discovery(tempDir).loadHomeSnapshot("fp-1", maxAgeMs = -1L))
+    }
+
+    @Test
+    fun newFromDefaultsTo50ArtistsAndEmitsImmediateProgress(@TempDir tempDir: File) = runBlocking {
+        val artists = (1..60).map { "Artist $it" }
+        artists.forEachIndexed { idx, name ->
+            val id = idx + 1L
+            val searchUrl = "https://api.deezer.com/search/artist?limit=8&q=" + URLEncoder.encode(name, "UTF-8")
+            seedCache(
+                tempDir,
+                searchUrl,
+                """{"data":[{"id":$id,"name":"$name","nb_fan":100}]}"""
+            )
+            seedCache(
+                tempDir,
+                "https://api.deezer.com/artist/$id/albums?limit=100",
+                """{"data":[]}"""
+            )
+        }
+
+        val updates = mutableListOf<Triple<Int, Int, Int>>()
+        val result = Discovery(tempDir).newFrom(
+            libraryArtists = artists,
+            safeguard = false,
+            onProgress = { found, done, of -> updates += Triple(found.size, done, of) }
+        )
+        assertTrue(result.isEmpty())
+        assertTrue(updates.isNotEmpty())
+        assertEquals(Triple(0, 0, 50), updates.first())
+        assertEquals(50, updates.last().second)
+        assertEquals(50, updates.last().third)
+    }
+
+    @Test
+    fun similarToStreamsProgressAndExcludesLibraryArtists(@TempDir tempDir: File) = runBlocking {
+        val seeds = listOf("Alpha", "Beta")
+        seeds.forEachIndexed { idx, name ->
+            val id = 100L + idx
+            seedCache(
+                tempDir,
+                "https://api.deezer.com/search/artist?limit=8&q=" + URLEncoder.encode(name, "UTF-8"),
+                """{"data":[{"id":$id,"name":"$name","nb_fan":500}]}"""
+            )
+            seedCache(
+                tempDir,
+                "https://api.deezer.com/artist/$id/related?limit=24",
+                """
+                {"data":[
+                  {"id":900,"name":"Shared Match","nb_fan":1000},
+                  {"id":${if (idx == 0) 101 else 100},"name":"${if (idx == 0) "Beta" else "Alpha"}","nb_fan":500},
+                  {"id":${800 + idx},"name":"Only $name","nb_fan":200}
+                ]}
+                """.trimIndent()
+            )
+        }
+
+        val streamed = java.util.Collections.synchronizedList(mutableListOf<List<DiscoverArtist>>())
+        val similar = Discovery(tempDir).similarTo(
+            libraryArtists = seeds,
+            onProgress = { streamed += it }
+        )
+        assertTrue(streamed.isNotEmpty())
+        assertEquals("Shared Match", similar.firstOrNull()?.name)
+        assertFalse(similar.any { it.name == "Alpha" || it.name == "Beta" })
+        assertTrue(similar.any { it.name == "Only Alpha" })
+        assertTrue(similar.any { it.name == "Only Beta" })
     }
 }
