@@ -32,7 +32,7 @@ Built and maintained by **Ethan Lucent**, a solo 18-year-old self-taught Persian
 - **2026-12-14 (`v1.61.0`):** **Arch Linux** `.pkg.tar.zst` package, KDE Plasma tray & mini player, complete `.zip` backups with song relinking, and Windows D3D12 fix.
 - **2026-12-15 (`v1.63.0`–`v1.65.2`):** Obsidian Android UI redesign, festive seasonal Christmas theme & auto-snow backdrop, Shazam bulk pacing/backoff, and native Linux file chooser fix.
 - **2026-12-21 (`v1.67.0`–`v1.67.1`):** **6-stem AI separation** (`BS-RoFormer-SW`, `HTDemucs 6s`, live CPU `StemgenRT`), GNOME drag-and-drop & macOS x64 ONNX fixes, and self-contained **Windows CUDA 12.9 + cuDNN 9.29** auto-installer.
-- **2026-12-22 (`v1.67.2`):** Fixed Windows Registry-first GPU detection & unclipped Settings GPU card, hardened resumable Android APK self-updater, launch-time optimizations, redesigned GitHub Pages around real screenshots & 19 live themes, and launched public **OpenSSF Scorecard (`7.8/10`, 12 checks at `10/10`)**, **CodeQL**, **Trivy**, **OSV-Scanner**, **Gitleaks**, **Atheris/ClusterFuzzLite fuzzing**, **SLSA Provenance**, and **VirusTotal `v1.67.2` 70+ AV scans**.
+- **2026-12-22 (`v1.67.2`):** Fixed Windows Registry-first GPU detection & unclipped Settings GPU card, hardened resumable Android APK self-updater, launch-time optimizations, redesigned GitHub Pages around real screenshots & 19 live themes, and launched public **OpenSSF Scorecard (`8.0/10`, 12 checks at `10/10`)**, **OpenSSF Best Practices Passing badge**, **CodeQL**, **Trivy**, **OSV-Scanner**, **Gitleaks**, **Atheris/ClusterFuzzLite fuzzing**, **SLSA Provenance**, and **VirusTotal `v1.67.2` 70+ AV scans**.
 
 ---
 
