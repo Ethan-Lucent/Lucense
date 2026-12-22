@@ -1,14 +1,18 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Lucense — Free Open-Source Music Player for Windows, macOS, Linux &amp; Android | AI Vocal Remover, FLAC &amp; Synced Lyrics</title>
   <meta name="description" content="Lucense is a 100% free, open-source, offline-first music player for Windows, macOS (Apple Silicon &amp; Intel), Linux, and Android. Enjoy FLAC gapless playback, offline AI vocal remover &amp; 6-stem splitter, AutoEQ &amp; Slowed+Reverb DSP, synced translated lyrics, Shazam ID, yt-dlp downloads, Listening Party, Wi-Fi LAN Sync, and Hybrid Liquid Glass UI — zero ads, zero telemetry, zero data selling.">
   <meta name="author" content="Ethan Lucent">
-  <meta name="theme-color" content="#090810">
+  <meta name="theme-color" content="#09090b" id="meta-theme-color">
   <link rel="canonical" href="https://ethan-lucent.github.io/Lucense/">
   <link rel="icon" type="image/png" href="favicon.png">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 
   <!-- Open Graph / Social Sharing -->
   <meta property="og:type" content="website">
@@ -19,13 +23,26 @@
   <meta property="og:image" content="https://ethan-lucent.github.io/Lucense/social-preview.png">
   <meta property="og:image:width" content="1280">
   <meta property="og:image:height" content="640">
-  <meta property="og:image:alt" content="Lucense open-source cross-platform music player for Windows, macOS, Linux and Android with Hybrid Liquid Glass UI">
+  <meta property="og:image:alt" content="Lucense open-source cross-platform music player for Windows, macOS, Linux and Android">
 
   <!-- Twitter / X Card -->
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Lucense — Free Open-Source Music Player (Windows, macOS, Linux &amp; Android)">
   <meta name="twitter:description" content="100% free local-first music player with Hybrid Liquid Glass UI, offline AI stem splitter/vocal remover, FLAC gapless + AutoEQ + Slowed+Reverb DSP, synced lyrics, Shazam ID, yt-dlp downloads, Listening Party &amp; LAN Sync.">
   <meta name="twitter:image" content="https://ethan-lucent.github.io/Lucense/social-preview.png">
+
+  <!-- Apply preferred theme before paint to prevent flash -->
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('lucense-site-theme');
+        var theme = saved || (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+        document.documentElement.setAttribute('data-theme', theme);
+        var meta = document.getElementById('meta-theme-color');
+        if (meta) meta.setAttribute('content', theme === 'light' ? '#ffffff' : '#09090b');
+      } catch (e) {}
+    })();
+  </script>
 
   <!-- Structured Data for Google Rich Results -->
   <script type="application/ld+json">
@@ -149,623 +166,991 @@
 
   <style>
     :root {
-      --bg: #090810;
-      --surface: rgba(22, 19, 38, 0.58);
-      --surface-strong: rgba(28, 24, 48, 0.78);
-      --border: rgba(255, 255, 255, 0.13);
-      --border-hi: rgba(255, 255, 255, 0.28);
-      --text: #f5f2ff;
-      --muted: #b6aed0;
+      --bg: #09090b;
+      --header-bg: rgba(9, 9, 11, 0.84);
+      --surface: #111113;
+      --surface-hover: #18181b;
+      --surface-subtle: #0e0e11;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.16);
+      --text: #f4f4f5;
+      --text-secondary: #a1a1aa;
+      --text-muted: #71717a;
       --accent: #a78bfa;
-      --accent-deep: #7c3aed;
-      --cyan: #22d3ee;
-      --pink: #ec4899;
-      --green: #34d399;
-      --radius: 20px;
-      --shadow: 0 20px 60px rgba(0, 0, 0, 0.45);
+      --accent-soft: rgba(167, 139, 250, 0.12);
+      --cta-bg: #f4f4f5;
+      --cta-text: #09090b;
+      --cta-hover: #ffffff;
+      --ok: #34d399;
+      --warn: #fbbf24;
+      --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --radius: 10px;
+      --radius-sm: 6px;
+      --container: 1120px;
+    }
+
+    html[data-theme="light"] {
+      --bg: #ffffff;
+      --header-bg: rgba(255, 255, 255, 0.88);
+      --surface: #f8f8fa;
+      --surface-hover: #f1f1f4;
+      --surface-subtle: #fcfcfd;
+      --border: rgba(9, 9, 11, 0.09);
+      --border-strong: rgba(9, 9, 11, 0.18);
+      --text: #09090b;
+      --text-secondary: #52525b;
+      --text-muted: #71717a;
+      --accent: #6d28d9;
+      --accent-soft: rgba(109, 40, 217, 0.08);
+      --cta-bg: #09090b;
+      --cta-text: #ffffff;
+      --cta-hover: #27272a;
+      --ok: #059669;
+      --warn: #b45309;
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html { scroll-behavior: smooth; }
     body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, Oxygen, Ubuntu, sans-serif;
+      font-family: var(--font-sans);
       background: var(--bg);
       color: var(--text);
-      line-height: 1.6;
-      overflow-x: hidden;
+      line-height: 1.55;
       -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+      overflow-x: hidden;
     }
 
-    /* Ambient aurora backdrop */
-    .backdrop {
-      position: fixed;
-      inset: 0;
-      z-index: -1;
-      overflow: hidden;
-      pointer-events: none;
-      background: radial-gradient(circle at 18% 12%, rgba(124, 58, 237, 0.28), transparent 45%),
-                  radial-gradient(circle at 86% 22%, rgba(34, 211, 238, 0.18), transparent 44%),
-                  radial-gradient(circle at 52% 85%, rgba(236, 72, 153, 0.14), transparent 50%),
-                  #090810;
-    }
-    .orb {
-      position: absolute;
-      border-radius: 50%;
-      filter: blur(90px);
-      opacity: 0.42;
-      animation: drift 18s ease-in-out infinite alternate;
-    }
-    .orb-1 { width: 460px; height: 460px; background: var(--accent-deep); top: -120px; left: -100px; }
-    .orb-2 { width: 420px; height: 420px; background: var(--cyan); bottom: 10%; right: -120px; animation-delay: -6s; }
-    .orb-3 { width: 340px; height: 340px; background: var(--pink); top: 45%; left: 36%; opacity: 0.22; animation-delay: -11s; }
-
-    @keyframes drift {
-      from { transform: translate3d(0, 0, 0) scale(1); }
-      to { transform: translate3d(42px, -28px, 0) scale(1.08); }
-    }
-    @media (prefers-reduced-motion: reduce) {
-      .orb { animation: none; }
-      .eq-bar { animation: none !important; }
-    }
-
-    /* Liquid glass surface */
-    .glass {
-      position: relative;
-      background: linear-gradient(180deg, rgba(255, 255, 255, 0.085) 0%, rgba(255, 255, 255, 0.02) 40%, rgba(0, 0, 0, 0.16) 100%), var(--surface);
-      backdrop-filter: blur(22px) saturate(155%);
-      -webkit-backdrop-filter: blur(22px) saturate(155%);
+    a { color: inherit; }
+    code {
+      font-family: var(--font-mono);
+      font-size: 0.86em;
+      background: var(--surface-hover);
       border: 1px solid var(--border);
-      border-top-color: var(--border-hi);
-      border-radius: var(--radius);
-      box-shadow: var(--shadow), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+      border-radius: 4px;
+      padding: 1px 5px;
     }
 
     .container {
-      width: min(1140px, calc(100% - 32px));
+      width: min(var(--container), calc(100% - 40px));
       margin: 0 auto;
     }
 
-    /* Navigation */
-    header {
+    /* Header */
+    .site-header {
       position: sticky;
-      top: 14px;
-      z-index: 40;
-      margin-top: 14px;
+      top: 0;
+      z-index: 50;
+      height: 56px;
+      background: var(--header-bg);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
     }
-    .nav {
+    .header-inner {
+      height: 100%;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 16px;
-      padding: 10px 18px;
-      border-radius: 999px;
+      gap: 24px;
     }
     .brand {
       display: inline-flex;
       align-items: center;
-      gap: 10px;
+      gap: 9px;
       text-decoration: none;
-      color: var(--text);
-      font-weight: 700;
-      font-size: 1.08rem;
+      font-weight: 600;
+      font-size: 0.96rem;
       letter-spacing: -0.02em;
     }
     .brand img {
-      width: 32px;
-      height: 32px;
-      border-radius: 9px;
-      border: 1px solid rgba(255, 255, 255, 0.22);
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+    }
+    .ver-pill {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      color: var(--text-muted);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 2px 6px;
+      margin-left: 2px;
+      font-weight: 500;
     }
     .nav-links {
       display: flex;
       align-items: center;
-      gap: 18px;
+      gap: 22px;
       list-style: none;
     }
     .nav-links a {
-      color: var(--muted);
       text-decoration: none;
-      font-size: 0.92rem;
-      font-weight: 500;
-      transition: color 0.18s ease;
+      font-size: 0.875rem;
+      color: var(--text-secondary);
+      transition: color 0.14s ease;
     }
     .nav-links a:hover { color: var(--text); }
-    .nav-cta {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      padding: 8px 16px;
-      border-radius: 999px;
-      background: linear-gradient(135deg, var(--accent-deep), var(--accent));
-      color: #fff;
-      font-weight: 600;
-      font-size: 0.9rem;
-      text-decoration: none;
-      box-shadow: 0 6px 20px rgba(124, 58, 237, 0.42);
-      transition: transform 0.16s ease, filter 0.16s ease;
-    }
-    .nav-cta:hover { transform: translateY(-1px); filter: brightness(1.08); }
-
-    /* Hero */
-    .hero {
-      padding: 64px 0 40px;
-      display: grid;
-      grid-template-columns: 1.12fr 0.88fr;
-      gap: 36px;
-      align-items: center;
-    }
-    .eyebrow {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      padding: 6px 14px;
-      border-radius: 999px;
-      background: rgba(124, 58, 237, 0.2);
-      border: 1px solid rgba(167, 139, 250, 0.42);
-      color: #e9ddff;
-      font-size: 0.8rem;
-      font-weight: 600;
-      letter-spacing: 0.03em;
-      text-transform: uppercase;
-      margin-bottom: 18px;
-    }
-    .dot {
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      background: var(--cyan);
-      box-shadow: 0 0 10px var(--cyan);
-    }
-    h1 {
-      font-size: clamp(2.35rem, 4.7vw, 3.7rem);
-      line-height: 1.07;
-      letter-spacing: -0.035em;
-      margin-bottom: 18px;
-    }
-    .gradient-text {
-      background: linear-gradient(125deg, #ffffff 12%, var(--accent) 56%, var(--cyan) 100%);
-      -webkit-background-clip: text;
-      background-clip: text;
-      color: transparent;
-    }
-    .hero-copy {
-      font-size: 1.06rem;
-      color: var(--muted);
-      max-width: 58ch;
-      margin-bottom: 24px;
-    }
-    .hero-actions {
+    .header-actions {
       display: flex;
-      flex-wrap: wrap;
-      gap: 12px;
-      margin-bottom: 20px;
+      align-items: center;
+      gap: 8px;
     }
+    .icon-btn {
+      width: 34px;
+      height: 34px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--text-secondary);
+      cursor: pointer;
+      transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+    }
+    .icon-btn:hover {
+      background: var(--surface-hover);
+      color: var(--text);
+      border-color: var(--border-strong);
+    }
+    .icon-btn .sun { display: none; }
+    .icon-btn .moon { display: block; }
+    html[data-theme="light"] .icon-btn .sun { display: block; }
+    html[data-theme="light"] .icon-btn .moon { display: none; }
+
+    /* Buttons */
     .btn {
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 9px;
-      padding: 13px 22px;
-      border-radius: 14px;
-      font-weight: 600;
-      font-size: 0.95rem;
-      text-decoration: none;
-      transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
-    }
-    .btn-primary {
-      background: linear-gradient(135deg, var(--accent-deep), var(--accent));
-      color: #fff;
-      box-shadow: 0 10px 30px rgba(124, 58, 237, 0.42);
-    }
-    .btn-primary:hover { transform: translateY(-2px); box-shadow: 0 14px 36px rgba(124, 58, 237, 0.55); }
-    .btn-secondary {
-      background: rgba(255, 255, 255, 0.06);
-      color: var(--text);
-      border: 1px solid var(--border-hi);
-      backdrop-filter: blur(14px);
-    }
-    .btn-secondary:hover { transform: translateY(-2px); border-color: var(--accent); }
-    .hero-meta {
-      display: flex;
-      flex-wrap: wrap;
       gap: 8px;
-      color: var(--muted);
-      font-size: 0.84rem;
+      font-family: var(--font-sans);
+      font-size: 0.875rem;
+      font-weight: 500;
+      text-decoration: none;
+      padding: 9px 16px;
+      border-radius: var(--radius-sm);
+      border: 1px solid transparent;
+      cursor: pointer;
+      transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+      white-space: nowrap;
     }
-    .hero-meta span {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 5px 11px;
-      border-radius: 999px;
-      background: rgba(255, 255, 255, 0.045);
-      border: 1px solid rgba(255, 255, 255, 0.09);
+    .btn-sm { padding: 6px 12px; font-size: 0.8125rem; }
+    .btn-primary {
+      background: var(--cta-bg);
+      color: var(--cta-text);
     }
+    .btn-primary:hover { background: var(--cta-hover); }
+    .btn-secondary {
+      background: transparent;
+      color: var(--text);
+      border-color: var(--border-strong);
+    }
+    .btn-secondary:hover { background: var(--surface-hover); }
 
-    /* Interactive Liquid-Glass Preview Card */
-    .preview-card {
-      padding: 22px;
-      border-radius: 26px;
-      overflow: hidden;
+    /* Hero */
+    .hero {
+      padding: 72px 0 40px;
+      max-width: 780px;
     }
-    .preview-top {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      margin-bottom: 16px;
-      font-size: 0.82rem;
-      color: var(--muted);
-    }
-    .window-dots { display: flex; gap: 7px; }
-    .window-dots i {
-      width: 10px; height: 10px; border-radius: 50%; display: block;
-      background: rgba(255, 255, 255, 0.22);
-    }
-    .now-playing {
-      display: flex;
-      align-items: center;
-      gap: 16px;
-      padding: 14px;
-      border-radius: 18px;
-      background: rgba(255, 255, 255, 0.055);
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      margin-bottom: 14px;
-    }
-    .now-playing img {
-      width: 66px;
-      height: 66px;
-      border-radius: 14px;
-      object-fit: cover;
-      box-shadow: 0 8px 24px rgba(124, 58, 237, 0.4);
-    }
-    .track-title { font-weight: 700; font-size: 1rem; }
-    .track-sub { font-size: 0.83rem; color: var(--muted); margin-top: 2px; }
-    .eq-bars {
-      display: flex;
-      align-items: flex-end;
-      gap: 4px;
-      height: 26px;
-      margin-left: auto;
-    }
-    .eq-bar {
-      width: 4px;
-      border-radius: 99px;
-      background: linear-gradient(180deg, var(--cyan), var(--accent));
-      animation: bounce 1.15s ease-in-out infinite alternate;
-    }
-    .eq-bar:nth-child(1) { height: 45%; animation-delay: 0s; }
-    .eq-bar:nth-child(2) { height: 95%; animation-delay: 0.18s; }
-    .eq-bar:nth-child(3) { height: 62%; animation-delay: 0.35s; }
-    .eq-bar:nth-child(4) { height: 84%; animation-delay: 0.12s; }
-    .eq-bar:nth-child(5) { height: 38%; animation-delay: 0.44s; }
-    @keyframes bounce {
-      from { transform: scaleY(0.35); }
-      to { transform: scaleY(1); }
-    }
-
-    .progress-track {
-      height: 5px;
-      border-radius: 999px;
-      background: rgba(255, 255, 255, 0.12);
-      overflow: hidden;
-      margin-bottom: 14px;
-    }
-    .progress-fill {
-      width: 64%;
-      height: 100%;
-      border-radius: 999px;
-      background: linear-gradient(90deg, var(--accent-deep), var(--accent), var(--cyan));
-    }
-
-    .chip-label {
+    .meta-kicker {
+      font-family: var(--font-mono);
       font-size: 0.74rem;
-      text-transform: uppercase;
+      font-weight: 500;
       letter-spacing: 0.06em;
-      color: var(--muted);
-      margin-bottom: 7px;
+      text-transform: uppercase;
+      color: var(--accent);
+      margin-bottom: 18px;
       display: block;
     }
-    .dsp-chips {
+    h1 {
+      font-size: clamp(2.25rem, 4.8vw, 3.6rem);
+      font-weight: 700;
+      line-height: 1.07;
+      letter-spacing: -0.038em;
+      margin-bottom: 18px;
+      color: var(--text);
+    }
+    .hero-lead {
+      font-size: 1.08rem;
+      line-height: 1.62;
+      color: var(--text-secondary);
+      max-width: 64ch;
+      margin-bottom: 26px;
+    }
+    .hero-actions {
       display: flex;
       flex-wrap: wrap;
-      gap: 7px;
-      margin-bottom: 14px;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 18px;
     }
-    .chip {
-      padding: 6px 11px;
-      border-radius: 10px;
-      font-size: 0.79rem;
-      font-weight: 600;
-      background: rgba(255, 255, 255, 0.055);
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      color: var(--muted);
-      cursor: pointer;
-      transition: all 0.16s ease;
-    }
-    .chip:hover { border-color: rgba(255, 255, 255, 0.3); color: var(--text); }
-    .chip.active {
-      background: rgba(167, 139, 250, 0.24);
-      border-color: var(--accent);
-      color: #fff;
+    .hero-footnote {
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      color: var(--text-muted);
+      letter-spacing: 0.01em;
     }
 
-    .theme-switcher {
+    /* Realistic Desktop Application Showcase */
+    .showcase-wrap {
+      padding: 12px 0 56px;
+    }
+    .app-frame {
+      /* Default theme: Lucense Black (Radix neutral) */
+      --app-base: #000000;
+      --app-sidebar: #0c0c0e;
+      --app-content: #09090b;
+      --app-raised: #141417;
+      --app-hover: #1d1d22;
+      --app-line: rgba(255, 255, 255, 0.085);
+      --app-text: #f4f4f5;
+      --app-dim: #a1a1aa;
+      --app-faint: #71717a;
+      --app-accent: #a78bfa;
+      --app-accent-soft: rgba(167, 139, 250, 0.14);
+
+      border: 1px solid var(--border-strong);
+      border-radius: 12px;
+      overflow: hidden;
+      background: var(--app-base);
+      color: var(--app-text);
+      box-shadow: 0 24px 70px -20px rgba(0, 0, 0, 0.55);
+    }
+    html[data-theme="light"] .app-frame {
+      box-shadow: 0 24px 60px -24px rgba(9, 9, 11, 0.25);
+    }
+    .app-frame[data-app-theme="catppuccin"] {
+      --app-base: #11111b;
+      --app-sidebar: #181825;
+      --app-content: #1e1e2e;
+      --app-raised: #242537;
+      --app-hover: #313244;
+      --app-line: rgba(205, 214, 244, 0.1);
+      --app-text: #cdd6f4;
+      --app-dim: #bac2de;
+      --app-faint: #8c92ab;
+      --app-accent: #cba6f7;
+      --app-accent-soft: rgba(203, 166, 247, 0.15);
+    }
+    .app-frame[data-app-theme="tokyo"] {
+      --app-base: #16161e;
+      --app-sidebar: #1a1b26;
+      --app-content: #1f2335;
+      --app-raised: #24283b;
+      --app-hover: #292e42;
+      --app-line: rgba(192, 202, 245, 0.1);
+      --app-text: #c0caf5;
+      --app-dim: #a9b1d6;
+      --app-faint: #7882a8;
+      --app-accent: #7aa2f7;
+      --app-accent-soft: rgba(122, 162, 247, 0.15);
+    }
+    .app-frame[data-app-theme="nord"] {
+      --app-base: #232831;
+      --app-sidebar: #2e3440;
+      --app-content: #2e3440;
+      --app-raised: #3b4252;
+      --app-hover: #434c5e;
+      --app-line: rgba(236, 239, 244, 0.1);
+      --app-text: #eceff4;
+      --app-dim: #d8dee9;
+      --app-faint: #8896ad;
+      --app-accent: #88c0d0;
+      --app-accent-soft: rgba(136, 192, 208, 0.16);
+    }
+    .app-frame[data-app-theme="gruvbox"] {
+      --app-base: #1d2021;
+      --app-sidebar: #282828;
+      --app-content: #282828;
+      --app-raised: #32302f;
+      --app-hover: #3c3836;
+      --app-line: rgba(235, 219, 178, 0.11);
+      --app-text: #ebdbb2;
+      --app-dim: #d5c4a1;
+      --app-faint: #928374;
+      --app-accent: #fabd2f;
+      --app-accent-soft: rgba(250, 189, 47, 0.14);
+    }
+
+    .app-titlebar {
+      height: 40px;
+      background: var(--app-sidebar);
+      border-bottom: 1px solid var(--app-line);
+      padding: 0 14px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding-top: 12px;
-      border-top: 1px solid rgba(255, 255, 255, 0.1);
-      font-size: 0.82rem;
-      color: var(--muted);
+      gap: 12px;
+      font-size: 0.78rem;
+      color: var(--app-dim);
     }
-    .swatches { display: flex; gap: 8px; }
-    .swatch {
-      width: 22px;
-      height: 22px;
+    .win-controls {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+    .win-controls span {
+      width: 10px;
+      height: 10px;
       border-radius: 50%;
-      border: 2px solid rgba(255, 255, 255, 0.35);
+      background: rgba(255, 255, 255, 0.16);
+      display: block;
+    }
+    .app-titlebar-center {
+      font-family: var(--font-mono);
+      font-size: 0.73rem;
+      color: var(--app-faint);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .theme-tabs {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      background: var(--app-base);
+      border: 1px solid var(--app-line);
+      border-radius: 6px;
+      padding: 2px;
+    }
+    .theme-tab {
+      font-family: var(--font-mono);
+      font-size: 0.69rem;
+      background: transparent;
+      color: var(--app-faint);
+      border: none;
+      border-radius: 4px;
+      padding: 3px 7px;
       cursor: pointer;
-      transition: transform 0.15s ease, border-color 0.15s ease;
+      transition: background 0.14s ease, color 0.14s ease;
+      white-space: nowrap;
     }
-    .swatch:hover, .swatch.selected { transform: scale(1.16); border-color: #fff; }
+    .theme-tab:hover { color: var(--app-text); }
+    .theme-tab.active {
+      background: var(--app-hover);
+      color: var(--app-text);
+    }
 
-    /* Sections */
-    section { padding: 46px 0; }
-    .section-head {
-      max-width: 740px;
-      margin-bottom: 26px;
+    .app-body {
+      display: grid;
+      grid-template-columns: 184px 1fr 248px;
+      min-height: 316px;
     }
-    .section-kicker {
-      color: var(--accent);
-      font-size: 0.82rem;
-      font-weight: 700;
+    .app-sidebar {
+      background: var(--app-sidebar);
+      border-right: 1px solid var(--app-line);
+      padding: 12px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .side-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.81rem;
+      color: var(--app-dim);
+      padding: 6px 9px;
+      border-radius: 6px;
+      user-select: none;
+    }
+    .side-item.active {
+      background: var(--app-accent-soft);
+      color: var(--app-text);
+      font-weight: 500;
+    }
+    .side-item.active svg { color: var(--app-accent); }
+    .side-divider {
+      height: 1px;
+      background: var(--app-line);
+      margin: 8px 6px;
+    }
+    .side-label {
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
       text-transform: uppercase;
-      letter-spacing: 0.08em;
-      margin-bottom: 8px;
+      letter-spacing: 0.06em;
+      color: var(--app-faint);
+      padding: 4px 9px;
     }
-    h2 {
-      font-size: clamp(1.65rem, 3vw, 2.3rem);
-      letter-spacing: -0.025em;
-      line-height: 1.18;
-      margin-bottom: 10px;
-    }
-    .section-head p { color: var(--muted); }
 
-    /* Grids */
-    .grid-4 {
-      display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 16px;
+    .app-main {
+      background: var(--app-content);
+      padding: 14px 16px;
+      min-width: 0;
     }
-    .grid-3 {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 18px;
+    .app-main-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      margin-bottom: 10px;
+      gap: 8px;
     }
-    .grid-2 {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 18px;
+    .app-main-head strong {
+      font-size: 0.92rem;
+      font-weight: 600;
+      letter-spacing: -0.01em;
     }
-    .card {
-      padding: 23px;
-      transition: transform 0.18s ease, border-color 0.18s ease;
+    .app-main-head span {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      color: var(--app-faint);
     }
-    .card:hover { transform: translateY(-3px); border-color: rgba(167, 139, 250, 0.45); }
-    .card-tag {
-      display: inline-block;
-      font-size: 0.74rem;
-      font-weight: 700;
+    .track-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.8rem;
+    }
+    .track-table th {
+      text-align: left;
+      font-family: var(--font-mono);
+      font-size: 0.67rem;
+      font-weight: 500;
       letter-spacing: 0.05em;
       text-transform: uppercase;
-      color: var(--cyan);
-      margin-bottom: 9px;
+      color: var(--app-faint);
+      padding: 6px 8px;
+      border-bottom: 1px solid var(--app-line);
     }
-    .card h3 {
-      font-size: 1.12rem;
-      margin-bottom: 8px;
+    .track-table td {
+      padding: 8px 8px;
+      border-bottom: 1px solid var(--app-line);
+      color: var(--app-dim);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .track-table tbody tr {
+      cursor: pointer;
+      transition: background 0.12s ease;
+    }
+    .track-table tbody tr:hover { background: var(--app-hover); }
+    .track-table tbody tr.playing {
+      background: var(--app-accent-soft);
+    }
+    .track-table tbody tr.playing td:first-child {
+      color: var(--app-accent);
+      font-weight: 500;
+    }
+    .track-table tbody tr td:first-child {
+      color: var(--app-text);
+      font-weight: 500;
+    }
+    .track-table tbody tr:last-child td { border-bottom: none; }
+    .col-mono { font-family: var(--font-mono); font-size: 0.73rem; }
+    .col-right { text-align: right; }
+
+    .app-inspector {
+      background: var(--app-raised);
+      border-left: 1px solid var(--app-line);
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .insp-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--app-faint);
+    }
+    .insp-head strong { color: var(--app-accent); font-weight: 500; }
+    .stem-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .stem-row {
+      display: grid;
+      grid-template-columns: 54px 1fr 26px;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.76rem;
+      color: var(--app-dim);
+      background: transparent;
+      border: none;
+      padding: 2px 0;
+      cursor: pointer;
+      text-align: left;
+    }
+    .stem-row .bar-bg {
+      height: 6px;
+      border-radius: 3px;
+      background: var(--app-base);
+      border: 1px solid var(--app-line);
+      overflow: hidden;
+    }
+    .stem-row .bar-fill {
+      height: 100%;
+      background: var(--app-accent);
+      transition: width 0.2s ease, opacity 0.2s ease;
+    }
+    .stem-row.muted .bar-fill { opacity: 0.16; }
+    .stem-row.muted { color: var(--app-faint); }
+    .stem-pct {
+      font-family: var(--font-mono);
+      font-size: 0.69rem;
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+    .preset-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 4px;
+    }
+    .mini-btn {
+      font-family: var(--font-sans);
+      font-size: 0.7rem;
+      font-weight: 500;
+      color: var(--app-dim);
+      background: var(--app-sidebar);
+      border: 1px solid var(--app-line);
+      border-radius: 5px;
+      padding: 4px 6px;
+      cursor: pointer;
+      transition: all 0.12s ease;
+    }
+    .mini-btn:hover { color: var(--app-text); border-color: var(--border-strong); }
+    .mini-btn.active {
+      background: var(--app-accent-soft);
+      border-color: var(--app-accent);
+      color: var(--app-text);
+    }
+    .dsp-list {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      padding-top: 10px;
+      border-top: 1px solid var(--app-line);
+    }
+    .dsp-toggle {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.76rem;
+      color: var(--app-dim);
+      background: var(--app-sidebar);
+      border: 1px solid var(--app-line);
+      border-radius: 6px;
+      padding: 6px 9px;
+      cursor: pointer;
+    }
+    .dsp-toggle span:last-child {
+      font-family: var(--font-mono);
+      font-size: 0.67rem;
+      color: var(--app-faint);
+    }
+    .dsp-toggle.on {
+      border-color: var(--app-accent);
+      color: var(--app-text);
+    }
+    .dsp-toggle.on span:last-child { color: var(--app-accent); }
+
+    .app-transport {
+      height: 60px;
+      background: var(--app-sidebar);
+      border-top: 1px solid var(--app-line);
+      padding: 0 16px;
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: center;
+      gap: 16px;
+    }
+    .np-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+    .np-left img {
+      width: 34px;
+      height: 34px;
+      border-radius: 5px;
+      border: 1px solid var(--app-line);
+      flex-shrink: 0;
+    }
+    .np-title {
+      font-size: 0.82rem;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .np-sub {
+      font-family: var(--font-mono);
+      font-size: 0.69rem;
+      color: var(--app-faint);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .np-controls {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      color: var(--app-dim);
+    }
+    .np-play {
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      background: var(--app-text);
+      color: var(--app-base);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .np-right {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 10px;
+      font-family: var(--font-mono);
+      font-size: 0.69rem;
+      color: var(--app-faint);
+    }
+    .np-bar {
+      width: 120px;
+      height: 3px;
+      background: var(--app-hover);
+      border-radius: 2px;
+      overflow: hidden;
+    }
+    .np-bar div {
+      width: 62%;
+      height: 100%;
+      background: var(--app-accent);
+    }
+
+    /* Sections */
+    .section {
+      padding: 68px 0;
+      border-top: 1px solid var(--border);
+    }
+    .section-head {
+      max-width: 680px;
+      margin-bottom: 34px;
+    }
+    .section-head h2 {
+      font-size: clamp(1.65rem, 2.8vw, 2.15rem);
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      line-height: 1.16;
+      margin-bottom: 10px;
+    }
+    .section-head p {
+      font-size: 0.98rem;
+      color: var(--text-secondary);
+    }
+
+    /* Architectural Hairline Bento Grid */
+    .bento-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+      background: var(--border);
+      gap: 1px;
+    }
+    .bento-cell {
+      background: var(--bg);
+      padding: 26px;
+      transition: background 0.14s ease;
+    }
+    .bento-cell:hover { background: var(--surface-subtle); }
+    .cell-icon {
+      width: 20px;
+      height: 20px;
+      color: var(--accent);
+      margin-bottom: 14px;
+      display: block;
+    }
+    .bento-cell h3 {
+      font-size: 0.98rem;
+      font-weight: 600;
       letter-spacing: -0.015em;
+      margin-bottom: 7px;
     }
-    .card p { font-size: 0.93rem; color: var(--muted); }
+    .bento-cell p {
+      font-size: 0.875rem;
+      color: var(--text-secondary);
+      line-height: 1.58;
+    }
 
     /* Comparison Table */
-    .table-wrap {
+    .table-box {
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
       overflow-x: auto;
-      padding: 6px 10px;
+      background: var(--surface-subtle);
     }
     table.compare {
       width: 100%;
       border-collapse: collapse;
-      min-width: 620px;
-      font-size: 0.93rem;
+      min-width: 640px;
+      font-size: 0.89rem;
     }
     table.compare th, table.compare td {
-      padding: 14px 16px;
+      padding: 13px 18px;
       text-align: left;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      border-bottom: 1px solid var(--border);
     }
-    table.compare tr:last-child td { border-bottom: none; }
+    table.compare tbody tr:last-child td { border-bottom: none; }
     table.compare th {
-      font-size: 0.82rem;
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      font-weight: 500;
+      letter-spacing: 0.05em;
       text-transform: uppercase;
-      letter-spacing: 0.06em;
-      color: var(--muted);
+      color: var(--text-muted);
+      background: var(--surface);
     }
-    table.compare th.lucense-col, table.compare td.lucense-col {
-      background: rgba(124, 58, 237, 0.14);
-      color: #fff;
-      font-weight: 600;
+    table.compare th.col-lucense, table.compare td.col-lucense {
+      background: var(--accent-soft);
+      color: var(--text);
+      font-weight: 500;
     }
-    table.compare th.lucense-col {
-      color: #e9ddff;
-      border-radius: 12px 12px 0 0;
-    }
-    .yes { color: var(--green); font-weight: 700; }
-    .partial { color: #fbbf24; }
-    .no { color: #94a3b8; }
+    .mark-yes { color: var(--ok); font-weight: 600; margin-right: 6px; }
+    .mark-mid { color: var(--warn); font-weight: 600; margin-right: 6px; }
+    .mark-no { color: var(--text-muted); margin-right: 6px; }
 
-    /* Manifesto / Solo Dev Story */
-    .manifesto-box {
-      padding: 36px;
-      border: 1px solid rgba(167, 139, 250, 0.35);
-      background: linear-gradient(135deg, rgba(124, 58, 237, 0.16), rgba(34, 211, 238, 0.06) 55%, rgba(22, 19, 38, 0.72));
+    /* Privacy 2x2 */
+    .bento-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+      background: var(--border);
+      gap: 1px;
+    }
+    .idx-num {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      color: var(--text-muted);
+      margin-bottom: 10px;
+      display: block;
+    }
+
+    /* Editorial Manifesto */
+    .manifesto {
+      border-left: 2px solid var(--accent);
+      padding-left: 28px;
     }
     .manifesto-quote {
-      font-size: clamp(1.35rem, 2.6vw, 1.95rem);
-      font-weight: 700;
-      line-height: 1.28;
-      letter-spacing: -0.02em;
-      margin: 14px 0 22px;
-      color: #ffffff;
+      font-size: clamp(1.3rem, 2.3vw, 1.8rem);
+      font-weight: 600;
+      line-height: 1.3;
+      letter-spacing: -0.025em;
+      max-width: 720px;
+      margin: 10px 0 28px;
+      color: var(--text);
     }
     .manifesto-grid {
       display: grid;
-      grid-template-columns: 1.2fr 0.8fr;
-      gap: 28px;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 44px;
       align-items: start;
     }
     .manifesto-copy p {
-      color: var(--muted);
+      font-size: 0.95rem;
+      line-height: 1.66;
+      color: var(--text-secondary);
       margin-bottom: 14px;
-      font-size: 0.98rem;
     }
     .manifesto-copy p:last-child { margin-bottom: 0; }
-    .pledge-list {
+    .manifesto-copy strong { color: var(--text); font-weight: 600; }
+    .commitments {
       list-style: none;
-      display: flex;
-      flex-direction: column;
+      border-top: 1px solid var(--border);
+    }
+    .commitments li {
+      display: grid;
+      grid-template-columns: 28px 1fr;
       gap: 10px;
-      padding: 20px;
-      border-radius: 16px;
-      background: rgba(9, 8, 16, 0.55);
-      border: 1px solid rgba(255, 255, 255, 0.11);
+      padding: 12px 0;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.88rem;
+      color: var(--text-secondary);
     }
-    .pledge-list li {
-      font-size: 0.92rem;
-      color: var(--text);
-      display: flex;
-      align-items: flex-start;
-      gap: 10px;
+    .commitments li .num {
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      color: var(--accent);
+      padding-top: 2px;
     }
-    .pledge-list li span {
-      color: var(--cyan);
-      font-weight: 700;
-    }
+    .commitments strong { color: var(--text); font-weight: 600; }
 
-    /* Platforms / Download */
-    .platform-card {
-      padding: 24px;
+    /* Download 4-column Grid */
+    .dl-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+    }
+    .dl-card {
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 22px;
+      background: var(--surface-subtle);
       display: flex;
       flex-direction: column;
-      gap: 10px;
-      transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+      gap: 12px;
+      transition: border-color 0.14s ease, background 0.14s ease;
     }
-    .platform-card.recommended {
+    .dl-card:hover {
+      border-color: var(--border-strong);
+      background: var(--surface);
+    }
+    .dl-card.recommended {
       border-color: var(--accent);
-      box-shadow: var(--shadow), 0 0 0 1px rgba(167, 139, 250, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+      background: var(--surface);
     }
-    .rec-badge {
-      display: none;
-      font-size: 0.7rem;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
-      padding: 3px 8px;
-      border-radius: 999px;
-      background: rgba(34, 211, 238, 0.18);
-      color: var(--cyan);
-      border: 1px solid rgba(34, 211, 238, 0.45);
-      margin-left: auto;
-    }
-    .platform-card.recommended .rec-badge { display: inline-block; }
-    .platform-top {
+    .dl-top {
       display: flex;
       align-items: center;
+      justify-content: space-between;
       gap: 8px;
     }
-    .platform-card ul {
+    .dl-os-icon {
+      width: 22px;
+      height: 22px;
+      color: var(--text);
+    }
+    .os-badge {
+      display: none;
+      font-family: var(--font-mono);
+      font-size: 0.67rem;
+      color: var(--accent);
+      border: 1px solid var(--accent);
+      background: var(--accent-soft);
+      border-radius: 4px;
+      padding: 2px 6px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .dl-card.recommended .os-badge { display: inline-block; }
+    .dl-card h3 {
+      font-size: 1.02rem;
+      font-weight: 600;
+      letter-spacing: -0.015em;
+    }
+    .dl-card .dl-req {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      color: var(--text-muted);
+      margin-top: -8px;
+    }
+    .dl-card ul {
       list-style: none;
+      font-size: 0.84rem;
+      color: var(--text-secondary);
       display: flex;
       flex-direction: column;
-      gap: 6px;
-      color: var(--muted);
-      font-size: 0.88rem;
-      margin: 4px 0 8px;
+      gap: 5px;
+      margin-bottom: 6px;
     }
-    .platform-card li::before {
-      content: "✓ ";
-      color: var(--cyan);
-      font-weight: 700;
+    .dl-card .btn {
+      margin-top: auto;
+      width: 100%;
     }
-    .platform-card .btn { margin-top: auto; width: 100%; font-size: 0.9rem; padding: 11px 16px; }
-    .platform-sublink {
+    .dl-alt {
       text-align: center;
-      font-size: 0.78rem;
-      color: var(--muted);
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      color: var(--text-muted);
       text-decoration: none;
     }
-    .platform-sublink:hover { color: var(--cyan); text-decoration: underline; }
+    .dl-alt:hover { color: var(--text); text-decoration: underline; }
 
     /* Architecture */
-    .arch-box {
-      padding: 28px;
+    .arch-grid {
       display: grid;
-      grid-template-columns: 1.1fr 0.9fr;
-      gap: 28px;
+      grid-template-columns: 1fr 1fr;
+      gap: 40px;
       align-items: center;
     }
-    .code-block {
-      background: rgba(7, 6, 13, 0.75);
-      border: 1px solid rgba(255, 255, 255, 0.11);
-      border-radius: 16px;
-      padding: 18px 20px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      font-size: 0.83rem;
-      color: #dcd6f7;
+    .arch-code {
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+      line-height: 1.7;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px 22px;
       overflow-x: auto;
-      line-height: 1.65;
+      color: var(--text-secondary);
     }
-    .code-block .hl { color: var(--cyan); font-weight: 600; }
+    .arch-code .mod { color: var(--text); font-weight: 500; }
+    .arch-links {
+      margin-top: 16px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      font-size: 0.875rem;
+    }
+    .arch-links a {
+      color: var(--text);
+      text-decoration: none;
+      border-bottom: 1px solid var(--border-strong);
+      padding-bottom: 1px;
+    }
+    .arch-links a:hover { border-bottom-color: var(--accent); color: var(--accent); }
 
     /* FAQ */
     .faq-list {
-      display: grid;
-      gap: 12px;
+      border-top: 1px solid var(--border);
     }
-    details.glass {
-      padding: 18px 22px;
+    details.faq-item {
+      border-bottom: 1px solid var(--border);
+    }
+    details.faq-item summary {
+      padding: 18px 0;
+      font-size: 0.96rem;
+      font-weight: 500;
       cursor: pointer;
-    }
-    details summary {
-      font-weight: 600;
-      font-size: 1rem;
       list-style: none;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
+      gap: 16px;
+      color: var(--text);
     }
-    details summary::-webkit-details-marker { display: none; }
-    details summary::after {
+    details.faq-item summary::-webkit-details-marker { display: none; }
+    details.faq-item summary::after {
       content: "+";
-      font-size: 1.3rem;
-      color: var(--accent);
-      transition: transform 0.2s ease;
+      font-family: var(--font-mono);
+      font-size: 1.1rem;
+      color: var(--text-muted);
+      transition: transform 0.16s ease;
     }
-    details[open] summary::after { transform: rotate(45deg); }
-    details p {
-      margin-top: 10px;
-      color: var(--muted);
-      font-size: 0.94rem;
+    details.faq-item[open] summary::after {
+      content: "−";
+      color: var(--accent);
+    }
+    details.faq-item p {
+      padding: 0 0 20px;
+      font-size: 0.9rem;
+      line-height: 1.65;
+      color: var(--text-secondary);
+      max-width: 78ch;
     }
 
     /* Footer */
     footer {
-      padding: 36px 0 56px;
-      margin-top: 28px;
-      border-top: 1px solid rgba(255, 255, 255, 0.09);
-      color: var(--muted);
-      font-size: 0.9rem;
+      border-top: 1px solid var(--border);
+      padding: 32px 0 48px;
+      font-size: 0.84rem;
+      color: var(--text-muted);
     }
     .footer-inner {
       display: flex;
@@ -777,455 +1162,592 @@
     .footer-links {
       display: flex;
       flex-wrap: wrap;
-      gap: 18px;
+      gap: 20px;
     }
     .footer-links a {
-      color: var(--muted);
       text-decoration: none;
+      color: var(--text-secondary);
     }
     .footer-links a:hover { color: var(--text); }
 
-    @media (max-width: 1040px) {
-      .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    @media (max-width: 1024px) {
+      .dl-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .app-body { grid-template-columns: 160px 1fr; }
+      .app-inspector { display: none; }
     }
-    @media (max-width: 900px) {
-      .hero, .arch-box, .manifesto-grid { grid-template-columns: 1fr; }
-      .grid-3, .grid-2 { grid-template-columns: 1fr; }
+    @media (max-width: 840px) {
       .nav-links { display: none; }
-      .manifesto-box { padding: 24px; }
+      .bento-3, .bento-2, .manifesto-grid, .arch-grid { grid-template-columns: 1fr; }
+      .app-body { grid-template-columns: 1fr; }
+      .app-sidebar, .app-titlebar-center, .theme-tabs { display: none; }
+      .app-transport { grid-template-columns: 1fr auto; }
+      .np-right { display: none; }
+      .hero { padding: 48px 0 28px; }
+      .section { padding: 52px 0; }
+      .manifesto { padding-left: 18px; }
     }
-    @media (max-width: 580px) {
-      .grid-4 { grid-template-columns: 1fr; }
+    @media (max-width: 560px) {
+      .container { width: calc(100% - 28px); }
+      .dl-grid { grid-template-columns: 1fr; }
+      .col-hide-sm { display: none; }
     }
   </style>
 </head>
 <body>
-  <div class="backdrop" aria-hidden="true">
-    <div class="orb orb-1"></div>
-    <div class="orb orb-2"></div>
-    <div class="orb orb-3"></div>
-  </div>
-
-  <header>
-    <div class="container">
-      <nav class="nav glass" aria-label="Primary">
-        <a class="brand" href="#top">
-          <img src="logo.png" alt="Lucense logo" width="32" height="32">
-          <span>Lucense</span>
-        </a>
-        <ul class="nav-links">
-          <li><a href="#features">Features</a></li>
-          <li><a href="#compare">Compare</a></li>
-          <li><a href="#privacy">Privacy</a></li>
-          <li><a href="#download">Download</a></li>
-          <li><a href="#faq">FAQ</a></li>
-          <li><a href="https://github.com/Ethan-Lucent/Lucense" rel="noopener">GitHub</a></li>
-        </ul>
-        <a class="nav-cta" id="nav-download" href="https://github.com/Ethan-Lucent/Lucense/releases/latest">Download <span id="nav-ver">v1.67.2</span></a>
-      </nav>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="#top">
+        <img src="logo.png" alt="Lucense logo" width="24" height="24">
+        <span>Lucense</span>
+        <span class="ver-pill" id="nav-ver">v1.67.2</span>
+      </a>
+      <ul class="nav-links">
+        <li><a href="#features">Features</a></li>
+        <li><a href="#compare">Compare</a></li>
+        <li><a href="#download">Download</a></li>
+        <li><a href="#privacy">Privacy</a></li>
+        <li><a href="#faq">FAQ</a></li>
+        <li><a href="https://github.com/Ethan-Lucent/Lucense" rel="noopener">GitHub</a></li>
+      </ul>
+      <div class="header-actions">
+        <button class="icon-btn" id="theme-toggle" type="button" aria-label="Toggle light or dark theme" title="Toggle theme">
+          <svg class="sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>
+          <svg class="moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+        </button>
+        <a class="btn btn-primary btn-sm" id="nav-download" href="https://github.com/Ethan-Lucent/Lucense/releases/latest">Download</a>
+      </div>
     </div>
   </header>
 
-  <main id="top" class="container">
+  <main id="top">
     <!-- Hero -->
-    <section class="hero">
-      <div>
-        <div class="eyebrow"><span class="dot"></span> 100% Free · Open-Source · 4 Platforms · MIT</div>
-        <h1>The offline-first music player with <span class="gradient-text">AI Stems &amp; Liquid Glass UI</span></h1>
-        <p class="hero-copy">
-          <strong>Lucense</strong> is a free, open-source Spotify alternative for <strong>Windows</strong>, <strong>macOS</strong>, <strong>Linux</strong>, and <strong>Android</strong>. Enjoy gapless <strong>FLAC</strong> playback, an <strong>offline AI vocal remover &amp; 6-stem splitter</strong>, live <strong>AutoEQ &amp; Slowed + Reverb DSP</strong>, <strong>synced &amp; translated lyrics</strong>, <strong>Shazam ID</strong>, <strong><code>yt-dlp</code> playlist downloads</strong>, <strong>Listening Party</strong>, and <strong>Wi-Fi LAN Sync</strong> — with zero accounts, zero ads, and zero data selling, forever.
-        </p>
-        <div class="hero-actions">
-          <a class="btn btn-primary" id="hero-download" href="https://github.com/Ethan-Lucent/Lucense/releases/latest">Download Latest (<span id="hero-ver">v1.67.2</span>)</a>
-          <a class="btn btn-secondary" href="https://github.com/Ethan-Lucent/Lucense" rel="noopener">View Source on GitHub</a>
-        </div>
-        <div class="hero-meta">
-          <span>Windows 10/11</span>
-          <span>macOS (Apple Silicon &amp; Intel)</span>
-          <span>Linux (.deb / .rpm / Arch / .tar.gz)</span>
-          <span>Android APK (arm64)</span>
-          <span>No Account · No Ads</span>
-        </div>
+    <section class="container hero">
+      <span class="meta-kicker">Open Source · MIT · Windows · macOS · Linux · Android</span>
+      <h1>Own your music. Engineered for every platform.</h1>
+      <p class="hero-lead">
+        <strong>Lucense</strong> is a free, offline-first music player and open-source Spotify alternative for desktop and mobile. Built with Kotlin and Compose Multiplatform with gapless <strong>FLAC</strong> playback, an <strong>offline AI vocal remover &amp; 6-stem splitter</strong>, live <strong>AutoEQ &amp; Slowed + Reverb DSP</strong>, <strong>synced translated lyrics</strong>, <strong>Shazam ID</strong>, <strong><code>yt-dlp</code> downloads</strong>, <strong>Listening Party</strong>, and <strong>private Wi-Fi LAN Sync</strong>.
+      </p>
+      <div class="hero-actions">
+        <a class="btn btn-primary" id="hero-download" href="https://github.com/Ethan-Lucent/Lucense/releases/latest">Download <span id="hero-ver">v1.67.2</span></a>
+        <a class="btn btn-secondary" href="https://github.com/Ethan-Lucent/Lucense" rel="noopener">View on GitHub</a>
       </div>
-
-      <!-- Interactive Liquid Glass Preview -->
-      <aside class="glass preview-card" aria-label="Interactive Lucense Liquid Glass preview">
-        <div class="preview-top">
-          <div class="window-dots" aria-hidden="true"><i></i><i></i><i></i></div>
-          <span id="preview-theme-label">Ultraviolet · Hybrid Liquid Glass</span>
-        </div>
-        <div class="now-playing">
-          <img src="logo.png" alt="Lucense cat mascot cover art" width="66" height="66">
-          <div>
-            <div class="track-title" id="preview-track-title">Midnight Signal (Slowed + Reverb)</div>
-            <div class="track-sub" id="preview-track-sub">FLAC · 48 kHz · ReplayGain -14 LUFS</div>
-          </div>
-          <div class="eq-bars" aria-hidden="true">
-            <span class="eq-bar"></span>
-            <span class="eq-bar"></span>
-            <span class="eq-bar"></span>
-            <span class="eq-bar"></span>
-            <span class="eq-bar"></span>
-          </div>
-        </div>
-        <div class="progress-track"><div class="progress-fill"></div></div>
-        <span class="chip-label">Toggle live AI stems &amp; DSP</span>
-        <div class="dsp-chips" role="group" aria-label="Interactive DSP and AI stem preview">
-          <button class="chip active" type="button" data-status="AI Stems · Vocals isolated">Vocals</button>
-          <button class="chip active" type="button" data-status="AI Stems · Drums live">Drums</button>
-          <button class="chip active" type="button" data-status="AI Stems · Bass boost">Bass</button>
-          <button class="chip active" type="button" data-status="WSOLA + Kaiser-Sinc · 0.85×">Slowed 0.85×</button>
-          <button class="chip" type="button" data-status="AutoEQ Headphone Profile">AutoEQ</button>
-          <button class="chip" type="button" data-status="Synced LRC + Translation">Synced LRC</button>
-        </div>
-        <div class="theme-switcher">
-          <span>Try a theme accent:</span>
-          <div class="swatches" role="group" aria-label="Preview accent color">
-            <button class="swatch selected" type="button" data-name="Ultraviolet" data-accent="#a78bfa" data-deep="#7c3aed" data-cyan="#22d3ee" style="background:#8b5cf6" aria-label="Ultraviolet theme"></button>
-            <button class="swatch" type="button" data-name="Emerald" data-accent="#34d399" data-deep="#059669" data-cyan="#38bdf8" style="background:#10b981" aria-label="Emerald theme"></button>
-            <button class="swatch" type="button" data-name="Velvet" data-accent="#f472b6" data-deep="#db2777" data-cyan="#a78bfa" style="background:#ec4899" aria-label="Velvet theme"></button>
-            <button class="swatch" type="button" data-name="Ember" data-accent="#fb923c" data-deep="#ea580c" data-cyan="#facc15" style="background:#f97316" aria-label="Ember theme"></button>
-            <button class="swatch" type="button" data-name="Nord" data-accent="#7dd3fc" data-deep="#0284c7" data-cyan="#818cf8" style="background:#38bdf8" aria-label="Nord theme"></button>
-          </div>
-        </div>
-      </aside>
+      <div class="hero-footnote">100% free forever · Zero telemetry · Zero ads · Zero accounts · SHA-256 verified builds</div>
     </section>
 
-    <!-- Features -->
-    <section id="features">
-      <div class="section-head">
-        <div class="section-kicker">Features</div>
-        <h2>Everything people search for in a modern music player</h2>
-        <p>Every feature below ships today across Lucense's open-source desktop and Android releases — unlocked for free.</p>
+    <!-- Realistic Interactive Desktop App Showcase -->
+    <div class="container showcase-wrap">
+      <div class="app-frame" id="app-frame" data-app-theme="black" aria-label="Interactive Lucense desktop interface preview">
+        <div class="app-titlebar">
+          <div class="win-controls" aria-hidden="true"><span></span><span></span><span></span></div>
+          <div class="app-titlebar-center">Lucense · Library / FLAC · SCNet AI Stems</div>
+          <div class="theme-tabs" role="tablist" aria-label="Preview real Lucense theme families">
+            <button class="theme-tab active" type="button" data-theme-id="black">Black</button>
+            <button class="theme-tab" type="button" data-theme-id="catppuccin">Catppuccin</button>
+            <button class="theme-tab" type="button" data-theme-id="tokyo">Tokyo</button>
+            <button class="theme-tab" type="button" data-theme-id="nord">Nord</button>
+            <button class="theme-tab" type="button" data-theme-id="gruvbox">Gruvbox</button>
+          </div>
+        </div>
+
+        <div class="app-body">
+          <aside class="app-sidebar" aria-hidden="true">
+            <div class="side-label">Library</div>
+            <div class="side-item active">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+              Songs
+            </div>
+            <div class="side-item">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8"/></svg>
+              Discover
+            </div>
+            <div class="side-item">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>
+              Identify
+            </div>
+            <div class="side-item">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              Downloads
+            </div>
+            <div class="side-divider"></div>
+            <div class="side-label">Tools</div>
+            <div class="side-item">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/></svg>
+              AI Stems
+            </div>
+            <div class="side-item">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+              Listening Party
+            </div>
+            <div class="side-item">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg>
+              Stats &amp; Moods
+            </div>
+          </aside>
+
+          <div class="app-main">
+            <div class="app-main-head">
+              <strong>Local Library</strong>
+              <span>4 tracks · gapless · ReplayGain</span>
+            </div>
+            <table class="track-table">
+              <thead>
+                <tr>
+                  <th>Title</th>
+                  <th>Artist</th>
+                  <th class="col-hide-sm">Format</th>
+                  <th class="col-hide-sm">Loudness</th>
+                  <th class="col-right">Time</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr class="playing" data-title="Midnight Signal" data-artist="Lucent Sessions" data-meta="FLAC 48 kHz · ReplayGain -14.0 LUFS · 0 clips">
+                  <td>Midnight Signal</td>
+                  <td>Lucent Sessions</td>
+                  <td class="col-mono col-hide-sm">FLAC 48kHz</td>
+                  <td class="col-mono col-hide-sm">-14.0 LUFS</td>
+                  <td class="col-mono col-right">3:42</td>
+                </tr>
+                <tr data-title="Glass Corridor" data-artist="Nocturne Tape" data-meta="FLAC 44.1 kHz · ReplayGain -13.6 LUFS · 0 clips">
+                  <td>Glass Corridor</td>
+                  <td>Nocturne Tape</td>
+                  <td class="col-mono col-hide-sm">FLAC 44.1kHz</td>
+                  <td class="col-mono col-hide-sm">-13.6 LUFS</td>
+                  <td class="col-mono col-right">4:18</td>
+                </tr>
+                <tr data-title="Static Over Tehran" data-artist="Farhad K." data-meta="Opus 160 kbps · R128 -14.2 LUFS · 0 clips">
+                  <td>Static Over Tehran</td>
+                  <td>Farhad K.</td>
+                  <td class="col-mono col-hide-sm">OPUS 160k</td>
+                  <td class="col-mono col-hide-sm">-14.2 LUFS</td>
+                  <td class="col-mono col-right">3:09</td>
+                </tr>
+                <tr data-title="Subway Echo (Demo)" data-artist="Cold Harbor" data-meta="M4A 256 kbps · ReplayGain -15.1 LUFS · 0 clips">
+                  <td>Subway Echo (Demo)</td>
+                  <td>Cold Harbor</td>
+                  <td class="col-mono col-hide-sm">M4A 256k</td>
+                  <td class="col-mono col-hide-sm">-15.1 LUFS</td>
+                  <td class="col-mono col-right">2:54</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="app-inspector">
+            <div class="insp-head">
+              <span>AI Stem Mixer</span>
+              <strong id="stem-engine-label">ONNX · Local</strong>
+            </div>
+            <div class="stem-list">
+              <button class="stem-row" type="button" data-stem="vocals">
+                <span>Vocals</span>
+                <span class="bar-bg"><span class="bar-fill" style="width:100%"></span></span>
+                <span class="stem-pct">100</span>
+              </button>
+              <button class="stem-row" type="button" data-stem="drums">
+                <span>Drums</span>
+                <span class="bar-bg"><span class="bar-fill" style="width:92%"></span></span>
+                <span class="stem-pct">92</span>
+              </button>
+              <button class="stem-row" type="button" data-stem="bass">
+                <span>Bass</span>
+                <span class="bar-bg"><span class="bar-fill" style="width:88%"></span></span>
+                <span class="stem-pct">88</span>
+              </button>
+              <button class="stem-row" type="button" data-stem="other">
+                <span>Other</span>
+                <span class="bar-bg"><span class="bar-fill" style="width:95%"></span></span>
+                <span class="stem-pct">95</span>
+              </button>
+            </div>
+            <div class="preset-row">
+              <button class="mini-btn active" type="button" data-preset="full">Full Mix</button>
+              <button class="mini-btn" type="button" data-preset="inst">Instrumental</button>
+              <button class="mini-btn" type="button" data-preset="acapella">Vocals</button>
+            </div>
+            <div class="dsp-list">
+              <button class="dsp-toggle on" type="button" data-dsp="Slowed 0.85×">
+                <span>WSOLA Slowed</span><span>0.85×</span>
+              </button>
+              <button class="dsp-toggle" type="button" data-dsp="AutoEQ Profile">
+                <span>AutoEQ</span><span>OFF</span>
+              </button>
+              <button class="dsp-toggle on" type="button" data-dsp="Synced LRC">
+                <span>Synced LRC</span><span>ON</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="app-transport">
+          <div class="np-left">
+            <img src="logo.png" alt="" width="34" height="34">
+            <div style="min-width:0">
+              <div class="np-title" id="np-title">Midnight Signal — Lucent Sessions</div>
+              <div class="np-sub" id="np-sub">FLAC 48 kHz · ReplayGain -14.0 LUFS · 0 clips</div>
+            </div>
+          </div>
+          <div class="np-controls" aria-hidden="true">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M19 20 9 12l10-8v16ZM5 19V5h2v14H5Z"/></svg>
+            <span class="np-play"><svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7Z"/></svg></span>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="m5 4 10 8-10 8V4Zm14 1v14h-2V5h2Z"/></svg>
+          </div>
+          <div class="np-right" aria-hidden="true">
+            <span>2:17</span>
+            <div class="np-bar"><div></div></div>
+            <span>3:42</span>
+          </div>
+        </div>
       </div>
-      <div class="grid-3">
-        <article class="glass card">
-          <span class="card-tag">Offline AI Audio</span>
-          <h3>AI Vocal Remover &amp; 6-Stem Splitter</h3>
-          <p>Separate Vocals, Drums, Bass, Guitar, Piano, and Other 100% locally via ONNX Runtime (<code>SCNet</code>, 5.8 ms live CPU <code>StemgenRT</code>, <code>MDX-Net</code>, <code>BS-RoFormer</code> 6-stem, optional <code>HTDemucs 6s</code>) with 1-click Windows CUDA 12.9/cuDNN 9.29, Linux CUDA/ROCm, and Apple Silicon CoreML.</p>
-        </article>
-        <article class="glass card">
-          <span class="card-tag">Audiophile DSP</span>
-          <h3>FLAC, Gapless, AutoEQ &amp; Slowed + Reverb</h3>
-          <p>Play FLAC, Opus, MP3, M4A, OGG &amp; WAV with gapless playback, 2–12 s crossfade, ReplayGain/R128 loudness levelling, 10-band EQ + AutoEQ headphone profiles, WSOLA + Kaiser-sinc speed/pitch presets, reverb, lo-fi, 8D, and sample-locked multi-device output.</p>
-        </article>
-        <article class="glass card">
-          <span class="card-tag">Visuals &amp; Themes</span>
-          <h3>Hybrid Liquid Glass UI &amp; 19 Themes</h3>
-          <p>Refractive SkSL/AGSL optical glass panels, 19 dark &amp; light theme families (Catppuccin, Dracula, Tokyo Night, Nord, Ultraviolet, Emerald &amp; more), cover-extracted accents, custom wallpapers, and audio-reactive shaders including Enso, Eclipse, Hex Grid &amp; Neon Horizon.</p>
-        </article>
-        <article class="glass card">
-          <span class="card-tag">Lyrics &amp; Karaoke</span>
-          <h3>Synced LRC Lyrics &amp; Translation</h3>
-          <p>Fetch timed LRC lyrics from LRCLIB, KuGou, NetEase, Genius, QQ Music, and optional Musixmatch with per-song timing offset, detached lyrics window, fullscreen karaoke mode, and locally cached line-by-line translation.</p>
-        </article>
-        <article class="glass card">
-          <span class="card-tag">Identification &amp; Repair</span>
-          <h3>Shazam ID &amp; Messy Library Cleanup</h3>
-          <p>Identify tracks by name (7 catalogues), remembered lyrics, link, or local Shazam peak fingerprinting (raw audio never leaves your device). Catch acoustic duplicates, repair Telegram headers, and batch-fix tags &amp; covers with one-click revert.</p>
-        </article>
-        <article class="glass card">
-          <span class="card-tag">Downloads &amp; Import</span>
-          <h3>Built-in yt-dlp &amp; Playlist Importer</h3>
-          <p>Import Spotify, Apple Music, YouTube, and SoundCloud playlists without signing in. Download audio in MP3, M4A, Opus, OGG, FLAC, or WAV with square album art, clean tags, and optional SponsorBlock cuts.</p>
-        </article>
-        <article class="glass card">
-          <span class="card-tag">Social &amp; Local Sync</span>
-          <h3>Listening Party &amp; Wi-Fi LAN Sync</h3>
-          <p>Host a <strong>Listening Party</strong> to listen in sync on your local network, and use <strong>LAN Sync</strong> (temporary 6-digit PIN) to sync playlists, favourites, ratings, and play counts between PC and Android — zero cloud servers.</p>
-        </article>
-        <article class="glass card">
-          <span class="card-tag">Discovery &amp; Stats</span>
-          <h3>2,200+ Genres, Weather Moods &amp; Stats</h3>
-          <p>Explore a ~2,200-genre MusicBrainz Discover map with instant previews, charts, and similar artists. Match music to local weather with Open-Meteo affinity scoring, track listening stats, and optionally scrobble to Last.fm / ListenBrainz.</p>
-        </article>
-        <article class="glass card">
-          <span class="card-tag">OS Integration</span>
-          <h3>Native Controls &amp; Verified Self-Updates</h3>
-          <p>Windows SMTC overlay &amp; game ducking, macOS native Now Playing bridge, Linux MPRIS + PipeWire 48 kHz rate matching, Command Palette (<code>Ctrl+K</code>), Discord Rich Presence, Android Auto, desktop delta updates, and resumable Android APK self-updates.</p>
-        </article>
+    </div>
+
+    <!-- Features -->
+    <section class="section" id="features">
+      <div class="container">
+        <div class="section-head">
+          <h2>Built for people who actually own their music</h2>
+          <p>Every feature below ships in Lucense's open-source desktop and Android builds — zero paywalls, zero plugins required.</p>
+        </div>
+        <div class="bento-3">
+          <article class="bento-cell">
+            <svg class="cell-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="2" y1="14" x2="6" y2="14"/><line x1="10" y1="8" x2="14" y2="8"/><line x1="18" y1="16" x2="22" y2="16"/></svg>
+            <h3>Offline AI Vocal Remover &amp; 6-Stem Splitter</h3>
+            <p>Isolate Vocals, Drums, Bass, Guitar, Piano, and Other locally via ONNX Runtime (<code>SCNet</code>, 5.8 ms live CPU <code>StemgenRT</code>, <code>MDX-Net</code>, <code>BS-RoFormer</code> 6-stem, optional <code>HTDemucs 6s</code>) with 1-click Windows CUDA 12.9/cuDNN 9.29, Linux CUDA/ROCm, and Apple Silicon CoreML.</p>
+          </article>
+          <article class="bento-cell">
+            <svg class="cell-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12h2l3-8 4 16 4-12 3 4h4"/></svg>
+            <h3>FLAC, Gapless, AutoEQ &amp; Slowed + Reverb</h3>
+            <p>Play FLAC, Opus, MP3, M4A, OGG &amp; WAV with gapless playback, 2–12 s crossfade, ReplayGain/R128 levelling, 10-band EQ + AutoEQ headphone profiles, WSOLA + 64-tap Kaiser-sinc speed/pitch presets, reverb, lo-fi, 8D, and sample-locked multi-device output.</p>
+          </article>
+          <article class="bento-cell">
+            <svg class="cell-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 9h18M9 21V9"/></svg>
+            <h3>Hybrid Liquid Glass UI &amp; 19 Theme Families</h3>
+            <p>Refractive SkSL/AGSL optical surfaces, 19 dark &amp; light theme families (Black, Catppuccin, Dracula, Tokyo Night, Nord, Gruvbox &amp; more), cover-extracted accents, custom wallpapers, and audio-reactive shaders including Enso, Eclipse, Hex Grid &amp; Neon Horizon.</p>
+          </article>
+          <article class="bento-cell">
+            <svg class="cell-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h14"/></svg>
+            <h3>Synced LRC Lyrics &amp; Inline Translation</h3>
+            <p>Fetch timed LRC lyrics from LRCLIB, KuGou, NetEase, Genius, QQ Music, and optional Musixmatch with per-song timing offset, detached lyrics window, fullscreen karaoke mode, and locally cached line-by-line translation.</p>
+          </article>
+          <article class="bento-cell">
+            <svg class="cell-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <h3>Shazam ID &amp; Messy Library Cleanup</h3>
+            <p>Identify tracks by name (7 catalogues), remembered lyrics, link, or local Shazam peak fingerprinting — raw audio never leaves your device. Catch acoustic duplicates, repair Telegram headers, and batch-fix tags &amp; covers with one-click revert.</p>
+          </article>
+          <article class="bento-cell">
+            <svg class="cell-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <h3>Built-in yt-dlp &amp; Playlist Importer</h3>
+            <p>Import Spotify, Apple Music, YouTube, and SoundCloud playlists without signing in. Download audio in MP3, M4A, Opus, OGG, FLAC, or WAV with square album art, clean tags, and optional SponsorBlock cuts.</p>
+          </article>
+          <article class="bento-cell">
+            <svg class="cell-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            <h3>Listening Party &amp; Wi-Fi LAN Sync</h3>
+            <p>Host a Listening Party to listen in sync on your local network, and use LAN Sync (temporary 6-digit PIN) to sync playlists, favourites, ratings, and play counts between PC and Android — zero cloud servers.</p>
+          </article>
+          <article class="bento-cell">
+            <svg class="cell-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
+            <h3>2,200+ Genres, Weather Moods &amp; Stats</h3>
+            <p>Explore a ~2,200-genre MusicBrainz Discover map with instant previews, charts, and similar artists. Match music to local weather with Open-Meteo affinity scoring, track listening stats, and optionally scrobble to Last.fm / ListenBrainz.</p>
+          </article>
+          <article class="bento-cell">
+            <svg class="cell-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+            <h3>Native OS Controls &amp; Verified Updates</h3>
+            <p>Windows SMTC overlay &amp; game ducking, macOS native Now Playing bridge, Linux MPRIS + PipeWire 48 kHz matching, Command Palette (<code>Ctrl+K</code>), Discord Rich Presence, Android Auto, desktop delta updates, and resumable Android APK self-updates.</p>
+          </article>
+        </div>
       </div>
     </section>
 
     <!-- Comparison -->
-    <section id="compare">
-      <div class="section-head">
-        <div class="section-kicker">Why Switch</div>
-        <h2>How Lucense compares</h2>
-        <p>Built to combine the convenience people expect from modern apps with the freedom and audio quality of local ownership.</p>
-      </div>
-      <div class="glass table-wrap">
-        <table class="compare">
-          <thead>
-            <tr>
-              <th>Capability</th>
-              <th class="lucense-col">Lucense</th>
-              <th>Paid Streaming Apps</th>
-              <th>Legacy Local Players</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td>Price &amp; ads</td>
-              <td class="lucense-col"><span class="yes">✓</span> 100% Free, Zero Ads, MIT</td>
-              <td><span class="no">✗</span> Monthly fee or ads</td>
-              <td><span class="yes">✓</span> Usually free</td>
-            </tr>
-            <tr>
-              <td>True offline FLAC ownership</td>
-              <td class="lucense-col"><span class="yes">✓</span> Plays your local files</td>
-              <td><span class="no">✗</span> DRM-locked rentals</td>
-              <td><span class="yes">✓</span> Plays local files</td>
-            </tr>
-            <tr>
-              <td>Offline AI vocal remover / 6-stem</td>
-              <td class="lucense-col"><span class="yes">✓</span> Built-in (CUDA / CoreML / CPU)</td>
-              <td><span class="no">✗</span> Not available</td>
-              <td><span class="no">✗</span> Plugins / external tools</td>
-            </tr>
-            <tr>
-              <td>Live Slowed + Reverb, AutoEQ &amp; DSP</td>
-              <td class="lucense-col"><span class="yes">✓</span> WSOLA + Kaiser-sinc + 10-band EQ</td>
-              <td><span class="no">✗</span> Basic EQ only</td>
-              <td><span class="partial">~</span> Complex setup</td>
-            </tr>
-            <tr>
-              <td>Synced lyrics, translation &amp; Shazam ID</td>
-              <td class="lucense-col"><span class="yes">✓</span> Built-in, zero API keys</td>
-              <td><span class="partial">~</span> Lyrics often paywalled</td>
-              <td><span class="no">✗</span> Rare / manual plugins</td>
-            </tr>
-            <tr>
-              <td><code>yt-dlp</code> downloads &amp; playlist import</td>
-              <td class="lucense-col"><span class="yes">✓</span> Bundled out of the box</td>
-              <td><span class="no">✗</span> Not allowed</td>
-              <td><span class="no">✗</span> External CLI required</td>
-            </tr>
-            <tr>
-              <td>4 platforms + LAN Sync &amp; Listening Party</td>
-              <td class="lucense-col"><span class="yes">✓</span> Win · macOS · Linux · Android</td>
-              <td><span class="partial">~</span> Cloud-only sync</td>
-              <td><span class="no">✗</span> Single OS, no sync</td>
-            </tr>
-            <tr>
-              <td>Privacy &amp; telemetry</td>
-              <td class="lucense-col"><span class="yes">✓</span> Zero telemetry, zero accounts</td>
-              <td><span class="no">✗</span> Heavy tracking &amp; profiling</td>
-              <td><span class="yes">✓</span> Usually private</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-
-    <!-- Safety & Privacy -->
-    <section id="privacy">
-      <div class="section-head">
-        <div class="section-kicker">Safety &amp; Privacy</div>
-        <h2>Your data is worth far more than they want you to realize</h2>
-        <p>Streaming giants don't just charge you rent to listen to music — they harvest your habits, profile you, and bleed both listeners and artists dry. Lucense is built from the ground up so your data never becomes a corporate asset.</p>
-      </div>
-      <div class="grid-2">
-        <article class="glass card">
-          <span class="card-tag">Zero Telemetry</span>
-          <h3>No Accounts. No Trackers. No Data Selling.</h3>
-          <p>Lucense contains zero analytics SDKs, zero ad networks, zero crash-dump spyware, and zero sign-up walls. We do not collect your listening history, device identifiers, or personal files — and <strong>data selling will never be included</strong> in Lucense.</p>
-        </article>
-        <article class="glass card">
-          <span class="card-tag">Local-First Architecture</span>
-          <h3>Offline by Default, Transparent When Online</h3>
-          <p>Your music stays in your own folders and plays completely offline. AI stem separation runs 100% locally. Network calls only happen when you explicitly ask for lyrics, covers, Discover previews, Shazam peak lookup (raw audio never leaves your device), or <code>yt-dlp</code> downloads.</p>
-        </article>
-        <article class="glass card">
-          <span class="card-tag">Direct Peer Sync</span>
-          <h3>Private Wi-Fi LAN Sync &amp; Listening Party</h3>
-          <p>Syncing playlists, favourites, ratings, and play counts between PC and Android — or hosting a synchronized Listening Party — runs strictly on your local network with zero third-party cloud servers.</p>
-        </article>
-        <article class="glass card">
-          <span class="card-tag">Verifiable Builds</span>
-          <h3>100% Open Source &amp; SHA-256 Verified</h3>
-          <p>Every line of Lucense is public under the MIT License on GitHub. Releases are built via GitHub Actions with published <code>SHA256SUMS</code> files, desktop delta updates, and resumable Android APK checksum + signing-certificate verification.</p>
-        </article>
-      </div>
-    </section>
-
-    <!-- Manifesto & Solo Developer Story -->
-    <section id="manifesto">
-      <div class="glass manifesto-box">
-        <div class="section-kicker">Behind Lucense · Manifesto</div>
-        <blockquote class="manifesto-quote">
-          “Music and art are a human right that no corporation, platform, border, or economy can take away from users.”
-        </blockquote>
-        <div class="manifesto-grid">
-          <div class="manifesto-copy">
-            <p>
-              Lucense isn't backed by venture capital, a corporate board, or a monetization team. It is built and maintained by a <strong>solo 18-year-old Persian developer</strong> (Ethan Lucent) with <strong>no formal academic tech education</strong> — self-taught, coding late into the night, and paying for development costs <strong>out of his own pocket</strong>.
-            </p>
-            <p>
-              This project is my direct attempt to <strong>fuck over the corpos</strong> who try to suck both listeners and artists dry. Subscriptions like Spotify, Apple Music, and SoundCloud aren't just predatory — in countries like <strong>Iran</strong>, they are downright unaffordable or completely unusable due to sanctions, payment blocks, and geo-restrictions.
-            </p>
-            <p>
-              <strong>Politics and economic factors should never limit who gets to listen to music.</strong> Lucense is <strong>completely free</strong>, open source, and built for the people who actually care about music and art. No paywalls. No locked features. No selling your data. Ever.
-            </p>
-          </div>
-          <ul class="pledge-list" aria-label="Lucense core commitments">
-            <li><span>01</span> <strong>100% Free Forever:</strong> Every feature is unlocked for everyone with zero subscriptions or paywalls.</li>
-            <li><span>02</span> <strong>Zero Data Selling:</strong> Your data is far more valuable than corpos admit — we never collect, track, or sell it.</li>
-            <li><span>03</span> <strong>No Borders or Gatekeepers:</strong> Politics, sanctions, and regional economies should never lock you out of music.</li>
-            <li><span>04</span> <strong>Solo &amp; Independent:</strong> Built by one self-taught 18-year-old Persian developer funding costs out of pocket.</li>
-            <li><span>05</span> <strong>True Ownership:</strong> Local files, open formats, and MIT-licensed code that no platform can revoke.</li>
-          </ul>
+    <section class="section" id="compare">
+      <div class="container">
+        <div class="section-head">
+          <h2>How Lucense compares</h2>
+          <p>Modern convenience paired with the audio quality, speed, and ownership of a local-first player.</p>
+        </div>
+        <div class="table-box">
+          <table class="compare">
+            <thead>
+              <tr>
+                <th>Capability</th>
+                <th class="col-lucense">Lucense</th>
+                <th>Paid Streaming Apps</th>
+                <th>Legacy Local Players</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Price &amp; ads</td>
+                <td class="col-lucense"><span class="mark-yes">✓</span>100% free, no ads, MIT</td>
+                <td><span class="mark-no">−</span>Subscription or ads</td>
+                <td><span class="mark-yes">✓</span>Usually free</td>
+              </tr>
+              <tr>
+                <td>Offline FLAC ownership</td>
+                <td class="col-lucense"><span class="mark-yes">✓</span>Your local files</td>
+                <td><span class="mark-no">−</span>DRM-locked rentals</td>
+                <td><span class="mark-yes">✓</span>Local files</td>
+              </tr>
+              <tr>
+                <td>Offline AI vocal remover / 6-stem</td>
+                <td class="col-lucense"><span class="mark-yes">✓</span>Built-in (CUDA / CoreML / CPU)</td>
+                <td><span class="mark-no">−</span>Not available</td>
+                <td><span class="mark-no">−</span>External tools</td>
+              </tr>
+              <tr>
+                <td>Live Slowed + Reverb, AutoEQ &amp; DSP</td>
+                <td class="col-lucense"><span class="mark-yes">✓</span>WSOLA + Kaiser-sinc + 10-band EQ</td>
+                <td><span class="mark-no">−</span>Basic EQ only</td>
+                <td><span class="mark-mid">~</span>Manual setup</td>
+              </tr>
+              <tr>
+                <td>Synced lyrics, translation &amp; Shazam ID</td>
+                <td class="col-lucense"><span class="mark-yes">✓</span>Built-in, zero API keys</td>
+                <td><span class="mark-mid">~</span>Often paywalled</td>
+                <td><span class="mark-no">−</span>Third-party plugins</td>
+              </tr>
+              <tr>
+                <td><code>yt-dlp</code> downloads &amp; playlist import</td>
+                <td class="col-lucense"><span class="mark-yes">✓</span>Bundled out of the box</td>
+                <td><span class="mark-no">−</span>Not allowed</td>
+                <td><span class="mark-no">−</span>External CLI</td>
+              </tr>
+              <tr>
+                <td>Cross-platform + LAN Sync &amp; Party</td>
+                <td class="col-lucense"><span class="mark-yes">✓</span>Win · macOS · Linux · Android</td>
+                <td><span class="mark-mid">~</span>Cloud-only sync</td>
+                <td><span class="mark-no">−</span>Single OS, no sync</td>
+              </tr>
+              <tr>
+                <td>Privacy &amp; telemetry</td>
+                <td class="col-lucense"><span class="mark-yes">✓</span>Zero telemetry, zero accounts</td>
+                <td><span class="mark-no">−</span>Tracking &amp; profiling</td>
+                <td><span class="mark-yes">✓</span>Usually private</td>
+              </tr>
+            </tbody>
+          </table>
         </div>
       </div>
     </section>
 
-    <!-- Download & Platforms -->
-    <section id="download">
-      <div class="section-head">
-        <div class="section-kicker">Download</div>
-        <h2>Install Lucense on Windows, macOS, Linux, or Android</h2>
-        <p>Desktop builds bundle the Java runtime, <code>yt-dlp</code>, <code>ffmpeg</code>, <code>qjs</code>, and <code>spotdl</code> so everything works out of the box.</p>
-      </div>
-      <div class="grid-4">
-        <article class="glass platform-card" id="card-windows">
-          <div class="platform-top">
-            <span class="card-tag" style="margin:0">Windows 10 / 11</span>
-            <span class="rec-badge">Your OS</span>
-          </div>
-          <h3>Windows Desktop</h3>
-          <ul>
-            <li><code>Setup.exe</code>, <code>.msi</code>, and portable <code>.zip</code></li>
-            <li>1-click CUDA 12.9 + cuDNN 9.29 GPU stems</li>
-            <li>WinRT SMTC controls &amp; delta updates</li>
-          </ul>
-          <a class="btn btn-primary" id="dl-windows" href="https://github.com/Ethan-Lucent/Lucense/releases/latest">Download Windows</a>
-          <a class="platform-sublink" href="https://github.com/Ethan-Lucent/Lucense/releases/latest">View checksums &amp; MSI</a>
-        </article>
-        <article class="glass platform-card" id="card-macos">
-          <div class="platform-top">
-            <span class="card-tag" style="margin:0">macOS 12+</span>
-            <span class="rec-badge">Your OS</span>
-          </div>
-          <h3>macOS Desktop</h3>
-          <ul>
-            <li>Apple Silicon (<code>arm64</code>) &amp; Intel (<code>x64</code>) <code>.dmg</code></li>
-            <li>Native Now Playing bridge &amp; CoreML stems</li>
-            <li>Full native window &amp; bundled tools</li>
-          </ul>
-          <a class="btn btn-primary" id="dl-macos-arm64" href="https://github.com/Ethan-Lucent/Lucense/releases/latest">Apple Silicon (.dmg)</a>
-          <a class="platform-sublink" id="dl-macos-x64" href="https://github.com/Ethan-Lucent/Lucense/releases/latest">Intel Mac (x64 .dmg)</a>
-        </article>
-        <article class="glass platform-card" id="card-linux">
-          <div class="platform-top">
-            <span class="card-tag" style="margin:0">Linux x64</span>
-            <span class="rec-badge">Your OS</span>
-          </div>
-          <h3>Linux Desktop</h3>
-          <ul>
-            <li><code>.deb</code>, <code>.rpm</code>, Arch <code>.pkg.tar.zst</code>, <code>.tar.gz</code></li>
-            <li>PipeWire 48 kHz matching &amp; MPRIS tray</li>
-            <li>CUDA/ROCm stems &amp; 1:1 DPI scaling</li>
-          </ul>
-          <a class="btn btn-primary" id="dl-linux" href="https://github.com/Ethan-Lucent/Lucense/releases/latest">Download Linux</a>
-          <a class="platform-sublink" href="https://github.com/Ethan-Lucent/Lucense/releases/latest">Arch / RPM / Portable</a>
-        </article>
-        <article class="glass platform-card" id="card-android">
-          <div class="platform-top">
-            <span class="card-tag" style="margin:0">Android 7.0+</span>
-            <span class="rec-badge">Your OS</span>
-          </div>
-          <h3>Android App</h3>
-          <ul>
-            <li>Pick <code>arm64-v8a</code> (~70 MB) for modern phones</li>
-            <li>Resumable SHA-256 verified self-updater</li>
-            <li>AI stems, LAN Sync, Listening Party &amp; Auto</li>
-          </ul>
-          <a class="btn btn-secondary" id="dl-android" href="https://github.com/Ethan-Lucent/Lucense/releases/latest">Download arm64 APK</a>
-          <a class="platform-sublink" href="https://github.com/Ethan-Lucent/Lucense/releases/latest">armeabi-v7a · x86_64 · universal</a>
-        </article>
+    <!-- Download -->
+    <section class="section" id="download">
+      <div class="container">
+        <div class="section-head">
+          <h2>Download Lucense</h2>
+          <p>Desktop releases bundle the Java runtime, <code>yt-dlp</code>, <code>ffmpeg</code>, <code>qjs</code>, and <code>spotdl</code> so everything runs out of the box.</p>
+        </div>
+        <div class="dl-grid">
+          <article class="dl-card" id="card-windows">
+            <div class="dl-top">
+              <svg class="dl-os-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 5.5 10.5 4.4v7.1H3V5.5Zm8.5-1.2L21 3v8.5h-9.5V4.3ZM3 12.5h7.5v7.1L3 18.5v-6Zm8.5 0H21V21l-9.5-1.3v-7.2Z"/></svg>
+              <span class="os-badge">Detected</span>
+            </div>
+            <h3>Windows</h3>
+            <div class="dl-req">Windows 10 / 11 · x64</div>
+            <ul>
+              <li><code>Setup.exe</code>, <code>.msi</code>, portable <code>.zip</code></li>
+              <li>1-click CUDA 12.9 + cuDNN 9.29 stems</li>
+              <li>WinRT SMTC &amp; delta updates</li>
+            </ul>
+            <a class="btn btn-primary btn-sm" id="dl-windows" href="https://github.com/Ethan-Lucent/Lucense/releases/latest">Download Setup.exe</a>
+            <a class="dl-alt" href="https://github.com/Ethan-Lucent/Lucense/releases/latest">MSI · Portable · SHA256SUMS</a>
+          </article>
+
+          <article class="dl-card" id="card-macos">
+            <div class="dl-top">
+              <svg class="dl-os-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16.365 1.43c0 1.14-.493 2.27-1.177 3.08-.744.9-1.99 1.57-2.987 1.57-.12 0-.23-.02-.3-.03-.01-.06-.04-.22-.04-.39 0-1.15.572-2.27 1.206-2.98.804-.94 2.142-1.64 3.248-1.68.03.13.05.28.05.43Zm4.565 15.71c-.03.07-.463 1.58-1.518 3.12-.945 1.34-1.94 2.71-3.43 2.71-1.517 0-1.9-.88-3.63-.88-1.698 0-2.302.91-3.67.91-1.377 0-2.332-1.26-3.428-2.8-1.287-1.82-2.323-4.63-2.323-7.28 0-4.28 2.797-6.55 5.552-6.55 1.448 0 2.675.95 3.6.95.865 0 2.222-1.01 3.902-1.01.613 0 2.886.06 4.374 2.19-.13.09-2.383 1.37-2.383 4.19 0 3.26 2.854 4.42 2.955 4.45Z"/></svg>
+              <span class="os-badge">Detected</span>
+            </div>
+            <h3>macOS</h3>
+            <div class="dl-req">macOS 12+ · Apple Silicon &amp; Intel</div>
+            <ul>
+              <li>Native <code>arm64</code> &amp; <code>x64</code> <code>.dmg</code> / <code>.zip</code></li>
+              <li>Now Playing bridge &amp; CoreML stems</li>
+              <li>Bundled runtime &amp; CLI tools</li>
+            </ul>
+            <a class="btn btn-primary btn-sm" id="dl-macos-arm64" href="https://github.com/Ethan-Lucent/Lucense/releases/latest">Apple Silicon (.dmg)</a>
+            <a class="dl-alt" id="dl-macos-x64" href="https://github.com/Ethan-Lucent/Lucense/releases/latest">Intel Mac (x64 .dmg)</a>
+          </article>
+
+          <article class="dl-card" id="card-linux">
+            <div class="dl-top">
+              <svg class="dl-os-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+              <span class="os-badge">Detected</span>
+            </div>
+            <h3>Linux</h3>
+            <div class="dl-req">x64 · Arch · Debian · Fedora</div>
+            <ul>
+              <li><code>.deb</code>, <code>.rpm</code>, <code>.pkg.tar.zst</code>, <code>.tar.gz</code></li>
+              <li>PipeWire 48 kHz &amp; MPRIS tray</li>
+              <li>CUDA/ROCm stems &amp; 1:1 DPI</li>
+            </ul>
+            <a class="btn btn-primary btn-sm" id="dl-linux" href="https://github.com/Ethan-Lucent/Lucense/releases/latest">Download .deb</a>
+            <a class="dl-alt" href="https://github.com/Ethan-Lucent/Lucense/releases/latest">Arch · RPM · Portable</a>
+          </article>
+
+          <article class="dl-card" id="card-android">
+            <div class="dl-top">
+              <svg class="dl-os-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+              <span class="os-badge">Detected</span>
+            </div>
+            <h3>Android</h3>
+            <div class="dl-req">Android 7.0+ · API 24+</div>
+            <ul>
+              <li>Use <code>arm64-v8a</code> (~70 MB) on most phones</li>
+              <li>Resumable SHA-256 self-updater</li>
+              <li>AI stems, LAN Sync &amp; Android Auto</li>
+            </ul>
+            <a class="btn btn-secondary btn-sm" id="dl-android" href="https://github.com/Ethan-Lucent/Lucense/releases/latest">Download arm64 APK</a>
+            <a class="dl-alt" href="https://github.com/Ethan-Lucent/Lucense/releases/latest">armeabi-v7a · x86_64 · universal</a>
+          </article>
+        </div>
       </div>
     </section>
 
-    <!-- Architecture / Kotlin Multiplatform -->
-    <section id="architecture">
-      <div class="glass arch-box">
+    <!-- Privacy -->
+    <section class="section" id="privacy">
+      <div class="container">
+        <div class="section-head">
+          <h2>Privacy &amp; security by design</h2>
+          <p>Your listening habits shouldn't be harvested, profiled, or monetized. Lucense keeps your library local and only contacts the network when you explicitly ask it to.</p>
+        </div>
+        <div class="bento-2">
+          <article class="bento-cell">
+            <span class="idx-num">01 / ZERO TELEMETRY</span>
+            <h3>No accounts, no trackers, no data selling</h3>
+            <p>Lucense contains zero analytics SDKs, zero ad networks, zero crash-dump spyware, and zero sign-up walls. We do not collect listening history, device identifiers, or personal files — and data selling will never be included in Lucense.</p>
+          </article>
+          <article class="bento-cell">
+            <span class="idx-num">02 / LOCAL-FIRST</span>
+            <h3>Offline by default, transparent when online</h3>
+            <p>Your music stays in your own folders and plays completely offline. AI stem separation runs 100% locally. Network requests only happen for lyrics, covers, Discover previews, Shazam peak lookup (never raw audio), or <code>yt-dlp</code> downloads.</p>
+          </article>
+          <article class="bento-cell">
+            <span class="idx-num">03 / PEER-TO-PEER</span>
+            <h3>Private Wi-Fi LAN Sync &amp; Listening Party</h3>
+            <p>Syncing playlists, favourites, ratings, and play counts between PC and Android — or hosting a synchronized Listening Party — runs strictly on your local network using a temporary PIN, with zero cloud servers.</p>
+          </article>
+          <article class="bento-cell">
+            <span class="idx-num">04 / VERIFIABLE</span>
+            <h3>MIT open source &amp; SHA-256 verified builds</h3>
+            <p>Every line of source code is public on GitHub. Releases are compiled via GitHub Actions with published <code>SHA256SUMS</code> files, desktop delta updates, and resumable Android APK checksum + signing-certificate verification.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Manifesto -->
+    <section class="section" id="manifesto">
+      <div class="container">
+        <div class="manifesto">
+          <span class="meta-kicker">Manifesto · Independent Project</span>
+          <blockquote class="manifesto-quote">
+            “Music and art are a human right that no corporation, platform, border, or economy can take away from users.”
+          </blockquote>
+          <div class="manifesto-grid">
+            <div class="manifesto-copy">
+              <p>
+                Lucense isn't backed by venture capital, a corporate board, or a monetization team. It is built and maintained by a <strong>solo 18-year-old Persian developer</strong> (Ethan Lucent) with <strong>no formal academic tech education</strong> — self-taught, coding late into the night, and paying for development costs <strong>out of his own pocket</strong>.
+              </p>
+              <p>
+                This project is my direct attempt to <strong>fuck over the corpos</strong> who try to suck both listeners and artists dry. Subscriptions like Spotify, Apple Music, and SoundCloud aren't just predatory — in countries like <strong>Iran</strong>, they are downright unaffordable or completely unusable due to sanctions, payment blocks, and geo-restrictions.
+              </p>
+              <p>
+                <strong>Politics and economic factors should never limit who gets to listen to music.</strong> Lucense is <strong>completely free</strong>, open source, and built for the people who actually care about music and art. No paywalls. No locked features. No selling your data. Ever.
+              </p>
+            </div>
+            <ul class="commitments" aria-label="Lucense core commitments">
+              <li><span class="num">01</span><span><strong>100% Free Forever</strong> — Every feature unlocked with zero subscriptions or paywalls.</span></li>
+              <li><span class="num">02</span><span><strong>Zero Data Selling</strong> — Your data is far more valuable than corpos admit; we never track or sell it.</span></li>
+              <li><span class="num">03</span><span><strong>No Borders or Gatekeepers</strong> — Politics, sanctions, and regional economies should never lock you out of music.</span></li>
+              <li><span class="num">04</span><span><strong>Solo &amp; Independent</strong> — Built by one self-taught 18-year-old Persian developer funding costs out of pocket.</span></li>
+              <li><span class="num">05</span><span><strong>True Ownership</strong> — Local files, open formats, and MIT-licensed code no platform can revoke.</span></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Architecture -->
+    <section class="section" id="architecture">
+      <div class="container arch-grid">
         <div>
-          <div class="section-kicker">Architecture</div>
-          <h2>One Kotlin core across every platform</h2>
-          <p style="color: var(--muted); margin-bottom: 14px;">
-            Built with <strong>Kotlin</strong> and <strong>Compose Multiplatform</strong> (Skiko on Windows, macOS &amp; Linux; Jetpack Compose + Media3 on Android), Lucense keeps its search grammar, Shazam fingerprinting, metadata ranker, LRC parser, AI stem specs, DSP presets, and updater verification in a single shared module.
-          </p>
-          <p style="color: var(--muted);">
-            Explore the source code, measured colour palettes, and updater design:
-            <a href="https://github.com/Ethan-Lucent/Lucense#readme" style="color: var(--cyan);">README</a> ·
-            <a href="https://github.com/Ethan-Lucent/Lucense/blob/master/docs/THEMES.md" style="color: var(--cyan);">Theme Palette Docs</a> ·
-            <a href="https://github.com/Ethan-Lucent/Lucense/blob/master/docs/UPDATES.md" style="color: var(--cyan);">Updater Docs</a>.
-          </p>
+          <div class="section-head" style="margin-bottom:0">
+            <h2>One Kotlin core across every platform</h2>
+            <p>Lucense keeps search grammar, Shazam fingerprinting, metadata ranking, LRC parsing, AI stem specs, DSP presets, and update verification in a single pure-JVM module so desktop and Android stay consistent by construction.</p>
+          </div>
+          <div class="arch-links">
+            <a href="https://github.com/Ethan-Lucent/Lucense#readme">README</a>
+            <a href="https://github.com/Ethan-Lucent/Lucense/blob/master/docs/THEMES.md">Theme Palettes</a>
+            <a href="https://github.com/Ethan-Lucent/Lucense/blob/master/docs/UPDATES.md">Updater Design</a>
+            <a href="https://github.com/Ethan-Lucent/Lucense/blob/master/CONTRIBUTING.md">Contributing</a>
+          </div>
         </div>
-        <pre class="code-block"><code><span class="hl">shared/</span>    Pure JVM Kotlin core
-           providers · Shazam peaks · ranker
-           search grammar · LRC · stem specs
+        <pre class="arch-code"><code><span class="mod">shared/</span>     Pure JVM Kotlin core
+            providers · Shazam peaks · ranker
+            search grammar · LRC · stem specs
 
-<span class="hl">desktop/</span>   Windows, macOS &amp; Linux app
-           Compose Multiplatform (Skiko)
-           ONNX stems · SMTC · MPRIS · CoreAudio
+<span class="mod">desktop/</span>    Windows, macOS &amp; Linux
+            Compose Multiplatform (Skiko)
+            ONNX stems · SMTC · MPRIS · CoreAudio
 
-<span class="hl">app/</span>       Android app
-           Jetpack Compose · Media3 · Room
-           ONNX stems · Auto · LAN Sync · Party
+<span class="mod">app/</span>        Android 7.0+
+            Jetpack Compose · Media3 · Room
+            ONNX stems · Auto · LAN Sync · Party
 
-<span class="hl">installer/</span> Custom Windows Setup.exe wrapper</code></pre>
+<span class="mod">installer/</span>  Custom Windows Setup.exe wrapper</code></pre>
       </div>
     </section>
 
     <!-- FAQ -->
-    <section id="faq">
-      <div class="section-head">
-        <div class="section-kicker">FAQ</div>
-        <h2>Common questions</h2>
-      </div>
-      <div class="faq-list">
-        <details class="glass" open>
-          <summary>Is Lucense completely free and open source?</summary>
-          <p>Yes. Lucense is 100% free, MIT-licensed open-source software built by a solo 18-year-old Persian developer with no formal academic tech education, funded out of pocket. There are no paywalls, accounts, telemetry servers, required API keys, or data selling — ever.</p>
-        </details>
-        <details class="glass">
-          <summary>What platforms does Lucense support and which Android APK should I download?</summary>
-          <p>Lucense supports <strong>Windows 10/11</strong> (<code>Setup.exe</code>, <code>.msi</code>, portable <code>.zip</code>), <strong>macOS</strong> (Apple Silicon <code>arm64</code> &amp; Intel <code>x64</code> <code>.dmg</code>/<code>.zip</code>), <strong>Linux</strong> (<code>.deb</code>, <code>.rpm</code>, Arch <code>.pkg.tar.zst</code>, portable <code>.tar.gz</code>), and <strong>Android 7.0+</strong> signed APKs. For almost all modern phones, download <strong><code>lucense-arm64-v8a-release.apk</code> (~70 MB)</strong> rather than the 252 MB universal APK.</p>
-        </details>
-        <details class="glass">
-          <summary>Does Lucense include a free offline AI vocal remover and stem splitter?</summary>
-          <p>Yes. Lucense separates Vocals, Drums, Bass, Guitar, Piano, and Other 100% locally via ONNX Runtime — including bundled fast <strong>SCNet Base</strong>, 5.8 ms live CPU <strong>StemgenRT</strong>, <strong>MDX-Net Inst HQ4</strong>, <strong>BS-RoFormer-SW</strong> 6-stem, and optional <strong>HTDemucs 6s</strong>. GPU acceleration works via 1-click CUDA 12.9 + cuDNN 9.29 auto-install on Windows, CUDA/ROCm on Linux, and CoreML on Apple Silicon.</p>
-        </details>
-        <details class="glass">
-          <summary>Can Lucense play lossless FLAC with gapless playback, ReplayGain, AutoEQ, and Slowed + Reverb?</summary>
-          <p>Yes. Lucense handles FLAC, Opus, MP3, M4A, OGG, and WAV with gapless playback, crossfade, ReplayGain / Opus R128 loudness levelling, a 10-band EQ with AutoEQ headphone profiles, simultaneous sample-locked multi-device output, and real-time WSOLA + Kaiser-sinc speed/pitch DSP for Slowed + Reverb and Nightcore.</p>
-        </details>
-        <details class="glass">
-          <summary>How do synced lyrics, translation, Shazam identification, and yt-dlp playlist downloads work?</summary>
-          <p>Lucense fetches synced LRC lyrics from LRCLIB, KuGou, NetEase, Genius, QQ Music, and optional Musixmatch with per-song offset and locally cached inline translation. Shazam acoustic identification computes peaks locally so raw audio never leaves your device. Built-in <code>yt-dlp</code> and <code>spotdl</code> import Spotify, Apple Music, YouTube, and SoundCloud playlists and download tagged audio with SponsorBlock cuts.</p>
-        </details>
-        <details class="glass">
-          <summary>How do Wi-Fi LAN Sync and Listening Party work without cloud accounts?</summary>
-          <p><strong>LAN Sync</strong> starts a temporary 6-digit PIN server strictly on your local Wi-Fi network so your phone and desktop sync playlists, favourites, ratings, and play counts directly with no cloud account. <strong>Listening Party</strong> synchronizes live playback across devices on your local network.</p>
-        </details>
-        <details class="glass">
-          <summary>How does Lucense handle privacy and offline playback?</summary>
-          <p>Lucense is strictly local-first: your library stays in your own folders and plays completely offline. Network requests only happen when you explicitly use lyrics lookup, cover lookup, Shazam peak identification, Discover, or downloads. Data selling will never be part of Lucense.</p>
-        </details>
-        <details class="glass">
-          <summary>Why do Windows SmartScreen or macOS Gatekeeper show a warning on installers?</summary>
-          <p>Desktop release installers are built transparently via GitHub Actions with published SHA-256 checksums, but are not yet Authenticode or Apple-notarized (paid certificates are costly for an independent solo developer). On Windows SmartScreen, choose <strong>More info → Run anyway</strong>. On macOS, run <code>xattr -cr /Applications/Lucense.app</code> or right-click → <strong>Open</strong>. Android APKs are signed with Lucense's pinned 4096-bit RSA release keystore.</p>
-        </details>
+    <section class="section" id="faq">
+      <div class="container">
+        <div class="section-head">
+          <h2>Frequently asked questions</h2>
+        </div>
+        <div class="faq-list">
+          <details class="faq-item" open>
+            <summary>Is Lucense completely free and open source?</summary>
+            <p>Yes. Lucense is 100% free, MIT-licensed open-source software built by a solo 18-year-old Persian developer with no formal academic tech education, funded out of pocket. There are no paywalls, accounts, telemetry servers, required API keys, or data selling — ever.</p>
+          </details>
+          <details class="faq-item">
+            <summary>What platforms does Lucense support and which Android APK should I download?</summary>
+            <p>Lucense supports <strong>Windows 10/11</strong> (<code>Setup.exe</code>, <code>.msi</code>, portable <code>.zip</code>), <strong>macOS</strong> (Apple Silicon <code>arm64</code> &amp; Intel <code>x64</code> <code>.dmg</code>/<code>.zip</code>), <strong>Linux</strong> (<code>.deb</code>, <code>.rpm</code>, Arch <code>.pkg.tar.zst</code>, portable <code>.tar.gz</code>), and <strong>Android 7.0+</strong> signed APKs. For almost all modern phones, download <strong><code>lucense-arm64-v8a-release.apk</code> (~70 MB)</strong> rather than the 252 MB universal APK.</p>
+          </details>
+          <details class="faq-item">
+            <summary>Does Lucense include a free offline AI vocal remover and stem splitter?</summary>
+            <p>Yes. Lucense separates Vocals, Drums, Bass, Guitar, Piano, and Other 100% locally via ONNX Runtime — including bundled fast <strong>SCNet Base</strong>, 5.8 ms live CPU <strong>StemgenRT</strong>, <strong>MDX-Net Inst HQ4</strong>, <strong>BS-RoFormer-SW</strong> 6-stem, and optional <strong>HTDemucs 6s</strong>. GPU acceleration works via 1-click CUDA 12.9 + cuDNN 9.29 auto-install on Windows, CUDA/ROCm on Linux, and CoreML on Apple Silicon.</p>
+          </details>
+          <details class="faq-item">
+            <summary>Can Lucense play lossless FLAC with gapless playback, ReplayGain, AutoEQ, and Slowed + Reverb?</summary>
+            <p>Yes. Lucense handles FLAC, Opus, MP3, M4A, OGG, and WAV with gapless playback, crossfade, ReplayGain / Opus R128 loudness levelling, a 10-band EQ with AutoEQ headphone profiles, simultaneous sample-locked multi-device output, and real-time WSOLA + Kaiser-sinc speed/pitch DSP for Slowed + Reverb and Nightcore.</p>
+          </details>
+          <details class="faq-item">
+            <summary>How do synced lyrics, translation, Shazam identification, and yt-dlp playlist downloads work?</summary>
+            <p>Lucense fetches synced LRC lyrics from LRCLIB, KuGou, NetEase, Genius, QQ Music, and optional Musixmatch with per-song offset and locally cached inline translation. Shazam acoustic identification computes peaks locally so raw audio never leaves your device. Built-in <code>yt-dlp</code> and <code>spotdl</code> import Spotify, Apple Music, YouTube, and SoundCloud playlists and download tagged audio with SponsorBlock cuts.</p>
+          </details>
+          <details class="faq-item">
+            <summary>How do Wi-Fi LAN Sync and Listening Party work without cloud accounts?</summary>
+            <p><strong>LAN Sync</strong> starts a temporary 6-digit PIN server strictly on your local Wi-Fi network so your phone and desktop sync playlists, favourites, ratings, and play counts directly with no cloud account. <strong>Listening Party</strong> synchronizes live playback across devices on your local network.</p>
+          </details>
+          <details class="faq-item">
+            <summary>How does Lucense handle privacy and offline playback?</summary>
+            <p>Lucense is strictly local-first: your library stays in your own folders and plays completely offline. Network requests only happen when you explicitly use lyrics lookup, cover lookup, Shazam peak identification, Discover, or downloads. Data selling will never be part of Lucense.</p>
+          </details>
+          <details class="faq-item">
+            <summary>Why do Windows SmartScreen or macOS Gatekeeper show a warning on installers?</summary>
+            <p>Desktop release installers are built transparently via GitHub Actions with published SHA-256 checksums, but are not yet Authenticode or Apple-notarized (paid certificates are costly for an independent solo developer). On Windows SmartScreen, choose <strong>More info → Run anyway</strong>. On macOS, run <code>xattr -cr /Applications/Lucense.app</code> or right-click → <strong>Open</strong>. Android APKs are signed with Lucense's pinned 4096-bit RSA release keystore.</p>
+          </details>
+        </div>
       </div>
     </section>
   </main>
 
   <footer>
     <div class="container footer-inner">
-      <div>© 2026 <strong>Lucense</strong> by <a href="https://github.com/Ethan-Lucent" style="color: var(--text); text-decoration: none;">Ethan Lucent</a> · MIT License · Music &amp; Art Belong to Everyone</div>
+      <div>© 2026 <strong>Lucense</strong> by <a href="https://github.com/Ethan-Lucent" style="color:var(--text);text-decoration:none">Ethan Lucent</a> · MIT License</div>
       <div class="footer-links">
-        <a href="https://github.com/Ethan-Lucent/Lucense">GitHub Repository</a>
+        <a href="https://github.com/Ethan-Lucent/Lucense">GitHub</a>
         <a href="https://github.com/Ethan-Lucent/Lucense/releases/latest">Releases</a>
         <a href="https://github.com/Ethan-Lucent/Lucense/blob/master/docs/THEMES.md">Themes</a>
         <a href="https://github.com/Ethan-Lucent/Lucense/blob/master/docs/UPDATES.md">Updates</a>
@@ -1235,51 +1757,118 @@
   </footer>
 
   <script>
-    // Interactive Liquid Glass theme accent switcher in the hero preview
-    document.querySelectorAll('.swatch').forEach(btn => {
-      btn.addEventListener('click', () => {
-        document.querySelectorAll('.swatch').forEach(b => b.classList.remove('selected'));
-        btn.classList.add('selected');
-        const root = document.documentElement;
-        root.style.setProperty('--accent', btn.dataset.accent);
-        root.style.setProperty('--accent-deep', btn.dataset.deep);
-        root.style.setProperty('--cyan', btn.dataset.cyan);
-        const label = document.getElementById('preview-theme-label');
-        if (label) label.textContent = btn.dataset.name + ' · Hybrid Liquid Glass';
+    // Dark / Light site theme toggle
+    const themeBtn = document.getElementById('theme-toggle');
+    if (themeBtn) {
+      themeBtn.addEventListener('click', () => {
+        const next = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+        document.documentElement.setAttribute('data-theme', next);
+        const meta = document.getElementById('meta-theme-color');
+        if (meta) meta.setAttribute('content', next === 'light' ? '#ffffff' : '#09090b');
+        try { localStorage.setItem('lucense-site-theme', next); } catch (e) {}
+      });
+    }
+
+    // Real Lucense theme family switcher inside the desktop app showcase
+    const appFrame = document.getElementById('app-frame');
+    document.querySelectorAll('.theme-tab').forEach(tab => {
+      tab.addEventListener('click', () => {
+        document.querySelectorAll('.theme-tab').forEach(t => t.classList.remove('active'));
+        tab.classList.add('active');
+        if (appFrame) appFrame.setAttribute('data-app-theme', tab.dataset.themeId);
       });
     });
 
-    // Interactive DSP & AI stem chips in the hero preview
-    document.querySelectorAll('.dsp-chips .chip').forEach(chip => {
-      chip.addEventListener('click', () => {
-        chip.classList.toggle('active');
-        const sub = document.getElementById('preview-track-sub');
-        if (sub) {
-          const active = Array.from(document.querySelectorAll('.dsp-chips .chip.active')).length;
-          sub.textContent = active > 0
-            ? (chip.classList.contains('active') ? chip.dataset.status : active + ' live modules active · 48 kHz FLAC')
-            : 'Bit-perfect bypass · 48 kHz FLAC';
+    // Clickable track rows inside the showcase
+    const npTitle = document.getElementById('np-title');
+    const npSub = document.getElementById('np-sub');
+    let baseMeta = 'FLAC 48 kHz · ReplayGain -14.0 LUFS · 0 clips';
+    function updateTransportMeta() {
+      if (!npSub) return;
+      const activeDsp = Array.from(document.querySelectorAll('.dsp-toggle.on')).map(el => el.dataset.dsp);
+      npSub.textContent = activeDsp.length ? baseMeta + ' · ' + activeDsp.join(' · ') : baseMeta;
+    }
+    document.querySelectorAll('.track-table tbody tr').forEach(row => {
+      row.addEventListener('click', () => {
+        document.querySelectorAll('.track-table tbody tr').forEach(r => r.classList.remove('playing'));
+        row.classList.add('playing');
+        if (npTitle) npTitle.textContent = row.dataset.title + ' — ' + row.dataset.artist;
+        baseMeta = row.dataset.meta || baseMeta;
+        updateTransportMeta();
+      });
+    });
+
+    // AI Stem mute toggles & quick presets
+    const stemRows = Array.from(document.querySelectorAll('.stem-row'));
+    const stemEngineLabel = document.getElementById('stem-engine-label');
+    function setStemState(name, on) {
+      const row = stemRows.find(r => r.dataset.stem === name);
+      if (!row) return;
+      row.classList.toggle('muted', !on);
+      const pct = row.querySelector('.stem-pct');
+      if (pct) pct.textContent = on ? (name === 'vocals' ? '100' : name === 'drums' ? '92' : name === 'bass' ? '88' : '95') : '0';
+    }
+    stemRows.forEach(row => {
+      row.addEventListener('click', () => {
+        const nextOn = row.classList.contains('muted');
+        setStemState(row.dataset.stem, nextOn);
+        document.querySelectorAll('.mini-btn').forEach(b => b.classList.remove('active'));
+        if (stemEngineLabel) stemEngineLabel.textContent = 'Custom Mix';
+      });
+    });
+    document.querySelectorAll('.mini-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.mini-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        const p = btn.dataset.preset;
+        if (p === 'full') {
+          ['vocals', 'drums', 'bass', 'other'].forEach(s => setStemState(s, true));
+          if (stemEngineLabel) stemEngineLabel.textContent = 'ONNX · Local';
+        } else if (p === 'inst') {
+          setStemState('vocals', false);
+          ['drums', 'bass', 'other'].forEach(s => setStemState(s, true));
+          if (stemEngineLabel) stemEngineLabel.textContent = 'Instrumental';
+        } else {
+          setStemState('vocals', true);
+          ['drums', 'bass', 'other'].forEach(s => setStemState(s, false));
+          if (stemEngineLabel) stemEngineLabel.textContent = 'Vocals Only';
         }
       });
     });
 
-    // Subtle OS detection highlight on the Download cards
+    // DSP toggles inside the showcase
+    document.querySelectorAll('.dsp-toggle').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const on = btn.classList.toggle('on');
+        const badge = btn.querySelector('span:last-child');
+        if (badge) {
+          if (btn.dataset.dsp.startsWith('Slowed')) badge.textContent = on ? '0.85×' : 'OFF';
+          else badge.textContent = on ? 'ON' : 'OFF';
+        }
+        updateTransportMeta();
+      });
+    });
+
+    // OS detection for download highlight & hero button label
     const ua = navigator.userAgent.toLowerCase();
-    const osCardId = /android/.test(ua)
-      ? 'card-android'
+    const osInfo = /android/.test(ua)
+      ? { id: 'card-android', label: 'Download for Android' }
       : /mac os x|macintosh/.test(ua)
-        ? 'card-macos'
+        ? { id: 'card-macos', label: 'Download for macOS' }
         : /win/.test(ua)
-          ? 'card-windows'
+          ? { id: 'card-windows', label: 'Download for Windows' }
           : /linux/.test(ua)
-            ? 'card-linux'
+            ? { id: 'card-linux', label: 'Download for Linux' }
             : null;
-    if (osCardId) {
-      const card = document.getElementById(osCardId);
+    if (osInfo) {
+      const card = document.getElementById(osInfo.id);
       if (card) card.classList.add('recommended');
+      const heroBtn = document.getElementById('hero-download');
+      if (heroBtn) heroBtn.firstChild.textContent = osInfo.label + ' (';
+      if (heroBtn && !heroBtn.textContent.endsWith(')')) heroBtn.appendChild(document.createTextNode(')'));
     }
 
-    // Progressive enhancement: update displayed version tag & direct download links from GitHub Releases API
+    // Progressive enhancement: update version tags & direct asset links from GitHub Releases API
     fetch('https://api.github.com/repos/Ethan-Lucent/Lucense/releases/latest', { headers: { Accept: 'application/vnd.github+json' } })
       .then(r => r.ok ? r.json() : null)
       .then(rel => {
@@ -1295,11 +1884,23 @@
           const el = document.getElementById(id);
           if (el) el.href = asset.browser_download_url;
         };
-        setHref('dl-windows', pick(n => n.endsWith('-setup.exe')));
-        setHref('dl-macos-arm64', pick(n => n.includes('macos-arm64') && n.endsWith('.dmg')));
-        setHref('dl-macos-x64', pick(n => n.includes('macos-x64') && n.endsWith('.dmg')));
-        setHref('dl-linux', pick(n => n.endsWith('_amd64.deb')));
-        setHref('dl-android', pick(n => n === 'lucense-arm64-v8a-release.apk'));
+        const winAsset = pick(n => n.endsWith('-setup.exe'));
+        const macArmAsset = pick(n => n.includes('macos-arm64') && n.endsWith('.dmg'));
+        const macX64Asset = pick(n => n.includes('macos-x64') && n.endsWith('.dmg'));
+        const linuxAsset = pick(n => n.endsWith('_amd64.deb'));
+        const androidAsset = pick(n => n === 'lucense-arm64-v8a-release.apk');
+        setHref('dl-windows', winAsset);
+        setHref('dl-macos-arm64', macArmAsset);
+        setHref('dl-macos-x64', macX64Asset);
+        setHref('dl-linux', linuxAsset);
+        setHref('dl-android', androidAsset);
+        if (osInfo) {
+          const heroAsset = osInfo.id === 'card-windows' ? winAsset
+            : osInfo.id === 'card-macos' ? macArmAsset
+            : osInfo.id === 'card-linux' ? linuxAsset
+            : androidAsset;
+          setHref('hero-download', heroAsset);
+        }
       })
       .catch(() => {});
   </script>
