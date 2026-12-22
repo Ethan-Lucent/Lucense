@@ -1405,7 +1405,9 @@ class DesktopStore(databaseFile: File) {
                             val newTotalMs = newRows.sumOf { it.listenedMs }
                             val isCrossOs = (File.separatorChar == '/' && (oldPath.contains('\\') || (oldPath.length >= 2 && oldPath[1] == ':'))) ||
                                 (File.separatorChar == '\\' && oldPath.startsWith('/'))
-                            val hasSyntheticClusterInNew = newRows.count { it.weatherGroup == null && it.hourOfDay == 12 && it.listenedMs >= QUALIFYING_MS } >= 1
+                            val syntheticNewRows = newRows.filter { it.weatherGroup == null && it.hourOfDay == 12 && it.listenedMs >= QUALIFYING_MS }
+                            val hasSyntheticClusterInNew = syntheticNewRows.size >= 2 &&
+                                (syntheticNewRows.maxOf { it.startedAt } - syntheticNewRows.minOf { it.startedAt }) <= syntheticNewRows.size * 2_000L
                             val isOldSynthetic = oldAllWeatherNull && oldSingleHour && (
                                 (oldRows.size >= 2 && oldSpanMs <= oldRows.size * 2_000L) ||
                                     (oldRows.size == 1 && (
