@@ -18,7 +18,7 @@ Welcome to the official **Lucense** documentation and feature guide.
 - **100% Free Forever** — Zero subscriptions, zero paywalls, zero locked features.
 - **Local-First & Offline** — Your audio stays in your own folders and plays without internet.
 - **Zero Telemetry & Zero Data Selling** — No accounts, no analytics SDKs, no ads.
-- **Independently Verified** — Public [OpenSSF Scorecard (`7.8/10`)](https://scorecard.dev/viewer/?uri=github.com/Ethan-Lucent/Lucense), GitHub CodeQL, Trivy, OSV-Scanner, Gitleaks, Atheris/ClusterFuzzLite fuzzing, SLSA build provenance, and [VirusTotal `v1.67.2` scans](Security-and-Privacy).
+- **Independently Verified** — Public [OpenSSF Scorecard (`7.8/10`)](https://scorecard.dev/viewer/?uri=github.com/Ethan-Lucent/Lucense), [OpenSSF Best Practices (Passing)](https://www.bestpractices.dev/projects/18521), GitHub CodeQL, Trivy, OSV-Scanner, Gitleaks, Atheris/ClusterFuzzLite fuzzing, SLSA build provenance, and [VirusTotal `v1.67.2` scans](Security-and-Privacy).
 
 ---
 

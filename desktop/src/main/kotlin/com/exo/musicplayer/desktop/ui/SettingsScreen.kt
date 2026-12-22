@@ -1391,6 +1391,38 @@ private fun StemSplitterSettings(controller: DesktopController, onChooseFolder: 
                 }
             }
             hw.gpuError
+        } else if (hw != null && hw.hasGpuAccelerator) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Palette.Well)
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    "GPU acceleration active (${hw.acceleratorLabel})",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Palette.Accent
+                )
+                Text(
+                    if (mode == StemEngineMode.PYTHON_LEGACY) {
+                        "Active mode is Legacy Python Demucs. Switch to Auto, SCNet, MDX Vocals, or BS-RoFormer above to run stems directly on your ONNX ${hw.acceleratorLabel} GPU."
+                    } else {
+                        "ONNX stem models (SCNet, MDX Vocals, BS-RoFormer) are accelerated on your GPU."
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Palette.TextDim
+                )
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    GhostButton("Re-check GPU") { controller.retryGpuProbe() }
+                }
+            }
+            null
         } else {
             null
         }

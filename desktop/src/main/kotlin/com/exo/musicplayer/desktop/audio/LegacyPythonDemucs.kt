@@ -187,19 +187,30 @@ class LegacyPythonDemucs(
                 if (hasCuda) "Starting Python HTDemucs 6s (CUDA GPU)…" else "Starting Python HTDemucs 6s (CPU · ${cpuJobs}t)…"
             )
 
+            val stagedInput = stageAsciiInput(file, tmpDir)
             val command = demucsCmd + listOf(
                 "-n", MODEL_NAME,
                 "-j", if (hasCuda) "1" else cpuJobs.toString(),
                 "--out", tmpDir.absolutePath,
-                file.absolutePath
+                stagedInput.absolutePath
             )
-            val process = ProcessBuilder(command)
-                .redirectErrorStream(true)
-                .start()
+            val pb = ProcessBuilder(command).redirectErrorStream(true)
+            pb.environment().apply {
+                put("PYTHONUTF8", "1")
+                put("PYTHONIOENCODING", "utf-8")
+                put("PYTHONUNBUFFERED", "1")
+                val ffmpegDir = ToolPaths.ffmpeg.takeIf { it.isFile }?.parentFile?.absolutePath
+                if (!ffmpegDir.isNullOrBlank()) {
+                    val pathKey = keys.firstOrNull { it.equals("PATH", ignoreCase = true) } ?: "PATH"
+                    val existing = this[pathKey].orEmpty()
+                    put(pathKey, if (existing.isBlank()) ffmpegDir else "$ffmpegDir${File.pathSeparator}$existing")
+                }
+            }
+            val process = pb.start()
             activeProcess = process
 
-            val lastLines = ArrayDeque<String>(16)
-            BufferedReader(InputStreamReader(process.inputStream)).use { reader ->
+            val lastLines = ArrayDeque<String>(32)
+            BufferedReader(InputStreamReader(process.inputStream, Charsets.UTF_8)).use { reader ->
                 val sb = StringBuilder()
                 val buf = CharArray(256)
                 while (true) {
@@ -211,7 +222,7 @@ class LegacyPythonDemucs(
                             val line = sb.toString().trim()
                             sb.setLength(0)
                             if (line.isNotEmpty()) {
-                                if (lastLines.size >= 16) lastLines.removeFirst()
+                                if (lastLines.size >= 32) lastLines.removeFirst()
                                 lastLines.addLast(line)
                                 val pct = parseProgressPercent(line)
                                 if (pct != null) {
@@ -227,7 +238,7 @@ class LegacyPythonDemucs(
                 }
                 val tail = sb.toString().trim()
                 if (tail.isNotEmpty()) {
-                    if (lastLines.size >= 16) lastLines.removeFirst()
+                    if (lastLines.size >= 32) lastLines.removeFirst()
                     lastLines.addLast(tail)
                     parseProgressPercent(tail)?.let { pct ->
                         onProgress(pct * 0.90f, "HTDemucs separating… ${(pct * 100).toInt()}%")
@@ -238,7 +249,7 @@ class LegacyPythonDemucs(
             val exit = process.waitFor()
             if (activeProcess === process) activeProcess = null
             if (exit != 0) {
-                val detail = lastLines.lastOrNull()?.take(180) ?: "exit code $exit"
+                val detail = extractErrorDetail(lastLines, exit)
                 return Result.failure(IllegalStateException("Python Demucs failed: $detail"))
             }
 
@@ -366,12 +377,49 @@ class LegacyPythonDemucs(
         const val MODEL_NAME = "htdemucs_6s"
         private val STEM_NAMES = listOf("vocals", "drums", "bass", "other", "guitar", "piano")
         private val PERCENT_REGEX = Regex("""(\d{1,3})\s*%""")
+        private val ERROR_LINE_REGEX = Regex(
+            """(Error:|Exception:|RuntimeError|ModuleNotFoundError|OSError|UnicodeEncodeError|CUDA|ImportError|Traceback)""",
+            RegexOption.IGNORE_CASE
+        )
 
         internal fun parseProgressPercent(line: String): Float? {
             val match = PERCENT_REGEX.find(line) ?: return null
             val pct = match.groupValues[1].toIntOrNull() ?: return null
             if (pct !in 0..100) return null
             return pct / 100f
+        }
+
+        internal fun stageAsciiInput(file: File, tmpDir: File): File {
+            val safeExt = file.extension
+                .filter { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' }
+                .lowercase()
+                .take(10)
+                .ifBlank { "audio" }
+            val staged = File(tmpDir, "input.$safeExt")
+            runCatching {
+                Files.deleteIfExists(staged.toPath())
+                Files.createLink(staged.toPath(), file.toPath())
+            }.onFailure {
+                Files.copy(file.toPath(), staged.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+            return staged
+        }
+
+        internal fun extractErrorDetail(lines: Collection<String>, exitCode: Int): String {
+            val meaningful = lines.map { it.trim() }.filter { line ->
+                line.isNotEmpty() &&
+                    !line.startsWith("Separated tracks will be stored in", ignoreCase = true) &&
+                    !line.startsWith("Selected model is a bag of", ignoreCase = true)
+            }
+            val chosen = meaningful.lastOrNull { ERROR_LINE_REGEX.containsMatchIn(it) }
+                ?: meaningful.lastOrNull()
+            return if (chosen.isNullOrBlank()) {
+                "exit code $exitCode"
+            } else {
+                val suffix = " (exit $exitCode)"
+                val maxMsg = (220 - suffix.length).coerceAtLeast(40)
+                chosen.take(maxMsg) + suffix
+            }
         }
     }
 }
