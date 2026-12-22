@@ -1,12 +1,12 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-mode="dark" data-family="solar">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Lucense — Free Open-Source Music Player for Windows, macOS, Linux &amp; Android | AI Vocal Remover, FLAC &amp; Synced Lyrics</title>
-  <meta name="description" content="Lucense is a 100% free, open-source, offline-first music player for Windows, macOS (Apple Silicon &amp; Intel), Linux, and Android. Enjoy FLAC gapless playback, offline AI vocal remover &amp; 6-stem splitter, AutoEQ &amp; Slowed+Reverb DSP, synced translated lyrics, Shazam ID, yt-dlp downloads, Listening Party, Wi-Fi LAN Sync, and Hybrid Liquid Glass UI — zero ads, zero telemetry, zero data selling.">
+  <meta name="description" content="Lucense is a 100% free, open-source, offline-first music player for Windows, macOS (Apple Silicon &amp; Intel), Linux, and Android. Enjoy FLAC gapless playback, offline AI vocal remover &amp; 6-stem splitter, lossless waveform trimmer, AutoEQ &amp; Slowed+Reverb DSP, synced translated lyrics, Shazam ID, yt-dlp downloads, Listening Party, Wi-Fi LAN Sync, and 19 real themes — zero ads, zero telemetry, zero data selling.">
   <meta name="author" content="Ethan Lucent">
-  <meta name="theme-color" content="#09090b" id="meta-theme-color">
+  <meta name="theme-color" content="#05252d" id="meta-theme-color">
   <link rel="canonical" href="https://ethan-lucent.github.io/Lucense/">
   <link rel="icon" type="image/png" href="favicon.png">
 
@@ -19,7 +19,7 @@
   <meta property="og:site_name" content="Lucense">
   <meta property="og:url" content="https://ethan-lucent.github.io/Lucense/">
   <meta property="og:title" content="Lucense — Free Open-Source Music Player for Windows, macOS, Linux &amp; Android">
-  <meta property="og:description" content="Offline-first Spotify alternative with Hybrid Liquid Glass UI, offline AI vocal remover &amp; stem splitter, FLAC gapless playback, AutoEQ &amp; Slowed+Reverb DSP, synced lyrics, Shazam ID, yt-dlp downloads, Listening Party &amp; Wi-Fi LAN Sync. Zero ads, zero telemetry, forever free.">
+  <meta property="og:description" content="Offline-first Spotify alternative with Hybrid Liquid Glass UI, offline AI vocal remover &amp; stem splitter, lossless waveform trimmer, FLAC gapless + AutoEQ + Slowed+Reverb DSP, synced lyrics, Shazam ID, yt-dlp downloads, Listening Party &amp; LAN Sync. Zero ads, zero telemetry, forever free.">
   <meta property="og:image" content="https://ethan-lucent.github.io/Lucense/social-preview.png">
   <meta property="og:image:width" content="1280">
   <meta property="og:image:height" content="640">
@@ -28,18 +28,29 @@
   <!-- Twitter / X Card -->
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Lucense — Free Open-Source Music Player (Windows, macOS, Linux &amp; Android)">
-  <meta name="twitter:description" content="100% free local-first music player with Hybrid Liquid Glass UI, offline AI stem splitter/vocal remover, FLAC gapless + AutoEQ + Slowed+Reverb DSP, synced lyrics, Shazam ID, yt-dlp downloads, Listening Party &amp; LAN Sync.">
+  <meta name="twitter:description" content="100% free local-first music player with Hybrid Liquid Glass UI, offline AI stem splitter/vocal remover, lossless waveform trimmer, FLAC gapless + AutoEQ + Slowed+Reverb DSP, synced lyrics, Shazam ID, yt-dlp downloads, Listening Party &amp; LAN Sync.">
   <meta name="twitter:image" content="https://ethan-lucent.github.io/Lucense/social-preview.png">
 
-  <!-- Apply preferred theme before paint to prevent flash -->
+  <!-- Pre-paint theme restore to avoid flash -->
   <script>
     (function () {
       try {
-        var saved = localStorage.getItem('lucense-site-theme');
-        var theme = saved || (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
-        document.documentElement.setAttribute('data-theme', theme);
-        var meta = document.getElementById('meta-theme-color');
-        if (meta) meta.setAttribute('content', theme === 'light' ? '#ffffff' : '#09090b');
+        var savedMode = localStorage.getItem('lucense-site-mode');
+        var savedFamily = localStorage.getItem('lucense-site-family');
+        var mode = savedMode || (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+        var family = savedFamily || 'solar';
+        document.documentElement.setAttribute('data-mode', mode);
+        document.documentElement.setAttribute('data-family', family);
+        var savedVars = localStorage.getItem('lucense-site-vars');
+        if (savedVars) {
+          var vars = JSON.parse(savedVars);
+          var root = document.documentElement.style;
+          for (var k in vars) {
+            if (Object.prototype.hasOwnProperty.call(vars, k)) root.setProperty(k, vars[k]);
+          }
+          var meta = document.getElementById('meta-theme-color');
+          if (meta && vars['--bg']) meta.setAttribute('content', vars['--bg']);
+        }
       } catch (e) {}
     })();
   </script>
@@ -54,7 +65,7 @@
       "Lucense Music Player",
       "Lucense Audio Player"
     ],
-    "description": "100% free, open-source, offline-first cross-platform music player for Windows, macOS (Apple Silicon and Intel), Linux, and Android built with Kotlin and Compose Multiplatform by a solo 18-year-old Persian developer. Includes Hybrid Liquid Glass UI, offline AI vocal remover and 6-stem splitter (CUDA/ROCm/CoreML/Live CPU), gapless FLAC playback, WSOLA and Kaiser-sinc Slowed+Reverb DSP, 10-band EQ with AutoEQ, Shazam acoustic identification, synced and translated lyrics, built-in yt-dlp downloads and playlist import, Listening Party, and private Wi-Fi LAN Sync — with zero telemetry and zero data selling.",
+    "description": "100% free, open-source, offline-first cross-platform music player for Windows, macOS (Apple Silicon and Intel), Linux, and Android built with Kotlin and Compose Multiplatform by a solo 18-year-old Persian developer. Includes Hybrid Liquid Glass UI, offline AI vocal remover and 6-stem splitter (CUDA/ROCm/CoreML/Live CPU), lossless waveform trimmer, gapless FLAC playback, WSOLA and Kaiser-sinc Slowed+Reverb DSP, 10-band EQ with AutoEQ, Shazam acoustic identification, synced and translated lyrics, built-in yt-dlp downloads and playlist import, Listening Party, and private Wi-Fi LAN Sync — with zero telemetry and zero data selling.",
     "url": "https://ethan-lucent.github.io/Lucense/",
     "downloadUrl": "https://github.com/Ethan-Lucent/Lucense/releases/latest",
     "codeRepository": "https://github.com/Ethan-Lucent/Lucense",
@@ -66,6 +77,13 @@
     "license": "https://opensource.org/licenses/MIT",
     "isAccessibleForFree": true,
     "image": "https://ethan-lucent.github.io/Lucense/social-preview.png",
+    "screenshot": [
+      "https://ethan-lucent.github.io/Lucense/screenshots/library-dsp.webp",
+      "https://ethan-lucent.github.io/Lucense/screenshots/trimmer.webp",
+      "https://ethan-lucent.github.io/Lucense/screenshots/downloader.webp",
+      "https://ethan-lucent.github.io/Lucense/screenshots/identify.webp",
+      "https://ethan-lucent.github.io/Lucense/screenshots/settings-themes.webp"
+    ],
     "offers": {
       "@type": "Offer",
       "price": "0",
@@ -79,12 +97,13 @@
     "featureList": [
       "Cross-platform native builds for Windows 10/11, macOS (Apple Silicon & Intel), Linux (.deb, .rpm, Arch .pkg.tar.zst, .tar.gz), and signed Android APKs",
       "Offline AI stem splitter and vocal remover (SCNet Base, 5.8 ms live CPU StemgenRT, MDX-Net Inst HQ4, BS-RoFormer-SW 6-stem, optional HTDemucs 6s) with Windows CUDA 12.9/cuDNN 9.29 auto-install, Linux CUDA/ROCm, and Apple Silicon CoreML",
+      "Lossless stream-cut waveform trimmer with silence trimming, keep/cut modes, keyboard shortcuts, and optional DSP/stem baking",
       "Gapless FLAC/Opus/MP3 playback, crossfade, ReplayGain and Opus R128 loudness levelling, and simultaneous multi-device output",
-      "Real-time DSP: WSOLA and 64-tap Kaiser-sinc speed/pitch (Slowed + Reverb, Nightcore), 10-band EQ, AutoEQ headphone profiles, reverb, distortion, lo-fi, and 8D",
-      "Hybrid Liquid Glass UI with SkSL/AGSL refractive optical surfaces, 19 theme families, dynamic cover accents, and audio-reactive shaders",
+      "Real-time DSP: WSOLA and 64-tap Kaiser-sinc speed/pitch (Slowed + Reverb, Nightcore), 10-band EQ, AutoEQ headphone profiles, reverb, distortion, lo-fi, tremolo, and 8D",
+      "Hybrid Liquid Glass UI with SkSL/AGSL refractive optical surfaces, 19 dark & light theme families, dynamic cover accents, and audio-reactive shaders",
       "Synced LRC karaoke lyrics (LRCLIB, KuGou, NetEase, Genius, QQ Music, optional Musixmatch) with inline local-cached translation",
       "Local Shazam peak fingerprinting, 7-catalogue track identification, acoustic duplicate detection, and Telegram header repair",
-      "Built-in yt-dlp and spotdl downloads with SponsorBlock cut and Spotify/Apple Music/YouTube/SoundCloud playlist import",
+      "Built-in yt-dlp, ffmpeg, spotdl, and QuickJS downloads with SponsorBlock cut and Spotify/Apple Music/YouTube/SoundCloud playlist import",
       "Listening Party synchronized LAN playback and private 6-digit PIN Wi-Fi LAN Sync between PC and Android",
       "Resumable HTTP Range + SHA-256 verified Android self-updater using PackageInstaller.Session and SHA-256 delta updates on Desktop",
       "Zero telemetry, zero accounts, zero ads, and strict no-data-selling guarantee"
@@ -133,7 +152,7 @@
         "name": "How do synced lyrics, translation, Shazam identification, and yt-dlp playlist downloads work?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Lucense fetches synced LRC lyrics from LRCLIB, KuGou, NetEase, Genius, QQ Music, and optional Musixmatch with per-song offset and locally cached inline translation. Track identification computes compact acoustic peaks locally for Shazam (raw audio never leaves your device). Built-in yt-dlp and spotdl let you import Spotify, Apple Music, YouTube, and SoundCloud links and download clean, tagged audio with SponsorBlock cuts."
+          "text": "Lucense fetches synced LRC lyrics from LRCLIB, KuGou, NetEase, Genius, QQ Music, and optional Musixmatch with per-song offset and locally cached inline translation. Track identification computes compact acoustic peaks locally for Shazam (raw audio never leaves your device). Built-in yt-dlp, ffmpeg, spotdl, and QuickJS let you import Spotify, Apple Music, YouTube, and SoundCloud links and download clean, tagged audio with SponsorBlock cuts."
         }
       },
       {
@@ -165,24 +184,24 @@
   </script>
 
   <style>
+    /* Default theme: Lucense Solarized dark (exact measured palette from docs/THEMES.md) */
     :root {
-      --bg: #09090b;
-      --header-bg: rgba(9, 9, 11, 0.84);
-      --surface: #111113;
-      --surface-hover: #18181b;
-      --surface-subtle: #0e0e11;
-      --border: rgba(255, 255, 255, 0.08);
-      --border-strong: rgba(255, 255, 255, 0.16);
-      --text: #f4f4f5;
-      --text-secondary: #a1a1aa;
-      --text-muted: #71717a;
-      --accent: #a78bfa;
-      --accent-soft: rgba(167, 139, 250, 0.12);
-      --cta-bg: #f4f4f5;
-      --cta-text: #09090b;
-      --cta-hover: #ffffff;
-      --ok: #34d399;
-      --warn: #fbbf24;
+      --bg: #05252d;
+      --sidebar: #0b2a33;
+      --surface: #0b2a33;
+      --surface-raised: #17353e;
+      --surface-hover: #1d3b44;
+      --line: rgba(153, 167, 167, 0.22);
+      --line-strong: rgba(153, 167, 167, 0.38);
+      --text: #eee8d5;
+      --text-secondary: #99a7a7;
+      --text-muted: #839496;
+      --accent: #268bd2;
+      --accent-soft: rgba(38, 139, 210, 0.16);
+      --accent-ink: #05252d;
+      --header-bg: rgba(5, 37, 45, 0.88);
+      --ok: #2aa198;
+      --warn: #b58900;
       --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
       --radius: 10px;
@@ -190,24 +209,23 @@
       --container: 1120px;
     }
 
-    html[data-theme="light"] {
-      --bg: #ffffff;
-      --header-bg: rgba(255, 255, 255, 0.88);
-      --surface: #f8f8fa;
-      --surface-hover: #f1f1f4;
-      --surface-subtle: #fcfcfd;
-      --border: rgba(9, 9, 11, 0.09);
-      --border-strong: rgba(9, 9, 11, 0.18);
-      --text: #09090b;
-      --text-secondary: #52525b;
-      --text-muted: #71717a;
-      --accent: #6d28d9;
-      --accent-soft: rgba(109, 40, 217, 0.08);
-      --cta-bg: #09090b;
-      --cta-text: #ffffff;
-      --cta-hover: #27272a;
-      --ok: #059669;
-      --warn: #b45309;
+    html[data-mode="light"][data-family="solar"] {
+      --bg: #fdf6e3;
+      --sidebar: #eee8d5;
+      --surface: #eee8d5;
+      --surface-raised: #e7e2cf;
+      --surface-hover: #dfd9c5;
+      --line: rgba(7, 54, 66, 0.14);
+      --line-strong: rgba(7, 54, 66, 0.26);
+      --text: #073642;
+      --text-secondary: #4c6168;
+      --text-muted: #5e747c;
+      --accent: #2187ce;
+      --accent-soft: rgba(33, 135, 206, 0.12);
+      --accent-ink: #fdf6e3;
+      --header-bg: rgba(253, 246, 227, 0.90);
+      --ok: #1f7a73;
+      --warn: #8c6a00;
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -220,16 +238,33 @@
       -webkit-font-smoothing: antialiased;
       text-rendering: optimizeLegibility;
       overflow-x: hidden;
+      transition: background-color 0.2s ease, color 0.2s ease;
     }
 
     a { color: inherit; }
+    img { display: block; max-width: 100%; }
+
     code {
       font-family: var(--font-mono);
-      font-size: 0.86em;
-      background: var(--surface-hover);
-      border: 1px solid var(--border);
+      font-size: 0.85em;
+      background: var(--surface-raised);
+      border: 1px solid var(--line);
       border-radius: 4px;
       padding: 1px 5px;
+      color: var(--text);
+    }
+
+    kbd {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      line-height: 1;
+      color: var(--text);
+      background: var(--surface-raised);
+      border: 1px solid var(--line-strong);
+      border-bottom-width: 2px;
+      border-radius: 4px;
+      padding: 3px 6px;
+      white-space: nowrap;
     }
 
     .container {
@@ -244,16 +279,16 @@
       z-index: 50;
       height: 56px;
       background: var(--header-bg);
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
-      border-bottom: 1px solid var(--border);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--line);
     }
     .header-inner {
       height: 100%;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 24px;
+      gap: 20px;
     }
     .brand {
       display: inline-flex;
@@ -263,18 +298,20 @@
       font-weight: 600;
       font-size: 0.96rem;
       letter-spacing: -0.02em;
+      flex-shrink: 0;
     }
     .brand img {
       width: 24px;
       height: 24px;
       border-radius: 6px;
-      border: 1px solid var(--border);
+      border: 1px solid var(--line-strong);
     }
     .ver-pill {
       font-family: var(--font-mono);
       font-size: 0.72rem;
       color: var(--text-muted);
-      border: 1px solid var(--border);
+      border: 1px solid var(--line);
+      background: var(--surface);
       border-radius: 5px;
       padding: 2px 6px;
       margin-left: 2px;
@@ -283,12 +320,12 @@
     .nav-links {
       display: flex;
       align-items: center;
-      gap: 22px;
+      gap: 20px;
       list-style: none;
     }
     .nav-links a {
       text-decoration: none;
-      font-size: 0.875rem;
+      font-size: 0.86rem;
       color: var(--text-secondary);
       transition: color 0.14s ease;
     }
@@ -297,7 +334,45 @@
       display: flex;
       align-items: center;
       gap: 8px;
+      flex-shrink: 0;
     }
+
+    /* Native Lucense Segmented Controls */
+    .seg-control {
+      display: inline-flex;
+      align-items: center;
+      background: var(--surface);
+      border: 1px solid var(--line-strong);
+      border-radius: 7px;
+      padding: 2px;
+      gap: 2px;
+      max-width: 100%;
+    }
+    .seg-btn {
+      font-family: var(--font-sans);
+      font-size: 0.81rem;
+      font-weight: 500;
+      color: var(--text-secondary);
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: 5px;
+      padding: 6px 12px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+    }
+    .seg-btn:hover { color: var(--text); }
+    .seg-btn[aria-selected="true"],
+    .seg-btn.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--text);
+    }
+    .seg-control.seg-sm .seg-btn {
+      font-size: 0.75rem;
+      padding: 4px 10px;
+    }
+
     .icon-btn {
       width: 34px;
       height: 34px;
@@ -305,8 +380,8 @@
       align-items: center;
       justify-content: center;
       border-radius: var(--radius-sm);
-      border: 1px solid var(--border);
-      background: transparent;
+      border: 1px solid var(--line-strong);
+      background: var(--surface);
       color: var(--text-secondary);
       cursor: pointer;
       transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
@@ -314,12 +389,11 @@
     .icon-btn:hover {
       background: var(--surface-hover);
       color: var(--text);
-      border-color: var(--border-strong);
     }
     .icon-btn .sun { display: none; }
     .icon-btn .moon { display: block; }
-    html[data-theme="light"] .icon-btn .sun { display: block; }
-    html[data-theme="light"] .icon-btn .moon { display: none; }
+    html[data-mode="light"] .icon-btn .sun { display: block; }
+    html[data-mode="light"] .icon-btn .moon { display: none; }
 
     /* Buttons */
     .btn {
@@ -335,25 +409,26 @@
       border-radius: var(--radius-sm);
       border: 1px solid transparent;
       cursor: pointer;
-      transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+      transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease, opacity 0.14s ease;
       white-space: nowrap;
     }
     .btn-sm { padding: 6px 12px; font-size: 0.8125rem; }
     .btn-primary {
-      background: var(--cta-bg);
-      color: var(--cta-text);
+      background: var(--accent);
+      color: var(--accent-ink);
+      font-weight: 600;
     }
-    .btn-primary:hover { background: var(--cta-hover); }
+    .btn-primary:hover { opacity: 0.92; }
     .btn-secondary {
-      background: transparent;
+      background: var(--surface);
       color: var(--text);
-      border-color: var(--border-strong);
+      border-color: var(--line-strong);
     }
     .btn-secondary:hover { background: var(--surface-hover); }
 
     /* Hero */
     .hero {
-      padding: 72px 0 40px;
+      padding: 58px 0 32px;
       max-width: 780px;
     }
     .meta-kicker {
@@ -363,511 +438,382 @@
       letter-spacing: 0.06em;
       text-transform: uppercase;
       color: var(--accent);
-      margin-bottom: 18px;
+      margin-bottom: 16px;
       display: block;
     }
     h1 {
-      font-size: clamp(2.25rem, 4.8vw, 3.6rem);
+      font-size: clamp(2.15rem, 4.7vw, 3.45rem);
       font-weight: 700;
       line-height: 1.07;
-      letter-spacing: -0.038em;
-      margin-bottom: 18px;
+      letter-spacing: -0.036em;
+      margin-bottom: 16px;
       color: var(--text);
     }
     .hero-lead {
-      font-size: 1.08rem;
+      font-size: 1.05rem;
       line-height: 1.62;
       color: var(--text-secondary);
       max-width: 64ch;
-      margin-bottom: 26px;
+      margin-bottom: 24px;
     }
+    .hero-lead strong { color: var(--text); font-weight: 600; }
     .hero-actions {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       gap: 10px;
-      margin-bottom: 18px;
+      margin-bottom: 16px;
     }
     .hero-footnote {
       font-family: var(--font-mono);
-      font-size: 0.76rem;
+      font-size: 0.75rem;
       color: var(--text-muted);
       letter-spacing: 0.01em;
     }
 
-    /* Realistic Desktop Application Showcase */
+    /* Real Screenshot Stage */
     .showcase-wrap {
-      padding: 12px 0 56px;
+      padding: 8px 0 56px;
     }
-    .app-frame {
-      /* Default theme: Lucense Black (Radix neutral) */
-      --app-base: #000000;
-      --app-sidebar: #0c0c0e;
-      --app-content: #09090b;
-      --app-raised: #141417;
-      --app-hover: #1d1d22;
-      --app-line: rgba(255, 255, 255, 0.085);
-      --app-text: #f4f4f5;
-      --app-dim: #a1a1aa;
-      --app-faint: #71717a;
-      --app-accent: #a78bfa;
-      --app-accent-soft: rgba(167, 139, 250, 0.14);
+    .showcase-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .seg-scroll {
+      overflow-x: auto;
+      max-width: 100%;
+      padding-bottom: 2px;
+      scrollbar-width: none;
+    }
+    .seg-scroll::-webkit-scrollbar { display: none; }
+    .stage-hint {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      color: var(--text-muted);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
 
-      border: 1px solid var(--border-strong);
+    .stage-frame {
+      border: 1px solid var(--line-strong);
       border-radius: 12px;
+      background: var(--surface);
       overflow: hidden;
-      background: var(--app-base);
-      color: var(--app-text);
-      box-shadow: 0 24px 70px -20px rgba(0, 0, 0, 0.55);
+      box-shadow: 0 24px 64px -26px rgba(0, 0, 0, 0.52);
     }
-    html[data-theme="light"] .app-frame {
-      box-shadow: 0 24px 60px -24px rgba(9, 9, 11, 0.25);
-    }
-    .app-frame[data-app-theme="catppuccin"] {
-      --app-base: #11111b;
-      --app-sidebar: #181825;
-      --app-content: #1e1e2e;
-      --app-raised: #242537;
-      --app-hover: #313244;
-      --app-line: rgba(205, 214, 244, 0.1);
-      --app-text: #cdd6f4;
-      --app-dim: #bac2de;
-      --app-faint: #8c92ab;
-      --app-accent: #cba6f7;
-      --app-accent-soft: rgba(203, 166, 247, 0.15);
-    }
-    .app-frame[data-app-theme="tokyo"] {
-      --app-base: #16161e;
-      --app-sidebar: #1a1b26;
-      --app-content: #1f2335;
-      --app-raised: #24283b;
-      --app-hover: #292e42;
-      --app-line: rgba(192, 202, 245, 0.1);
-      --app-text: #c0caf5;
-      --app-dim: #a9b1d6;
-      --app-faint: #7882a8;
-      --app-accent: #7aa2f7;
-      --app-accent-soft: rgba(122, 162, 247, 0.15);
-    }
-    .app-frame[data-app-theme="nord"] {
-      --app-base: #232831;
-      --app-sidebar: #2e3440;
-      --app-content: #2e3440;
-      --app-raised: #3b4252;
-      --app-hover: #434c5e;
-      --app-line: rgba(236, 239, 244, 0.1);
-      --app-text: #eceff4;
-      --app-dim: #d8dee9;
-      --app-faint: #8896ad;
-      --app-accent: #88c0d0;
-      --app-accent-soft: rgba(136, 192, 208, 0.16);
-    }
-    .app-frame[data-app-theme="gruvbox"] {
-      --app-base: #1d2021;
-      --app-sidebar: #282828;
-      --app-content: #282828;
-      --app-raised: #32302f;
-      --app-hover: #3c3836;
-      --app-line: rgba(235, 219, 178, 0.11);
-      --app-text: #ebdbb2;
-      --app-dim: #d5c4a1;
-      --app-faint: #928374;
-      --app-accent: #fabd2f;
-      --app-accent-soft: rgba(250, 189, 47, 0.14);
-    }
-
-    .app-titlebar {
-      height: 40px;
-      background: var(--app-sidebar);
-      border-bottom: 1px solid var(--app-line);
+    .stage-bar {
+      height: 38px;
+      background: var(--sidebar);
+      border-bottom: 1px solid var(--line);
       padding: 0 14px;
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 12px;
-      font-size: 0.78rem;
-      color: var(--app-dim);
     }
-    .win-controls {
-      display: flex;
+    .stage-bar-title {
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+      color: var(--text-secondary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .stage-bar-title strong { color: var(--text); font-weight: 500; }
+    .stage-expand-btn {
+      display: inline-flex;
       align-items: center;
-      gap: 7px;
+      gap: 6px;
+      font-family: var(--font-mono);
+      font-size: 0.71rem;
+      color: var(--text-secondary);
+      background: var(--surface-raised);
+      border: 1px solid var(--line);
+      border-radius: 5px;
+      padding: 3px 8px;
+      cursor: pointer;
+      transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
     }
-    .win-controls span {
-      width: 10px;
-      height: 10px;
-      border-radius: 50%;
-      background: rgba(255, 255, 255, 0.16);
+    .stage-expand-btn:hover {
+      background: var(--surface-hover);
+      color: var(--text);
+      border-color: var(--line-strong);
+    }
+
+    .stage-viewport {
+      position: relative;
+      background: #041d24;
+      cursor: zoom-in;
+      overflow: hidden;
+    }
+    .stage-slide {
+      display: none;
+      width: 100%;
+    }
+    .stage-slide.active {
       display: block;
     }
-    .app-titlebar-center {
-      font-family: var(--font-mono);
-      font-size: 0.73rem;
-      color: var(--app-faint);
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-    .theme-tabs {
-      display: flex;
-      align-items: center;
-      gap: 2px;
-      background: var(--app-base);
-      border: 1px solid var(--app-line);
-      border-radius: 6px;
-      padding: 2px;
-    }
-    .theme-tab {
-      font-family: var(--font-mono);
-      font-size: 0.69rem;
-      background: transparent;
-      color: var(--app-faint);
-      border: none;
-      border-radius: 4px;
-      padding: 3px 7px;
-      cursor: pointer;
-      transition: background 0.14s ease, color 0.14s ease;
-      white-space: nowrap;
-    }
-    .theme-tab:hover { color: var(--app-text); }
-    .theme-tab.active {
-      background: var(--app-hover);
-      color: var(--app-text);
-    }
-
-    .app-body {
-      display: grid;
-      grid-template-columns: 184px 1fr 248px;
-      min-height: 316px;
-    }
-    .app-sidebar {
-      background: var(--app-sidebar);
-      border-right: 1px solid var(--app-line);
-      padding: 12px 10px;
-      display: flex;
-      flex-direction: column;
-      gap: 2px;
-    }
-    .side-item {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      font-size: 0.81rem;
-      color: var(--app-dim);
-      padding: 6px 9px;
-      border-radius: 6px;
-      user-select: none;
-    }
-    .side-item.active {
-      background: var(--app-accent-soft);
-      color: var(--app-text);
-      font-weight: 500;
-    }
-    .side-item.active svg { color: var(--app-accent); }
-    .side-divider {
-      height: 1px;
-      background: var(--app-line);
-      margin: 8px 6px;
-    }
-    .side-label {
-      font-family: var(--font-mono);
-      font-size: 0.66rem;
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
-      color: var(--app-faint);
-      padding: 4px 9px;
-    }
-
-    .app-main {
-      background: var(--app-content);
-      padding: 14px 16px;
-      min-width: 0;
-    }
-    .app-main-head {
-      display: flex;
-      align-items: baseline;
-      justify-content: space-between;
-      margin-bottom: 10px;
-      gap: 8px;
-    }
-    .app-main-head strong {
-      font-size: 0.92rem;
-      font-weight: 600;
-      letter-spacing: -0.01em;
-    }
-    .app-main-head span {
-      font-family: var(--font-mono);
-      font-size: 0.72rem;
-      color: var(--app-faint);
-    }
-    .track-table {
+    .stage-slide img {
       width: 100%;
-      border-collapse: collapse;
-      font-size: 0.8rem;
+      height: auto;
+      display: block;
+      margin: 0 auto;
     }
-    .track-table th {
-      text-align: left;
-      font-family: var(--font-mono);
-      font-size: 0.67rem;
-      font-weight: 500;
-      letter-spacing: 0.05em;
-      text-transform: uppercase;
-      color: var(--app-faint);
-      padding: 6px 8px;
-      border-bottom: 1px solid var(--app-line);
+    .stage-slide.is-wide {
+      padding: 28px 18px;
+      background: #051c24;
     }
-    .track-table td {
-      padding: 8px 8px;
-      border-bottom: 1px solid var(--app-line);
-      color: var(--app-dim);
-      font-variant-numeric: tabular-nums;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
+    .stage-slide.is-wide img {
+      border-radius: 8px;
+      border: 1px solid rgba(153, 167, 167, 0.22);
     }
-    .track-table tbody tr {
-      cursor: pointer;
-      transition: background 0.12s ease;
-    }
-    .track-table tbody tr:hover { background: var(--app-hover); }
-    .track-table tbody tr.playing {
-      background: var(--app-accent-soft);
-    }
-    .track-table tbody tr.playing td:first-child {
-      color: var(--app-accent);
-      font-weight: 500;
-    }
-    .track-table tbody tr td:first-child {
-      color: var(--app-text);
-      font-weight: 500;
-    }
-    .track-table tbody tr:last-child td { border-bottom: none; }
-    .col-mono { font-family: var(--font-mono); font-size: 0.73rem; }
-    .col-right { text-align: right; }
 
-    .app-inspector {
-      background: var(--app-raised);
-      border-left: 1px solid var(--app-line);
-      padding: 14px;
+    .stage-caption {
+      background: var(--surface-raised);
+      border-top: 1px solid var(--line);
+      padding: 12px 16px;
       display: flex;
-      flex-direction: column;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
       gap: 12px;
+      font-size: 0.85rem;
+      color: var(--text-secondary);
     }
-    .insp-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      font-family: var(--font-mono);
-      font-size: 0.68rem;
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
-      color: var(--app-faint);
-    }
-    .insp-head strong { color: var(--app-accent); font-weight: 500; }
-    .stem-list {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-    .stem-row {
-      display: grid;
-      grid-template-columns: 54px 1fr 26px;
-      align-items: center;
-      gap: 8px;
-      font-size: 0.76rem;
-      color: var(--app-dim);
-      background: transparent;
-      border: none;
-      padding: 2px 0;
-      cursor: pointer;
-      text-align: left;
-    }
-    .stem-row .bar-bg {
-      height: 6px;
-      border-radius: 3px;
-      background: var(--app-base);
-      border: 1px solid var(--app-line);
-      overflow: hidden;
-    }
-    .stem-row .bar-fill {
-      height: 100%;
-      background: var(--app-accent);
-      transition: width 0.2s ease, opacity 0.2s ease;
-    }
-    .stem-row.muted .bar-fill { opacity: 0.16; }
-    .stem-row.muted { color: var(--app-faint); }
-    .stem-pct {
-      font-family: var(--font-mono);
-      font-size: 0.69rem;
-      text-align: right;
-      font-variant-numeric: tabular-nums;
-    }
-    .preset-row {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 4px;
-    }
-    .mini-btn {
-      font-family: var(--font-sans);
-      font-size: 0.7rem;
-      font-weight: 500;
-      color: var(--app-dim);
-      background: var(--app-sidebar);
-      border: 1px solid var(--app-line);
-      border-radius: 5px;
-      padding: 4px 6px;
-      cursor: pointer;
-      transition: all 0.12s ease;
-    }
-    .mini-btn:hover { color: var(--app-text); border-color: var(--border-strong); }
-    .mini-btn.active {
-      background: var(--app-accent-soft);
-      border-color: var(--app-accent);
-      color: var(--app-text);
-    }
-    .dsp-list {
-      display: flex;
-      flex-direction: column;
-      gap: 5px;
-      padding-top: 10px;
-      border-top: 1px solid var(--app-line);
-    }
-    .dsp-toggle {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      font-size: 0.76rem;
-      color: var(--app-dim);
-      background: var(--app-sidebar);
-      border: 1px solid var(--app-line);
-      border-radius: 6px;
-      padding: 6px 9px;
-      cursor: pointer;
-    }
-    .dsp-toggle span:last-child {
-      font-family: var(--font-mono);
-      font-size: 0.67rem;
-      color: var(--app-faint);
-    }
-    .dsp-toggle.on {
-      border-color: var(--app-accent);
-      color: var(--app-text);
-    }
-    .dsp-toggle.on span:last-child { color: var(--app-accent); }
-
-    .app-transport {
-      height: 60px;
-      background: var(--app-sidebar);
-      border-top: 1px solid var(--app-line);
-      padding: 0 16px;
-      display: grid;
-      grid-template-columns: 1fr auto 1fr;
-      align-items: center;
-      gap: 16px;
-    }
-    .np-left {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      min-width: 0;
-    }
-    .np-left img {
-      width: 34px;
-      height: 34px;
-      border-radius: 5px;
-      border: 1px solid var(--app-line);
-      flex-shrink: 0;
-    }
-    .np-title {
-      font-size: 0.82rem;
-      font-weight: 600;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-    .np-sub {
-      font-family: var(--font-mono);
-      font-size: 0.69rem;
-      color: var(--app-faint);
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-    .np-controls {
-      display: flex;
-      align-items: center;
-      gap: 14px;
-      color: var(--app-dim);
-    }
-    .np-play {
-      width: 30px;
-      height: 30px;
-      border-radius: 50%;
-      background: var(--app-text);
-      color: var(--app-base);
+    .stage-caption strong { color: var(--text); font-weight: 600; }
+    .stage-keys {
       display: inline-flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.74rem;
+      color: var(--text-muted);
+    }
+
+    /* 3-shot Visual Feature Strip */
+    .shot-strip {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+      margin-top: 18px;
+    }
+    .shot-card {
+      text-align: left;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      overflow: hidden;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      transition: border-color 0.14s ease, background 0.14s ease, transform 0.14s ease;
+      font-family: inherit;
+      color: inherit;
+    }
+    .shot-card:hover {
+      border-color: var(--accent);
+      background: var(--surface-raised);
+    }
+    .shot-thumb {
+      aspect-ratio: 16 / 10;
+      width: 100%;
+      overflow: hidden;
+      background: #051c24;
+      border-bottom: 1px solid var(--line);
+      display: flex;
       align-items: center;
       justify-content: center;
     }
-    .np-right {
-      display: flex;
-      align-items: center;
-      justify-content: flex-end;
-      gap: 10px;
-      font-family: var(--font-mono);
-      font-size: 0.69rem;
-      color: var(--app-faint);
-    }
-    .np-bar {
-      width: 120px;
-      height: 3px;
-      background: var(--app-hover);
-      border-radius: 2px;
-      overflow: hidden;
-    }
-    .np-bar div {
-      width: 62%;
+    .shot-thumb img {
+      width: 100%;
       height: 100%;
-      background: var(--app-accent);
+      object-fit: cover;
+      object-position: top center;
+    }
+    .shot-thumb.contain img {
+      object-fit: contain;
+      padding: 8px;
+    }
+    .shot-body {
+      padding: 14px 16px;
+    }
+    .shot-body h3 {
+      font-size: 0.92rem;
+      font-weight: 600;
+      letter-spacing: -0.015em;
+      margin-bottom: 4px;
+      color: var(--text);
+    }
+    .shot-body p {
+      font-size: 0.81rem;
+      color: var(--text-secondary);
+      line-height: 1.5;
     }
 
     /* Sections */
     .section {
-      padding: 68px 0;
-      border-top: 1px solid var(--border);
+      padding: 64px 0;
+      border-top: 1px solid var(--line);
     }
     .section-head {
       max-width: 680px;
-      margin-bottom: 34px;
+      margin-bottom: 30px;
     }
     .section-head h2 {
-      font-size: clamp(1.65rem, 2.8vw, 2.15rem);
+      font-size: clamp(1.6rem, 2.7vw, 2.1rem);
       font-weight: 700;
       letter-spacing: -0.03em;
       line-height: 1.16;
       margin-bottom: 10px;
     }
     .section-head p {
-      font-size: 0.98rem;
+      font-size: 0.97rem;
       color: var(--text-secondary);
     }
+
+    /* Dual-dot Split Theme Swatch Panel (Modeled after real Appearance screen) */
+    .theme-panel {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 24px;
+    }
+    .theme-panel-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 20px;
+    }
+    .theme-panel-top h3 {
+      font-size: 1rem;
+      font-weight: 600;
+      margin-bottom: 4px;
+    }
+    .theme-panel-top p {
+      font-size: 0.87rem;
+      color: var(--text-secondary);
+      max-width: 62ch;
+    }
+    .swatch-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+      gap: 12px 10px;
+      margin-bottom: 18px;
+    }
+    .swatch-tile {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      background: transparent;
+      border: none;
+      cursor: pointer;
+      padding: 2px;
+      color: var(--text-secondary);
+      font-family: var(--font-sans);
+      font-size: 0.72rem;
+      transition: color 0.14s ease;
+    }
+    .swatch-tile:hover { color: var(--text); }
+    .swatch-tile.active {
+      color: var(--text);
+      font-weight: 600;
+    }
+    .swatch-pill {
+      position: relative;
+      width: 56px;
+      height: 44px;
+      border-radius: 10px;
+      overflow: hidden;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      border: 1px solid var(--line-strong);
+      transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease;
+    }
+    .swatch-tile:hover .swatch-pill {
+      transform: translateY(-1px);
+      border-color: var(--text-muted);
+    }
+    .swatch-tile.active .swatch-pill {
+      border: 2px solid var(--text);
+      box-shadow: 0 0 0 2px var(--accent-soft);
+    }
+    .swatch-half {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .swatch-dot {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+    }
+    .swatch-check {
+      position: absolute;
+      inset: 0;
+      margin: auto;
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: var(--accent);
+      color: var(--accent-ink);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+    }
+    .swatch-tile.active .swatch-check { display: flex; }
+    .swatch-name {
+      text-align: center;
+      line-height: 1.2;
+      white-space: nowrap;
+    }
+    .theme-meta-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding-top: 14px;
+      border-top: 1px solid var(--line);
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      color: var(--text-muted);
+    }
+    .theme-meta-row strong { color: var(--text); font-weight: 500; }
 
     /* Architectural Hairline Bento Grid */
     .bento-3 {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
-      border: 1px solid var(--border);
+      border: 1px solid var(--line);
       border-radius: var(--radius);
       overflow: hidden;
-      background: var(--border);
+      background: var(--line);
+      gap: 1px;
+    }
+    .bento-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      overflow: hidden;
+      background: var(--line);
       gap: 1px;
     }
     .bento-cell {
-      background: var(--bg);
+      background: var(--surface);
       padding: 26px;
       transition: background 0.14s ease;
     }
-    .bento-cell:hover { background: var(--surface-subtle); }
+    .bento-cell:hover { background: var(--surface-raised); }
     .cell-icon {
       width: 20px;
       height: 20px;
@@ -886,13 +832,20 @@
       color: var(--text-secondary);
       line-height: 1.58;
     }
+    .idx-num {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      color: var(--text-muted);
+      margin-bottom: 10px;
+      display: block;
+    }
 
     /* Comparison Table */
     .table-box {
-      border: 1px solid var(--border);
+      border: 1px solid var(--line);
       border-radius: var(--radius);
       overflow-x: auto;
-      background: var(--surface-subtle);
+      background: var(--surface);
     }
     table.compare {
       width: 100%;
@@ -903,7 +856,7 @@
     table.compare th, table.compare td {
       padding: 13px 18px;
       text-align: left;
-      border-bottom: 1px solid var(--border);
+      border-bottom: 1px solid var(--line);
     }
     table.compare tbody tr:last-child td { border-bottom: none; }
     table.compare th {
@@ -913,7 +866,7 @@
       letter-spacing: 0.05em;
       text-transform: uppercase;
       color: var(--text-muted);
-      background: var(--surface);
+      background: var(--surface-raised);
     }
     table.compare th.col-lucense, table.compare td.col-lucense {
       background: var(--accent-soft);
@@ -924,73 +877,6 @@
     .mark-mid { color: var(--warn); font-weight: 600; margin-right: 6px; }
     .mark-no { color: var(--text-muted); margin-right: 6px; }
 
-    /* Privacy 2x2 */
-    .bento-2 {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      overflow: hidden;
-      background: var(--border);
-      gap: 1px;
-    }
-    .idx-num {
-      font-family: var(--font-mono);
-      font-size: 0.72rem;
-      color: var(--text-muted);
-      margin-bottom: 10px;
-      display: block;
-    }
-
-    /* Editorial Manifesto */
-    .manifesto {
-      border-left: 2px solid var(--accent);
-      padding-left: 28px;
-    }
-    .manifesto-quote {
-      font-size: clamp(1.3rem, 2.3vw, 1.8rem);
-      font-weight: 600;
-      line-height: 1.3;
-      letter-spacing: -0.025em;
-      max-width: 720px;
-      margin: 10px 0 28px;
-      color: var(--text);
-    }
-    .manifesto-grid {
-      display: grid;
-      grid-template-columns: 1.15fr 0.85fr;
-      gap: 44px;
-      align-items: start;
-    }
-    .manifesto-copy p {
-      font-size: 0.95rem;
-      line-height: 1.66;
-      color: var(--text-secondary);
-      margin-bottom: 14px;
-    }
-    .manifesto-copy p:last-child { margin-bottom: 0; }
-    .manifesto-copy strong { color: var(--text); font-weight: 600; }
-    .commitments {
-      list-style: none;
-      border-top: 1px solid var(--border);
-    }
-    .commitments li {
-      display: grid;
-      grid-template-columns: 28px 1fr;
-      gap: 10px;
-      padding: 12px 0;
-      border-bottom: 1px solid var(--border);
-      font-size: 0.88rem;
-      color: var(--text-secondary);
-    }
-    .commitments li .num {
-      font-family: var(--font-mono);
-      font-size: 0.75rem;
-      color: var(--accent);
-      padding-top: 2px;
-    }
-    .commitments strong { color: var(--text); font-weight: 600; }
-
     /* Download 4-column Grid */
     .dl-grid {
       display: grid;
@@ -998,22 +884,22 @@
       gap: 14px;
     }
     .dl-card {
-      border: 1px solid var(--border);
+      border: 1px solid var(--line);
       border-radius: var(--radius);
       padding: 22px;
-      background: var(--surface-subtle);
+      background: var(--surface);
       display: flex;
       flex-direction: column;
       gap: 12px;
       transition: border-color 0.14s ease, background 0.14s ease;
     }
     .dl-card:hover {
-      border-color: var(--border-strong);
-      background: var(--surface);
+      border-color: var(--line-strong);
+      background: var(--surface-raised);
     }
     .dl-card.recommended {
       border-color: var(--accent);
-      background: var(--surface);
+      background: var(--surface-raised);
     }
     .dl-top {
       display: flex;
@@ -1072,6 +958,55 @@
     }
     .dl-alt:hover { color: var(--text); text-decoration: underline; }
 
+    /* Manifesto */
+    .manifesto {
+      border-left: 2px solid var(--accent);
+      padding-left: 28px;
+    }
+    .manifesto-quote {
+      font-size: clamp(1.3rem, 2.3vw, 1.8rem);
+      font-weight: 600;
+      line-height: 1.3;
+      letter-spacing: -0.025em;
+      max-width: 720px;
+      margin: 10px 0 28px;
+      color: var(--text);
+    }
+    .manifesto-grid {
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 44px;
+      align-items: start;
+    }
+    .manifesto-copy p {
+      font-size: 0.95rem;
+      line-height: 1.66;
+      color: var(--text-secondary);
+      margin-bottom: 14px;
+    }
+    .manifesto-copy p:last-child { margin-bottom: 0; }
+    .manifesto-copy strong { color: var(--text); font-weight: 600; }
+    .commitments {
+      list-style: none;
+      border-top: 1px solid var(--line);
+    }
+    .commitments li {
+      display: grid;
+      grid-template-columns: 28px 1fr;
+      gap: 10px;
+      padding: 12px 0;
+      border-bottom: 1px solid var(--line);
+      font-size: 0.88rem;
+      color: var(--text-secondary);
+    }
+    .commitments li .num {
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      color: var(--accent);
+      padding-top: 2px;
+    }
+    .commitments strong { color: var(--text); font-weight: 600; }
+
     /* Architecture */
     .arch-grid {
       display: grid;
@@ -1084,7 +1019,7 @@
       font-size: 0.8rem;
       line-height: 1.7;
       background: var(--surface);
-      border: 1px solid var(--border);
+      border: 1px solid var(--line);
       border-radius: var(--radius);
       padding: 20px 22px;
       overflow-x: auto;
@@ -1101,18 +1036,14 @@
     .arch-links a {
       color: var(--text);
       text-decoration: none;
-      border-bottom: 1px solid var(--border-strong);
+      border-bottom: 1px solid var(--line-strong);
       padding-bottom: 1px;
     }
     .arch-links a:hover { border-bottom-color: var(--accent); color: var(--accent); }
 
     /* FAQ */
-    .faq-list {
-      border-top: 1px solid var(--border);
-    }
-    details.faq-item {
-      border-bottom: 1px solid var(--border);
-    }
+    .faq-list { border-top: 1px solid var(--line); }
+    details.faq-item { border-bottom: 1px solid var(--line); }
     details.faq-item summary {
       padding: 18px 0;
       font-size: 0.96rem;
@@ -1131,7 +1062,6 @@
       font-family: var(--font-mono);
       font-size: 1.1rem;
       color: var(--text-muted);
-      transition: transform 0.16s ease;
     }
     details.faq-item[open] summary::after {
       content: "−";
@@ -1147,7 +1077,7 @@
 
     /* Footer */
     footer {
-      border-top: 1px solid var(--border);
+      border-top: 1px solid var(--line);
       padding: 32px 0 48px;
       font-size: 0.84rem;
       color: var(--text-muted);
@@ -1170,26 +1100,97 @@
     }
     .footer-links a:hover { color: var(--text); }
 
+    /* Lightbox Dialog */
+    dialog.lightbox {
+      width: min(1240px, calc(100% - 28px));
+      max-width: none;
+      max-height: calc(100vh - 28px);
+      margin: auto;
+      padding: 0;
+      border: 1px solid var(--line-strong);
+      border-radius: 12px;
+      background: #041d24;
+      color: #eee8d5;
+      overflow: hidden;
+      box-shadow: 0 32px 90px rgba(0, 0, 0, 0.72);
+    }
+    dialog.lightbox::backdrop {
+      background: rgba(2, 14, 18, 0.84);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+    }
+    .lb-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 14px;
+      background: #0b2a33;
+      border-bottom: 1px solid rgba(153, 167, 167, 0.2);
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+    }
+    .lb-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .lb-btn {
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      color: #eee8d5;
+      background: #17353e;
+      border: 1px solid rgba(153, 167, 167, 0.28);
+      border-radius: 5px;
+      padding: 4px 9px;
+      cursor: pointer;
+    }
+    .lb-btn:hover { background: #1d3b44; }
+    .lb-body {
+      padding: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #041d24;
+      max-height: calc(100vh - 140px);
+      overflow: auto;
+    }
+    .lb-body img {
+      max-height: calc(100vh - 170px);
+      width: auto;
+      max-width: 100%;
+      border-radius: 6px;
+    }
+    .lb-foot {
+      padding: 10px 16px;
+      background: #0b2a33;
+      border-top: 1px solid rgba(153, 167, 167, 0.2);
+      font-size: 0.83rem;
+      color: #99a7a7;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
     @media (max-width: 1024px) {
       .dl-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .app-body { grid-template-columns: 160px 1fr; }
-      .app-inspector { display: none; }
+      .shot-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     }
     @media (max-width: 840px) {
       .nav-links { display: none; }
-      .bento-3, .bento-2, .manifesto-grid, .arch-grid { grid-template-columns: 1fr; }
-      .app-body { grid-template-columns: 1fr; }
-      .app-sidebar, .app-titlebar-center, .theme-tabs { display: none; }
-      .app-transport { grid-template-columns: 1fr auto; }
-      .np-right { display: none; }
-      .hero { padding: 48px 0 28px; }
-      .section { padding: 52px 0; }
+      .bento-3, .bento-2, .manifesto-grid, .arch-grid, .shot-strip { grid-template-columns: 1fr; }
+      .hero { padding: 42px 0 24px; }
+      .section { padding: 48px 0; }
       .manifesto { padding-left: 18px; }
+      .stage-hint { display: none; }
     }
     @media (max-width: 560px) {
       .container { width: calc(100% - 28px); }
       .dl-grid { grid-template-columns: 1fr; }
-      .col-hide-sm { display: none; }
+      .theme-panel { padding: 16px; }
+      .swatch-grid { grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); }
     }
   </style>
 </head>
@@ -1202,15 +1203,16 @@
         <span class="ver-pill" id="nav-ver">v1.67.2</span>
       </a>
       <ul class="nav-links">
+        <li><a href="#showcase">Screenshots</a></li>
+        <li><a href="#themes">Themes</a></li>
         <li><a href="#features">Features</a></li>
-        <li><a href="#compare">Compare</a></li>
         <li><a href="#download">Download</a></li>
         <li><a href="#privacy">Privacy</a></li>
         <li><a href="#faq">FAQ</a></li>
         <li><a href="https://github.com/Ethan-Lucent/Lucense" rel="noopener">GitHub</a></li>
       </ul>
       <div class="header-actions">
-        <button class="icon-btn" id="theme-toggle" type="button" aria-label="Toggle light or dark theme" title="Toggle theme">
+        <button class="icon-btn" id="mode-toggle" type="button" aria-label="Toggle light or dark mode" title="Toggle light or dark mode">
           <svg class="sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>
           <svg class="moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
         </button>
@@ -1225,7 +1227,7 @@
       <span class="meta-kicker">Open Source · MIT · Windows · macOS · Linux · Android</span>
       <h1>Own your music. Engineered for every platform.</h1>
       <p class="hero-lead">
-        <strong>Lucense</strong> is a free, offline-first music player and open-source Spotify alternative for desktop and mobile. Built with Kotlin and Compose Multiplatform with gapless <strong>FLAC</strong> playback, an <strong>offline AI vocal remover &amp; 6-stem splitter</strong>, live <strong>AutoEQ &amp; Slowed + Reverb DSP</strong>, <strong>synced translated lyrics</strong>, <strong>Shazam ID</strong>, <strong><code>yt-dlp</code> downloads</strong>, <strong>Listening Party</strong>, and <strong>private Wi-Fi LAN Sync</strong>.
+        <strong>Lucense</strong> is a free, offline-first music player and open-source Spotify alternative for desktop and mobile. Built with Kotlin and Compose Multiplatform with gapless <strong>FLAC</strong> playback, an <strong>offline AI vocal remover &amp; 6-stem splitter</strong>, a <strong>lossless waveform trimmer</strong>, live <strong>AutoEQ &amp; Slowed + Reverb DSP</strong>, <strong>synced translated lyrics</strong>, <strong>Shazam ID</strong>, <strong><code>yt-dlp</code> downloads</strong>, <strong>Listening Party</strong>, and <strong>private Wi-Fi LAN Sync</strong>.
       </p>
       <div class="hero-actions">
         <a class="btn btn-primary" id="hero-download" href="https://github.com/Ethan-Lucent/Lucense/releases/latest">Download <span id="hero-ver">v1.67.2</span></a>
@@ -1234,171 +1236,115 @@
       <div class="hero-footnote">100% free forever · Zero telemetry · Zero ads · Zero accounts · SHA-256 verified builds</div>
     </section>
 
-    <!-- Realistic Interactive Desktop App Showcase -->
-    <div class="container showcase-wrap">
-      <div class="app-frame" id="app-frame" data-app-theme="black" aria-label="Interactive Lucense desktop interface preview">
-        <div class="app-titlebar">
-          <div class="win-controls" aria-hidden="true"><span></span><span></span><span></span></div>
-          <div class="app-titlebar-center">Lucense · Library / FLAC · SCNet AI Stems</div>
-          <div class="theme-tabs" role="tablist" aria-label="Preview real Lucense theme families">
-            <button class="theme-tab active" type="button" data-theme-id="black">Black</button>
-            <button class="theme-tab" type="button" data-theme-id="catppuccin">Catppuccin</button>
-            <button class="theme-tab" type="button" data-theme-id="tokyo">Tokyo</button>
-            <button class="theme-tab" type="button" data-theme-id="nord">Nord</button>
-            <button class="theme-tab" type="button" data-theme-id="gruvbox">Gruvbox</button>
+    <!-- Interactive Real Screenshot Showcase -->
+    <section class="container showcase-wrap" id="showcase" aria-label="Lucense real desktop screenshots">
+      <div class="showcase-toolbar">
+        <div class="seg-scroll">
+          <div class="seg-control" role="tablist" aria-label="Switch Lucense desktop screenshot">
+            <button class="seg-btn active" type="button" role="tab" aria-selected="true" data-slide="0">Library &amp; Effects</button>
+            <button class="seg-btn" type="button" role="tab" aria-selected="false" data-slide="1">Lossless Trimmer</button>
+            <button class="seg-btn" type="button" role="tab" aria-selected="false" data-slide="2">Downloader</button>
+            <button class="seg-btn" type="button" role="tab" aria-selected="false" data-slide="3">Shazam Identify</button>
+            <button class="seg-btn" type="button" role="tab" aria-selected="false" data-slide="4">19 Themes</button>
           </div>
         </div>
+        <span class="stage-hint">Click image to inspect <kbd>←</kbd> <kbd>→</kbd></span>
+      </div>
 
-        <div class="app-body">
-          <aside class="app-sidebar" aria-hidden="true">
-            <div class="side-label">Library</div>
-            <div class="side-item active">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
-              Songs
-            </div>
-            <div class="side-item">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8"/></svg>
-              Discover
-            </div>
-            <div class="side-item">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>
-              Identify
-            </div>
-            <div class="side-item">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-              Downloads
-            </div>
-            <div class="side-divider"></div>
-            <div class="side-label">Tools</div>
-            <div class="side-item">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/></svg>
-              AI Stems
-            </div>
-            <div class="side-item">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-              Listening Party
-            </div>
-            <div class="side-item">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg>
-              Stats &amp; Moods
-            </div>
-          </aside>
-
-          <div class="app-main">
-            <div class="app-main-head">
-              <strong>Local Library</strong>
-              <span>4 tracks · gapless · ReplayGain</span>
-            </div>
-            <table class="track-table">
-              <thead>
-                <tr>
-                  <th>Title</th>
-                  <th>Artist</th>
-                  <th class="col-hide-sm">Format</th>
-                  <th class="col-hide-sm">Loudness</th>
-                  <th class="col-right">Time</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr class="playing" data-title="Midnight Signal" data-artist="Lucent Sessions" data-meta="FLAC 48 kHz · ReplayGain -14.0 LUFS · 0 clips">
-                  <td>Midnight Signal</td>
-                  <td>Lucent Sessions</td>
-                  <td class="col-mono col-hide-sm">FLAC 48kHz</td>
-                  <td class="col-mono col-hide-sm">-14.0 LUFS</td>
-                  <td class="col-mono col-right">3:42</td>
-                </tr>
-                <tr data-title="Glass Corridor" data-artist="Nocturne Tape" data-meta="FLAC 44.1 kHz · ReplayGain -13.6 LUFS · 0 clips">
-                  <td>Glass Corridor</td>
-                  <td>Nocturne Tape</td>
-                  <td class="col-mono col-hide-sm">FLAC 44.1kHz</td>
-                  <td class="col-mono col-hide-sm">-13.6 LUFS</td>
-                  <td class="col-mono col-right">4:18</td>
-                </tr>
-                <tr data-title="Static Over Tehran" data-artist="Farhad K." data-meta="Opus 160 kbps · R128 -14.2 LUFS · 0 clips">
-                  <td>Static Over Tehran</td>
-                  <td>Farhad K.</td>
-                  <td class="col-mono col-hide-sm">OPUS 160k</td>
-                  <td class="col-mono col-hide-sm">-14.2 LUFS</td>
-                  <td class="col-mono col-right">3:09</td>
-                </tr>
-                <tr data-title="Subway Echo (Demo)" data-artist="Cold Harbor" data-meta="M4A 256 kbps · ReplayGain -15.1 LUFS · 0 clips">
-                  <td>Subway Echo (Demo)</td>
-                  <td>Cold Harbor</td>
-                  <td class="col-mono col-hide-sm">M4A 256k</td>
-                  <td class="col-mono col-hide-sm">-15.1 LUFS</td>
-                  <td class="col-mono col-right">2:54</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-
-          <div class="app-inspector">
-            <div class="insp-head">
-              <span>AI Stem Mixer</span>
-              <strong id="stem-engine-label">ONNX · Local</strong>
-            </div>
-            <div class="stem-list">
-              <button class="stem-row" type="button" data-stem="vocals">
-                <span>Vocals</span>
-                <span class="bar-bg"><span class="bar-fill" style="width:100%"></span></span>
-                <span class="stem-pct">100</span>
-              </button>
-              <button class="stem-row" type="button" data-stem="drums">
-                <span>Drums</span>
-                <span class="bar-bg"><span class="bar-fill" style="width:92%"></span></span>
-                <span class="stem-pct">92</span>
-              </button>
-              <button class="stem-row" type="button" data-stem="bass">
-                <span>Bass</span>
-                <span class="bar-bg"><span class="bar-fill" style="width:88%"></span></span>
-                <span class="stem-pct">88</span>
-              </button>
-              <button class="stem-row" type="button" data-stem="other">
-                <span>Other</span>
-                <span class="bar-bg"><span class="bar-fill" style="width:95%"></span></span>
-                <span class="stem-pct">95</span>
-              </button>
-            </div>
-            <div class="preset-row">
-              <button class="mini-btn active" type="button" data-preset="full">Full Mix</button>
-              <button class="mini-btn" type="button" data-preset="inst">Instrumental</button>
-              <button class="mini-btn" type="button" data-preset="acapella">Vocals</button>
-            </div>
-            <div class="dsp-list">
-              <button class="dsp-toggle on" type="button" data-dsp="Slowed 0.85×">
-                <span>WSOLA Slowed</span><span>0.85×</span>
-              </button>
-              <button class="dsp-toggle" type="button" data-dsp="AutoEQ Profile">
-                <span>AutoEQ</span><span>OFF</span>
-              </button>
-              <button class="dsp-toggle on" type="button" data-dsp="Synced LRC">
-                <span>Synced LRC</span><span>ON</span>
-              </button>
-            </div>
-          </div>
+      <div class="stage-frame">
+        <div class="stage-bar">
+          <div class="stage-bar-title" id="stage-title"><strong>Lucense Desktop</strong> · Library / Real-time Effects &amp; Stem Splitter (Solarized Dark)</div>
+          <button class="stage-expand-btn" type="button" id="stage-expand" aria-label="Expand screenshot">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+            Expand
+          </button>
         </div>
 
-        <div class="app-transport">
-          <div class="np-left">
-            <img src="logo.png" alt="" width="34" height="34">
-            <div style="min-width:0">
-              <div class="np-title" id="np-title">Midnight Signal — Lucent Sessions</div>
-              <div class="np-sub" id="np-sub">FLAC 48 kHz · ReplayGain -14.0 LUFS · 0 clips</div>
+        <div class="stage-viewport" id="stage-viewport" role="button" tabindex="0" aria-label="Open full-size screenshot viewer">
+          <figure class="stage-slide active" data-index="0">
+            <img src="screenshots/library-dsp.webp" alt="Lucense desktop Library with Effects panel, speed and pitch sliders, Demucs 6s Stem Splitter, distortion/lo-fi/tremolo DSP, and audio-reactive visualizer ball" width="1024" height="560" loading="eager">
+          </figure>
+          <figure class="stage-slide is-wide" data-index="1">
+            <img src="screenshots/trimmer.webp" alt="Lucense lossless waveform audio trimmer showing Trim Stereo Love with zoom controls, trim silence button, keep or cut selection, and bake DSP toggle" width="1024" height="281" loading="lazy">
+          </figure>
+          <figure class="stage-slide" data-index="2">
+            <img src="screenshots/downloader.webp" alt="Lucense built-in Downloader bundling yt-dlp, ffmpeg, spotdl, and QuickJS with format/quality toggles, SponsorBlock non-music cut, and optional YouTube sign-in" width="1024" height="676" loading="lazy">
+          </figure>
+          <figure class="stage-slide" data-index="3">
+            <img src="screenshots/identify.webp" alt="Lucense Identify screen querying seven catalogues at once plus local Shazam acoustic peak fingerprinting by name, lyrics, link, or YouTube" width="1024" height="676" loading="lazy">
+          </figure>
+          <figure class="stage-slide" data-index="4">
+            <img src="screenshots/settings-themes.webp" alt="Lucense Settings Appearance panel showing 19 dark and light dual-dot theme families including Solarized, Catppuccin, Dracula, Tokyo Night, Rosé Pine, Nord, Gruvbox, and Everforest" width="1024" height="676" loading="lazy">
+          </figure>
+        </div>
+
+        <div class="stage-caption">
+          <div id="stage-desc"><strong>Library &amp; Effects</strong> — Instant search, recent query pills, audio-reactive visualizer, live Speed/Pitch sliders, Stem Splitter, Drive, Lo-fi &amp; Tremolo DSP.</div>
+          <div class="stage-keys" id="stage-keys"><kbd>Ctrl+K</kbd> command palette <kbd>Space</kbd> play / pause</div>
+        </div>
+      </div>
+
+      <!-- Compact 3-shot visual feature strip -->
+      <div class="shot-strip" aria-label="Quick feature screenshots">
+        <button class="shot-card" type="button" data-open-lightbox="1">
+          <div class="shot-thumb contain">
+            <img src="screenshots/trimmer.webp" alt="Lossless waveform trimmer preview" width="1024" height="281" loading="lazy">
+          </div>
+          <div class="shot-body">
+            <h3>Lossless Waveform Trimmer</h3>
+            <p>Stream-cut without re-encoding, trim silence automatically, switch between Keep / Cut out, or bake active effects &amp; stems.</p>
+          </div>
+        </button>
+        <button class="shot-card" type="button" data-open-lightbox="2">
+          <div class="shot-thumb">
+            <img src="screenshots/downloader.webp" alt="Built-in yt-dlp downloader preview" width="1024" height="676" loading="lazy">
+          </div>
+          <div class="shot-body">
+            <h3>Bundled yt-dlp, ffmpeg &amp; spotdl</h3>
+            <p>MP3, M4A, Opus, OGG, FLAC &amp; WAV downloads with square cover art, SponsorBlock cuts, QuickJS, and optional cookies.</p>
+          </div>
+        </button>
+        <button class="shot-card" type="button" data-open-lightbox="3">
+          <div class="shot-thumb">
+            <img src="screenshots/identify.webp" alt="Seven-catalogue and Shazam identify preview" width="1024" height="676" loading="lazy">
+          </div>
+          <div class="shot-body">
+            <h3>7 Catalogues + Shazam Peaks</h3>
+            <p>Identify by name, remembered lyrics, link, or voice note. Only compact frequency peaks are sent — never raw audio.</p>
+          </div>
+        </button>
+      </div>
+    </section>
+
+    <!-- Live Interactive Theme Families Strip (modeled directly on Screenshot 5) -->
+    <section class="section" id="themes">
+      <div class="container">
+        <div class="section-head">
+          <h2>Nineteen theme families, dark and light</h2>
+          <p>Recolours the whole window, not just the buttons. Click any real Lucense theme tile below — using the exact hex palettes from <code>docs/THEMES.md</code> — to recolour this entire page live.</p>
+        </div>
+
+        <div class="theme-panel">
+          <div class="theme-panel-top">
+            <div>
+              <h3>Appearance</h3>
+              <p>Every theme comes dark and light, and most are published schemes — the surfaces and text tones come from them together, keeping every label readable on every layer.</p>
+            </div>
+            <div class="seg-control seg-sm" role="tablist" aria-label="Theme polarity">
+              <button class="seg-btn active" type="button" data-set-mode="dark" aria-selected="true">Dark</button>
+              <button class="seg-btn" type="button" data-set-mode="light" aria-selected="false">Light</button>
             </div>
           </div>
-          <div class="np-controls" aria-hidden="true">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M19 20 9 12l10-8v16ZM5 19V5h2v14H5Z"/></svg>
-            <span class="np-play"><svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7Z"/></svg></span>
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="m5 4 10 8-10 8V4Zm14 1v14h-2V5h2Z"/></svg>
-          </div>
-          <div class="np-right" aria-hidden="true">
-            <span>2:17</span>
-            <div class="np-bar"><div></div></div>
-            <span>3:42</span>
+
+          <div class="swatch-grid" id="swatch-grid" aria-label="Lucense theme families"></div>
+
+          <div class="theme-meta-row">
+            <div>Active: <strong id="active-theme-label">Solarized dark</strong> · <span id="active-theme-source">ethanschoonover.com/solarized</span></div>
+            <div id="active-theme-hex">bg #05252D · surface #0B2A33 · accent #268BD2</div>
           </div>
         </div>
       </div>
-    </div>
+    </section>
 
     <!-- Features -->
     <section class="section" id="features">
@@ -1416,12 +1362,12 @@
           <article class="bento-cell">
             <svg class="cell-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12h2l3-8 4 16 4-12 3 4h4"/></svg>
             <h3>FLAC, Gapless, AutoEQ &amp; Slowed + Reverb</h3>
-            <p>Play FLAC, Opus, MP3, M4A, OGG &amp; WAV with gapless playback, 2–12 s crossfade, ReplayGain/R128 levelling, 10-band EQ + AutoEQ headphone profiles, WSOLA + 64-tap Kaiser-sinc speed/pitch presets, reverb, lo-fi, 8D, and sample-locked multi-device output.</p>
+            <p>Play FLAC, Opus, MP3, M4A, OGG &amp; WAV with gapless playback, 2–12 s crossfade, ReplayGain/R128 levelling, 10-band EQ + AutoEQ headphone profiles, WSOLA + 64-tap Kaiser-sinc speed/pitch presets, reverb, drive, lo-fi, tremolo, 8D, and multi-device output.</p>
           </article>
           <article class="bento-cell">
             <svg class="cell-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 9h18M9 21V9"/></svg>
             <h3>Hybrid Liquid Glass UI &amp; 19 Theme Families</h3>
-            <p>Refractive SkSL/AGSL optical surfaces, 19 dark &amp; light theme families (Black, Catppuccin, Dracula, Tokyo Night, Nord, Gruvbox &amp; more), cover-extracted accents, custom wallpapers, and audio-reactive shaders including Enso, Eclipse, Hex Grid &amp; Neon Horizon.</p>
+            <p>Refractive SkSL/AGSL optical surfaces, 19 dark &amp; light theme families (Black, Solarized, Catppuccin, Dracula, Tokyo Night, Nord, Gruvbox &amp; more), cover-extracted accents, custom wallpapers, and audio-reactive shaders including Enso, Eclipse, Hex Grid &amp; Neon Horizon.</p>
           </article>
           <article class="bento-cell">
             <svg class="cell-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h14"/></svg>
@@ -1431,12 +1377,12 @@
           <article class="bento-cell">
             <svg class="cell-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
             <h3>Shazam ID &amp; Messy Library Cleanup</h3>
-            <p>Identify tracks by name (7 catalogues), remembered lyrics, link, or local Shazam peak fingerprinting — raw audio never leaves your device. Catch acoustic duplicates, repair Telegram headers, and batch-fix tags &amp; covers with one-click revert.</p>
+            <p>Identify tracks by name (iTunes, Deezer, MusicBrainz, Audius, Internet Archive, YouTube, Genius), remembered lyrics, link, or local Shazam peak fingerprinting. Catch acoustic duplicates, repair Telegram headers, and batch-fix tags &amp; covers with one-click revert.</p>
           </article>
           <article class="bento-cell">
             <svg class="cell-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-            <h3>Built-in yt-dlp &amp; Playlist Importer</h3>
-            <p>Import Spotify, Apple Music, YouTube, and SoundCloud playlists without signing in. Download audio in MP3, M4A, Opus, OGG, FLAC, or WAV with square album art, clean tags, and optional SponsorBlock cuts.</p>
+            <h3>Built-in yt-dlp &amp; Lossless Trimmer</h3>
+            <p>Import Spotify, Apple Music, YouTube, and SoundCloud playlists without signing in, download in MP3/M4A/Opus/OGG/FLAC/WAV with SponsorBlock cuts, and trim songs losslessly right from the waveform editor.</p>
           </article>
           <article class="bento-cell">
             <svg class="cell-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
@@ -1494,8 +1440,8 @@
                 <td><span class="mark-no">−</span>External tools</td>
               </tr>
               <tr>
-                <td>Live Slowed + Reverb, AutoEQ &amp; DSP</td>
-                <td class="col-lucense"><span class="mark-yes">✓</span>WSOLA + Kaiser-sinc + 10-band EQ</td>
+                <td>Lossless trimmer + live DSP</td>
+                <td class="col-lucense"><span class="mark-yes">✓</span>Stream-cut + WSOLA + AutoEQ</td>
                 <td><span class="mark-no">−</span>Basic EQ only</td>
                 <td><span class="mark-mid">~</span>Manual setup</td>
               </tr>
@@ -1724,7 +1670,7 @@
           </details>
           <details class="faq-item">
             <summary>How do synced lyrics, translation, Shazam identification, and yt-dlp playlist downloads work?</summary>
-            <p>Lucense fetches synced LRC lyrics from LRCLIB, KuGou, NetEase, Genius, QQ Music, and optional Musixmatch with per-song offset and locally cached inline translation. Shazam acoustic identification computes peaks locally so raw audio never leaves your device. Built-in <code>yt-dlp</code> and <code>spotdl</code> import Spotify, Apple Music, YouTube, and SoundCloud playlists and download tagged audio with SponsorBlock cuts.</p>
+            <p>Lucense fetches synced LRC lyrics from LRCLIB, KuGou, NetEase, Genius, QQ Music, and optional Musixmatch with per-song offset and locally cached inline translation. Shazam acoustic identification computes peaks locally so raw audio never leaves your device. Built-in <code>yt-dlp</code>, <code>ffmpeg</code>, <code>spotdl</code>, and <code>QuickJS</code> import Spotify, Apple Music, YouTube, and SoundCloud playlists and download tagged audio with SponsorBlock cuts.</p>
           </details>
           <details class="faq-item">
             <summary>How do Wi-Fi LAN Sync and Listening Party work without cloud accounts?</summary>
@@ -1756,98 +1702,349 @@
     </div>
   </footer>
 
+  <!-- Full-size Screenshot Lightbox -->
+  <dialog class="lightbox" id="lightbox" aria-label="Full-size screenshot viewer">
+    <div class="lb-head">
+      <span id="lb-title">Library &amp; Effects (1 / 5)</span>
+      <div class="lb-actions">
+        <button class="lb-btn" type="button" id="lb-prev" aria-label="Previous screenshot">← Prev</button>
+        <button class="lb-btn" type="button" id="lb-next" aria-label="Next screenshot">Next →</button>
+        <button class="lb-btn" type="button" id="lb-close" aria-label="Close viewer">Esc</button>
+      </div>
+    </div>
+    <div class="lb-body">
+      <img id="lb-img" src="screenshots/library-dsp.webp" alt="">
+    </div>
+    <div class="lb-foot">
+      <span id="lb-caption"></span>
+      <span>Use ← → keys to browse · Esc to close</span>
+    </div>
+  </dialog>
+
   <script>
-    // Dark / Light site theme toggle
-    const themeBtn = document.getElementById('theme-toggle');
-    if (themeBtn) {
-      themeBtn.addEventListener('click', () => {
-        const next = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
-        document.documentElement.setAttribute('data-theme', next);
-        const meta = document.getElementById('meta-theme-color');
-        if (meta) meta.setAttribute('content', next === 'light' ? '#ffffff' : '#09090b');
-        try { localStorage.setItem('lucense-site-theme', next); } catch (e) {}
+    // Real Lucense screenshot slides
+    const SLIDES = [
+      {
+        src: 'screenshots/library-dsp.webp',
+        alt: 'Lucense desktop Library with Effects panel, speed and pitch sliders, Demucs 6s Stem Splitter, distortion/lo-fi/tremolo DSP, and audio-reactive visualizer ball',
+        barTitle: '<strong>Lucense Desktop</strong> · Library / Real-time Effects &amp; Stem Splitter (Solarized Dark)',
+        title: 'Library &amp; Effects',
+        desc: '<strong>Library &amp; Effects</strong> — Instant search, recent query pills, audio-reactive visualizer, live Speed/Pitch sliders, Stem Splitter, Drive, Lo-fi &amp; Tremolo DSP.',
+        keys: '<kbd>Ctrl+K</kbd> command palette <kbd>Space</kbd> play / pause'
+      },
+      {
+        src: 'screenshots/trimmer.webp',
+        alt: 'Lucense lossless waveform audio trimmer showing Trim Stereo Love with zoom controls, trim silence button, keep or cut selection, and bake DSP toggle',
+        barTitle: '<strong>Lucense Desktop</strong> · Trim · Stereo Love (Lossless Stream Cut)',
+        title: 'Lossless Trimmer',
+        desc: '<strong>Lossless Waveform Trimmer</strong> — Zero re-encode stream cut, automatic silence trim, Keep / Cut out modes, and optional DSP &amp; stem baking.',
+        keys: '<kbd>Space</kbd> play <kbd>[</kbd> <kbd>]</kbd> set bounds <kbd>←</kbd> <kbd>→</kbd> step <kbd>Enter</kbd> save <kbd>Esc</kbd> close'
+      },
+      {
+        src: 'screenshots/downloader.webp',
+        alt: 'Lucense built-in Downloader bundling yt-dlp, ffmpeg, spotdl, and QuickJS with format/quality toggles, SponsorBlock non-music cut, and optional YouTube sign-in',
+        barTitle: '<strong>Lucense Desktop</strong> · Download (yt-dlp · ffmpeg · spotdl · QuickJS)',
+        title: 'Downloader',
+        desc: '<strong>Downloader</strong> — All four CLI tools ship bundled. Paste YouTube, SoundCloud, Bandcamp, Spotify, Apple Music, or Deezer links with SponsorBlock cuts.',
+        keys: 'Formats: <kbd>MP3</kbd> <kbd>M4A</kbd> <kbd>Opus</kbd> <kbd>OGG</kbd> <kbd>FLAC</kbd> <kbd>WAV</kbd>'
+      },
+      {
+        src: 'screenshots/identify.webp',
+        alt: 'Lucense Identify screen querying seven catalogues at once plus local Shazam acoustic peak fingerprinting by name, lyrics, link, or YouTube',
+        barTitle: '<strong>Lucense Desktop</strong> · Identify (7 Catalogues + Shazam Peak Fingerprinting)',
+        title: 'Shazam Identify',
+        desc: '<strong>Identify</strong> — Queries iTunes, Deezer, MusicBrainz, Audius, Internet Archive, YouTube, and Genius at once. Only frequency peaks leave your PC, never audio.',
+        keys: 'Modes: <kbd>Name</kbd> <kbd>Lyrics</kbd> <kbd>Link</kbd> <kbd>YouTube</kbd>'
+      },
+      {
+        src: 'screenshots/settings-themes.webp',
+        alt: 'Lucense Settings Appearance panel showing 19 dark and light dual-dot theme families including Solarized, Catppuccin, Dracula, Tokyo Night, Rosé Pine, Nord, Gruvbox, and Everforest',
+        barTitle: '<strong>Lucense Desktop</strong> · Settings / Appearance (19 Dark &amp; Light Theme Families)',
+        title: '19 Themes',
+        desc: '<strong>Settings → Appearance</strong> — Nineteen published and Radix-balanced theme families, Liquid Glass toggle, interface scaling, and cover-driven accents.',
+        keys: 'Try them live in the <kbd>Themes</kbd> section below'
+      }
+    ];
+
+    let currentSlide = 0;
+    const stageTitle = document.getElementById('stage-title');
+    const stageDesc = document.getElementById('stage-desc');
+    const stageKeys = document.getElementById('stage-keys');
+    const stageFigures = Array.from(document.querySelectorAll('.stage-slide'));
+    const stageTabs = Array.from(document.querySelectorAll('[data-slide]'));
+
+    function setSlide(idx) {
+      currentSlide = (idx + SLIDES.length) % SLIDES.length;
+      stageFigures.forEach((f, i) => f.classList.toggle('active', i === currentSlide));
+      stageTabs.forEach((t, i) => {
+        const active = i === currentSlide;
+        t.classList.toggle('active', active);
+        t.setAttribute('aria-selected', active ? 'true' : 'false');
+      });
+      const s = SLIDES[currentSlide];
+      if (stageTitle) stageTitle.innerHTML = s.barTitle;
+      if (stageDesc) stageDesc.innerHTML = s.desc;
+      if (stageKeys) stageKeys.innerHTML = s.keys;
+    }
+    stageTabs.forEach(btn => btn.addEventListener('click', () => setSlide(Number(btn.dataset.slide))));
+
+    // Lightbox modal
+    const lightbox = document.getElementById('lightbox');
+    const lbImg = document.getElementById('lb-img');
+    const lbTitle = document.getElementById('lb-title');
+    const lbCaption = document.getElementById('lb-caption');
+
+    function updateLightbox(idx) {
+      setSlide(idx);
+      const s = SLIDES[currentSlide];
+      lbImg.src = s.src;
+      lbImg.alt = s.alt;
+      lbTitle.innerHTML = s.title + ' (' + (currentSlide + 1) + ' / ' + SLIDES.length + ')';
+      lbCaption.innerHTML = s.desc;
+    }
+    function openLightbox(idx) {
+      if (!lightbox) return;
+      updateLightbox(idx);
+      if (typeof lightbox.showModal === 'function') lightbox.showModal();
+      else lightbox.setAttribute('open', '');
+    }
+
+    const viewport = document.getElementById('stage-viewport');
+    const expandBtn = document.getElementById('stage-expand');
+    if (viewport) {
+      viewport.addEventListener('click', () => openLightbox(currentSlide));
+      viewport.addEventListener('keydown', e => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openLightbox(currentSlide); }
+        else if (e.key === 'ArrowRight') setSlide(currentSlide + 1);
+        else if (e.key === 'ArrowLeft') setSlide(currentSlide - 1);
+      });
+    }
+    if (expandBtn) expandBtn.addEventListener('click', () => openLightbox(currentSlide));
+    document.querySelectorAll('[data-open-lightbox]').forEach(el => {
+      el.addEventListener('click', () => openLightbox(Number(el.dataset.openLightbox)));
+    });
+    if (lightbox) {
+      document.getElementById('lb-prev').addEventListener('click', () => updateLightbox(currentSlide - 1));
+      document.getElementById('lb-next').addEventListener('click', () => updateLightbox(currentSlide + 1));
+      document.getElementById('lb-close').addEventListener('click', () => lightbox.close());
+      lightbox.addEventListener('click', e => { if (e.target === lightbox) lightbox.close(); });
+      document.addEventListener('keydown', e => {
+        if (!lightbox.open) return;
+        if (e.key === 'ArrowRight') updateLightbox(currentSlide + 1);
+        else if (e.key === 'ArrowLeft') updateLightbox(currentSlide - 1);
       });
     }
 
-    // Real Lucense theme family switcher inside the desktop app showcase
-    const appFrame = document.getElementById('app-frame');
-    document.querySelectorAll('.theme-tab').forEach(tab => {
-      tab.addEventListener('click', () => {
-        document.querySelectorAll('.theme-tab').forEach(t => t.classList.remove('active'));
-        tab.classList.add('active');
-        if (appFrame) appFrame.setAttribute('data-app-theme', tab.dataset.themeId);
-      });
-    });
+    // Exact 19 Lucense theme families (from docs/THEMES.md and Theme.kt)
+    // Tuple: [base, sidebar, content, raised, hover, text, dim, faint, accent]
+    const THEMES = {
+      black: {
+        name: 'Black', source: 'Radix Colors neutral',
+        dark: ['#000000','#0A0A0A','#111111','#191919','#222222','#EEEEEE','#B4B4B4','#7D7D7D','#BAA7FF'],
+        light: ['#F0F0F0','#F9F9F9','#FFFFFF','#F0F0F0','#E8E8E8','#202020','#626262','#757575','#6550B9']
+      },
+      slate: {
+        name: 'Slate', source: 'Radix Colors slate',
+        dark: ['#111113','#18191B','#18191B','#212225','#272A2D','#EDEEF0','#B0B4BA','#7E828B','#70B8FF'],
+        light: ['#F0F0F3','#F9F9FB','#FCFCFD','#F0F0F3','#E8E8EC','#1C2024','#5D6169','#71747D','#0772CB']
+      },
+      ocean: {
+        name: 'Ocean', source: 'Radix Colors cyan',
+        dark: ['#0B161A','#101B20','#101B20','#17242B','#1E2C32','#E0F1FA','#A6B7BF','#74858C','#4CCCE6'],
+        light: ['#E6F3F5','#F2FAFB','#FAFDFE','#E6F3F5','#DEEBED','#0D3C48','#586365','#6A7677','#087A95']
+      },
+      sunset: {
+        name: 'Sunset', source: 'Radix Colors orange',
+        dark: ['#17120E','#1E160F','#1E160F','#28201A','#302822','#F6ECE3','#BBB1A9','#897F77','#FFA057'],
+        light: ['#F7EFE5','#FFF7ED','#FEFCFB','#F7EFE5','#EFE7DD','#251F18','#676058','#7B736A','#C14A03']
+      },
+      catppuccin: {
+        name: 'Catppuccin', source: 'catppuccin/palette',
+        dark: ['#11111B','#181825','#1E1E2E','#303042','#424456','#CDD6F4','#BAC2DE','#A6ADC8','#CBA6F7'],
+        light: ['#DCE0E8','#E6E9EF','#EFF1F5','#E6E9EF','#DCE0E8','#42455F','#565971','#696C82','#8250D4']
+      },
+      dracula: {
+        name: 'Dracula', source: 'draculatheme.com/spec',
+        dark: ['#191A21','#21222C','#282A36','#343746','#424450','#F8F8F2','#CBD0DB','#7F91C5','#BD93F9'],
+        light: ['#DEDCCF','#ECE9DF','#FFFBEB','#EFEDDC','#DEDCCF','#1F1F1F','#4D4A39','#6C664B','#644AC9']
+      },
+      tokyo: {
+        name: 'Tokyo Night', source: 'folke/tokyonight.nvim',
+        dark: ['#0C0E14','#16161E','#1A1B26','#282D40','#3A4056','#C0CAF5','#A9B1D6','#7B82AA','#7AA2F7'],
+        light: ['#D6D8DF','#D6D8DF','#E6E7ED','#E0E0E6','#D6D8DF','#343B59','#4F5369','#646674','#2959AA']
+      },
+      rose: {
+        name: 'Rosé Pine', source: 'rosepinetheme.com',
+        dark: ['#191724','#1F1D2E','#1F1D2E','#262339','#39364A','#E0DEF4','#9E9AB9','#8884A1','#C4A7E7'],
+        light: ['#F2E9E1','#FAF4ED','#FFFAF3','#F4EDE8','#DFDAD9','#464261','#605C79','#757182','#907AA9']
+      },
+      nord: {
+        name: 'Nord', source: 'nordtheme.com',
+        dark: ['#282E39','#2E3440','#2E3440','#3B4252','#434C5E','#ECEFF4','#D8DEE9','#8F9DB8','#88C0D0'],
+        light: ['#D8DEE9','#E5E9F0','#ECEFF4','#E5E8F0','#D8DEE9','#2E3440','#4C566A','#5F6C86','#5C7FAA']
+      },
+      gruvbox: {
+        name: 'Gruvbox', source: 'morhetz/gruvbox',
+        dark: ['#1D2021','#282828','#282828','#32302F','#3C3836','#FBF1C7','#EBDBB2','#BDAE93','#FABD2F'],
+        light: ['#E6DBC0','#EEE5C9','#F8F1D4','#EEE5C9','#E6DBC0','#3C3836','#504945','#786B60','#B07108']
+      },
+      everforest: {
+        name: 'Everforest', source: 'sainnhe/everforest',
+        dark: ['#1E2326','#272E33','#272E33','#2E383C','#374145','#D3C6AA','#A3AFA6','#8B988F','#A7C080'],
+        light: ['#F2EFDF','#F8F5E4','#FFFBEF','#F8F5E4','#EDEADA','#445159','#566455','#6B7669','#7B8D07']
+      },
+      solar: {
+        name: 'Solarized', source: 'ethanschoonover.com/solarized',
+        dark: ['#05252D','#0B2A33','#0B2A33','#17353E','#1D3B44','#EEE8D5','#99A7A7','#839496','#268BD2'],
+        light: ['#EEE8D5','#EEE8D5','#FDF6E3','#EEE8D5','#E7E2CF','#073642','#4C6168','#5E747C','#2187CE']
+      },
+      one: {
+        name: 'One', source: 'atom/one-dark & one-light',
+        dark: ['#21252B','#21252B','#282C34','#2C323C','#3E4452','#B2B9C6','#A3ABB9','#8C94A2','#61AFEF'],
+        light: ['#EAEAEB','#EAEAEB','#FAFAFA','#F0F0F1','#E5E5E6','#383A42','#5D5F6A','#717278','#4078F2']
+      },
+      ayu: {
+        name: 'Ayu', source: 'ayu-theme/ayu-colors',
+        dark: ['#181C26','#1F2430','#242936','#282E3B','#343B4C','#CCCAC2','#9CA8BD','#8691A3','#FFCC66'],
+        light: ['#EBEEF0','#F8F9FA','#FCFCFC','#F6F5F6','#EDEFF1','#4A4F54','#536175','#6A7585','#BF7507']
+      },
+      ultraviolet: {
+        name: 'Ultraviolet', source: 'Lucent Ultraviolet',
+        dark: ['#0C0914','#130F1D','#151120','#201A2F','#2B2638','#F3EAFF','#C2B4DA','#9889B3','#B66EFF'],
+        light: ['#EBE6F4','#F5F1FA','#FCF9FF','#EFEAF7','#E2DBEE','#20172E','#524566','#675A7B','#632CB3']
+      },
+      emerald: {
+        name: 'Emerald', source: 'Lucent Emerald',
+        dark: ['#07110E','#0E1A16','#101E19','#192B25','#233831','#E8FFF6','#A8C8BC','#7F9F93','#00E699'],
+        light: ['#E3EFEA','#EFF7F3','#F8FCFA','#EBF4F0','#DCEAE4','#12261F','#415E54','#547268','#007D54']
+      },
+      velvet: {
+        name: 'Velvet', source: 'Lucent Rosé',
+        dark: ['#120B0E','#1B1216','#1E1418','#2A1E23','#37282F','#FFEFF5','#D0B0BC','#A48591','#FF5CA8'],
+        light: ['#F3E6EC','#FAF0F4','#FFF9FB','#F5E9EE','#E9DAE1','#2C1720','#624552','#775966','#A90065']
+      },
+      ember: {
+        name: 'Ember', source: 'Lucent Ember',
+        dark: ['#130B08','#1C120E','#1F1510','#2B1F1A','#392A24','#FFF1EA','#D3B4A6','#A7897B','#FF742E'],
+        light: ['#F4E9E3','#FBF2ED','#FFF9F6','#F6EAE4','#EBDCD4','#2C1B14','#624A3F','#775E53','#BB3F00']
+      },
+      ivory: {
+        name: 'Ivory', source: 'Lucent Ivory',
+        dark: ['#060605','#10100E','#131311','#1F1F1C','#2B2B27','#F5F1E9','#C2BEB6','#96928A','#F2EFE8'],
+        light: ['#EAE6DE','#F4F0E8','#FAF7F1','#EEEAE2','#E2DDD3','#1D1B17','#545047','#68635A','#474239']
+      }
+    };
 
-    // Clickable track rows inside the showcase
-    const npTitle = document.getElementById('np-title');
-    const npSub = document.getElementById('np-sub');
-    let baseMeta = 'FLAC 48 kHz · ReplayGain -14.0 LUFS · 0 clips';
-    function updateTransportMeta() {
-      if (!npSub) return;
-      const activeDsp = Array.from(document.querySelectorAll('.dsp-toggle.on')).map(el => el.dataset.dsp);
-      npSub.textContent = activeDsp.length ? baseMeta + ' · ' + activeDsp.join(' · ') : baseMeta;
+    function hexToRgb(hex) {
+      const n = parseInt(hex.slice(1), 16);
+      return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
     }
-    document.querySelectorAll('.track-table tbody tr').forEach(row => {
-      row.addEventListener('click', () => {
-        document.querySelectorAll('.track-table tbody tr').forEach(r => r.classList.remove('playing'));
-        row.classList.add('playing');
-        if (npTitle) npTitle.textContent = row.dataset.title + ' — ' + row.dataset.artist;
-        baseMeta = row.dataset.meta || baseMeta;
-        updateTransportMeta();
+    function relLum(hex) {
+      const [r, g, b] = hexToRgb(hex).map(v => {
+        const c = v / 255;
+        return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
       });
-    });
-
-    // AI Stem mute toggles & quick presets
-    const stemRows = Array.from(document.querySelectorAll('.stem-row'));
-    const stemEngineLabel = document.getElementById('stem-engine-label');
-    function setStemState(name, on) {
-      const row = stemRows.find(r => r.dataset.stem === name);
-      if (!row) return;
-      row.classList.toggle('muted', !on);
-      const pct = row.querySelector('.stem-pct');
-      if (pct) pct.textContent = on ? (name === 'vocals' ? '100' : name === 'drums' ? '92' : name === 'bass' ? '88' : '95') : '0';
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
     }
-    stemRows.forEach(row => {
-      row.addEventListener('click', () => {
-        const nextOn = row.classList.contains('muted');
-        setStemState(row.dataset.stem, nextOn);
-        document.querySelectorAll('.mini-btn').forEach(b => b.classList.remove('active'));
-        if (stemEngineLabel) stemEngineLabel.textContent = 'Custom Mix';
-      });
-    });
-    document.querySelectorAll('.mini-btn').forEach(btn => {
-      btn.addEventListener('click', () => {
-        document.querySelectorAll('.mini-btn').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-        const p = btn.dataset.preset;
-        if (p === 'full') {
-          ['vocals', 'drums', 'bass', 'other'].forEach(s => setStemState(s, true));
-          if (stemEngineLabel) stemEngineLabel.textContent = 'ONNX · Local';
-        } else if (p === 'inst') {
-          setStemState('vocals', false);
-          ['drums', 'bass', 'other'].forEach(s => setStemState(s, true));
-          if (stemEngineLabel) stemEngineLabel.textContent = 'Instrumental';
-        } else {
-          setStemState('vocals', true);
-          ['drums', 'bass', 'other'].forEach(s => setStemState(s, false));
-          if (stemEngineLabel) stemEngineLabel.textContent = 'Vocals Only';
-        }
-      });
-    });
+    function bestInk(accent) {
+      const l = relLum(accent);
+      const cDark = (l + 0.05) / (relLum('#0b0d0f') + 0.05);
+      const cLight = (relLum('#fafafa') + 0.05) / (l + 0.05);
+      return cDark >= cLight ? '#0b0d0f' : '#fafafa';
+    }
+    function rgba(hex, a) {
+      const [r, g, b] = hexToRgb(hex);
+      return 'rgba(' + r + ',' + g + ',' + b + ',' + a + ')';
+    }
 
-    // DSP toggles inside the showcase
-    document.querySelectorAll('.dsp-toggle').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const on = btn.classList.toggle('on');
-        const badge = btn.querySelector('span:last-child');
-        if (badge) {
-          if (btn.dataset.dsp.startsWith('Slowed')) badge.textContent = on ? '0.85×' : 'OFF';
-          else badge.textContent = on ? 'ON' : 'OFF';
-        }
-        updateTransportMeta();
+    let activeFamily = document.documentElement.getAttribute('data-family') || 'solar';
+    let activeMode = document.documentElement.getAttribute('data-mode') || 'dark';
+    if (!THEMES[activeFamily]) activeFamily = 'solar';
+
+    const swatchGrid = document.getElementById('swatch-grid');
+    if (swatchGrid) {
+      const checkSvg = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>';
+      Object.keys(THEMES).forEach(key => {
+        const t = THEMES[key];
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'swatch-tile' + (key === activeFamily ? ' active' : '');
+        btn.dataset.family = key;
+        btn.title = t.name + ' — ' + t.source;
+        btn.innerHTML =
+          '<span class="swatch-pill">' +
+            '<span class="swatch-half" style="background:' + t.dark[2] + '"><span class="swatch-dot" style="background:' + t.dark[8] + '"></span></span>' +
+            '<span class="swatch-half" style="background:' + t.light[2] + '"><span class="swatch-dot" style="background:' + t.light[8] + '"></span></span>' +
+            '<span class="swatch-check">' + checkSvg + '</span>' +
+          '</span>' +
+          '<span class="swatch-name">' + t.name + '</span>';
+        btn.addEventListener('click', () => applyTheme(key, activeMode));
+        swatchGrid.appendChild(btn);
       });
+    }
+
+    function applyTheme(family, mode) {
+      if (!THEMES[family]) family = 'solar';
+      activeFamily = family;
+      activeMode = mode === 'light' ? 'light' : 'dark';
+      const p = THEMES[family][activeMode];
+      const [base, sidebar, content, raised, hover, text, dim, faint, accent] = p;
+      const vars = {
+        '--bg': base,
+        '--sidebar': sidebar,
+        '--surface': content,
+        '--surface-raised': raised,
+        '--surface-hover': hover,
+        '--line': rgba(dim, activeMode === 'light' ? 0.22 : 0.20),
+        '--line-strong': rgba(dim, activeMode === 'light' ? 0.36 : 0.34),
+        '--text': text,
+        '--text-secondary': dim,
+        '--text-muted': faint,
+        '--accent': accent,
+        '--accent-soft': rgba(accent, activeMode === 'light' ? 0.13 : 0.16),
+        '--accent-ink': bestInk(accent),
+        '--header-bg': rgba(base, activeMode === 'light' ? 0.90 : 0.88)
+      };
+      const root = document.documentElement.style;
+      Object.keys(vars).forEach(k => root.setProperty(k, vars[k]));
+      document.documentElement.setAttribute('data-family', family);
+      document.documentElement.setAttribute('data-mode', activeMode);
+      const meta = document.getElementById('meta-theme-color');
+      if (meta) meta.setAttribute('content', base);
+
+      document.querySelectorAll('.swatch-tile').forEach(el => {
+        el.classList.toggle('active', el.dataset.family === family);
+      });
+      document.querySelectorAll('[data-set-mode]').forEach(el => {
+        const match = el.dataset.setMode === activeMode;
+        el.classList.toggle('active', match);
+        el.setAttribute('aria-selected', match ? 'true' : 'false');
+      });
+
+      const labelEl = document.getElementById('active-theme-label');
+      const srcEl = document.getElementById('active-theme-source');
+      const hexEl = document.getElementById('active-theme-hex');
+      if (labelEl) labelEl.textContent = THEMES[family].name + ' ' + activeMode;
+      if (srcEl) srcEl.textContent = THEMES[family].source;
+      if (hexEl) hexEl.textContent = 'bg ' + base + ' · surface ' + content + ' · accent ' + accent;
+
+      try {
+        localStorage.setItem('lucense-site-family', family);
+        localStorage.setItem('lucense-site-mode', activeMode);
+        localStorage.setItem('lucense-site-vars', JSON.stringify(vars));
+      } catch (e) {}
+    }
+
+    // Apply initial theme cleanly so meta/UI stays in sync
+    applyTheme(activeFamily, activeMode);
+
+    document.querySelectorAll('[data-set-mode]').forEach(btn => {
+      btn.addEventListener('click', () => applyTheme(activeFamily, btn.dataset.setMode));
     });
+    const modeToggle = document.getElementById('mode-toggle');
+    if (modeToggle) {
+      modeToggle.addEventListener('click', () => applyTheme(activeFamily, activeMode === 'light' ? 'dark' : 'light'));
+    }
 
     // OS detection for download highlight & hero button label
     const ua = navigator.userAgent.toLowerCase();
