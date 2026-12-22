@@ -431,4 +431,28 @@ class BackupCompleteTest {
             runCatching { prefs.removeNode() }
         }
     }
+
+    @Test
+    fun `remapPath merges single real noon play with synthetic v1 cluster instead of treating it as synthetic`() {
+        val dir = tempDir("lucense-remap-noon")
+        val oldPath = "G:\\songs\\07 maybe [Musilon] (2).mp3"
+        val relinkTarget = File(dir, "MaybeRenamed.mp3").apply { writeBytes(byteArrayOf(1)) }
+        val store = DesktopStore(File(dir, "lucense.db"))
+        try {
+            val baseTime = 1_797_208_705_000L
+            val events = mutableListOf<PlayEventRow>()
+            events += PlayEventRow(relinkTarget.absolutePath, baseTime + 60_000L, 45_000L, 12, null)
+            repeat(22) { i ->
+                events += PlayEventRow(oldPath, baseTime - i * 1_000L, 200_000L, 12, null)
+            }
+            store.insertPlayEvents(events)
+
+            store.remapPath(oldPath, relinkTarget.absolutePath)
+
+            assertEquals(23, store.playCountByPath()[relinkTarget.absolutePath])
+            assertTrue(oldPath !in store.playCountByPath())
+        } finally {
+            store.close()
+        }
+    }
 }
