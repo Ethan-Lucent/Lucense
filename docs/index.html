@@ -72,7 +72,7 @@
     "applicationCategory": "MultimediaApplication",
     "applicationSubCategory": "Music Player",
     "operatingSystem": "Windows 10, Windows 11, macOS (Apple Silicon & Intel), Linux, Android 7.0+",
-    "softwareVersion": "1.67.2",
+    "softwareVersion": "1.67.3",
     "dateModified": "2026-12-22",
     "license": "https://opensource.org/licenses/MIT",
     "isAccessibleForFree": true,
@@ -949,6 +949,89 @@
       margin-top: auto;
       width: 100%;
     }
+    .dl-size {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      opacity: 0.78;
+      margin-left: 4px;
+    }
+    .dl-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 2px;
+    }
+    .dl-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-family: var(--font-mono);
+      font-size: 0.71rem;
+      color: var(--text-secondary);
+      border: 1px solid var(--line);
+      background: var(--bg);
+      border-radius: 6px;
+      padding: 4px 8px;
+      text-decoration: none;
+      transition: border-color 0.14s ease, color 0.14s ease, background 0.14s ease;
+    }
+    .dl-pill:hover {
+      border-color: var(--accent);
+      color: var(--text);
+      background: var(--accent-soft);
+    }
+    .hero-platforms {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      align-items: center;
+      gap: 8px;
+      margin-top: 14px;
+    }
+    .hero-plat-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 7px 13px;
+      border-radius: 8px;
+      border: 1px solid var(--line);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 0.82rem;
+      font-weight: 500;
+      text-decoration: none;
+      transition: border-color 0.14s ease, background 0.14s ease, transform 0.12s ease;
+    }
+    .hero-plat-btn:hover {
+      border-color: var(--accent);
+      background: var(--surface-raised);
+      transform: translateY(-1px);
+    }
+    .hero-plat-btn.is-current {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+    .hero-plat-btn svg {
+      width: 14px;
+      height: 14px;
+      flex-shrink: 0;
+      opacity: 0.9;
+    }
+    .hero-plat-ext {
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      color: var(--text-muted);
+    }
+    .hero-plat-more {
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+      color: var(--text-muted);
+      text-decoration: none;
+      padding: 6px 8px;
+    }
+    .hero-plat-more:hover {
+      color: var(--accent);
+    }
     .dl-alt {
       text-align: center;
       font-family: var(--font-mono);
@@ -1262,7 +1345,7 @@
       <a class="brand" href="#top">
         <img src="logo.png" alt="Lucense logo" width="24" height="24">
         <span>Lucense</span>
-        <span class="ver-pill" id="nav-ver">v1.67.2</span>
+        <span class="ver-pill" id="nav-ver">v1.67.3</span>
       </a>
       <ul class="nav-links">
         <li><a href="#showcase">Screenshots</a></li>
@@ -1279,7 +1362,7 @@
           <svg class="sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>
           <svg class="moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
         </button>
-        <a class="btn btn-primary btn-sm" id="nav-download" href="https://github.com/Ethan-Lucent/Lucense/releases/latest">Download</a>
+        <a class="btn btn-primary btn-sm" id="nav-download" href="#download">Download</a>
       </div>
     </div>
   </header>
@@ -1293,8 +1376,27 @@
         <strong>Lucense</strong> is a free, offline-first music player and open-source Spotify alternative for desktop and mobile. Built with Kotlin and Compose Multiplatform with gapless <strong>FLAC</strong> playback, an <strong>offline AI vocal remover &amp; 6-stem splitter</strong>, a <strong>lossless waveform trimmer</strong>, live <strong>AutoEQ &amp; Slowed + Reverb DSP</strong>, <strong>synced translated lyrics</strong>, <strong>Shazam ID</strong>, <strong><code>yt-dlp</code> downloads</strong>, <strong>Listening Party</strong>, and <strong>private Wi-Fi LAN Sync</strong>.
       </p>
       <div class="hero-actions">
-        <a class="btn btn-primary" id="hero-download" href="https://github.com/Ethan-Lucent/Lucense/releases/latest">Download <span id="hero-ver">v1.67.2</span></a>
+        <a class="btn btn-primary" id="hero-download" href="https://github.com/Ethan-Lucent/Lucense/releases/download/v1.67.3/Lucense-1.67.3-Setup.exe">Download <span id="hero-ver">v1.67.3</span><span class="dl-size" id="hero-size"></span></a>
         <a class="btn btn-secondary" href="https://github.com/Ethan-Lucent/Lucense" rel="noopener">View on GitHub</a>
+      </div>
+      <div class="hero-platforms" aria-label="Direct platform downloads">
+        <a class="hero-plat-btn" id="hero-dl-windows" href="https://github.com/Ethan-Lucent/Lucense/releases/download/v1.67.3/Lucense-1.67.3-Setup.exe">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 5.5 10.5 4.4v7.1H3V5.5Zm8.5-1.2L21 3v8.5h-9.5V4.3ZM3 12.5h7.5v7.1L3 18.5v-6Zm8.5 0H21V21l-9.5-1.3v-7.2Z"/></svg>
+          Windows <span class="hero-plat-ext">.exe</span>
+        </a>
+        <a class="hero-plat-btn" id="hero-dl-macos" href="https://github.com/Ethan-Lucent/Lucense/releases/download/v1.67.3/Lucense-1.67.3-macos-x64.dmg">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16.365 1.43c0 1.14-.493 2.27-1.177 3.08-.744.9-1.99 1.57-2.987 1.57-.12 0-.23-.02-.3-.03-.01-.06-.04-.22-.04-.39 0-1.15.572-2.27 1.206-2.98.804-.94 2.142-1.64 3.248-1.68.03.13.05.28.05.43Zm4.565 15.71c-.03.07-.463 1.58-1.518 3.12-.945 1.34-1.94 2.71-3.43 2.71-1.517 0-1.9-.88-3.63-.88-1.698 0-2.302.91-3.67.91-1.377 0-2.332-1.26-3.428-2.8-1.287-1.82-2.323-4.63-2.323-7.28 0-4.28 2.797-6.55 5.552-6.55 1.448 0 2.675.95 3.6.95.865 0 2.222-1.01 3.902-1.01.613 0 2.886.06 4.374 2.19-.13.09-2.383 1.37-2.383 4.19 0 3.26 2.854 4.42 2.955 4.45Z"/></svg>
+          macOS <span class="hero-plat-ext">.dmg</span>
+        </a>
+        <a class="hero-plat-btn" id="hero-dl-linux" href="https://github.com/Ethan-Lucent/Lucense/releases/download/v1.67.3/lucense_1.67.3_amd64.deb">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+          Linux <span class="hero-plat-ext">.deb</span>
+        </a>
+        <a class="hero-plat-btn" id="hero-dl-android" href="https://github.com/Ethan-Lucent/Lucense/releases/download/v1.67.3/lucense-arm64-v8a-release.apk">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+          Android <span class="hero-plat-ext">.apk</span>
+        </a>
+        <a class="hero-plat-more" href="#download">All formats ↓</a>
       </div>
       <div class="hero-footnote">100% free forever · Zero telemetry · Zero ads · Zero accounts · SHA-256 verified builds</div>
     </section>
@@ -1558,8 +1660,12 @@
               <li>1-click CUDA 12.9 + cuDNN 9.29 stems</li>
               <li>WinRT SMTC &amp; delta updates</li>
             </ul>
-            <a class="btn btn-primary btn-sm" id="dl-windows" href="https://github.com/Ethan-Lucent/Lucense/releases/latest">Download Setup.exe</a>
-            <a class="dl-alt" href="https://github.com/Ethan-Lucent/Lucense/releases/latest">MSI · Portable · SHA256SUMS</a>
+            <a class="btn btn-primary btn-sm" id="dl-windows" href="https://github.com/Ethan-Lucent/Lucense/releases/download/v1.67.3/Lucense-1.67.3-Setup.exe">Download Setup.exe<span class="dl-size" id="dl-windows-size"></span></a>
+            <div class="dl-pills">
+              <a class="dl-pill" id="dl-windows-msi" href="https://github.com/Ethan-Lucent/Lucense/releases/download/v1.67.3/Lucense-1.67.3.msi">.msi</a>
+              <a class="dl-pill" id="dl-windows-zip" href="https://github.com/Ethan-Lucent/Lucense/releases/download/v1.67.3/Lucense-1.67.3-windows-x64.zip">Portable .zip</a>
+              <a class="dl-pill" id="dl-windows-sha" href="https://github.com/Ethan-Lucent/Lucense/releases/download/v1.67.3/SHA256SUMS-windows">SHA256</a>
+            </div>
           </article>
 
           <article class="dl-card" id="card-macos">
@@ -1574,8 +1680,12 @@
               <li>Now Playing bridge &amp; CoreML stems</li>
               <li>Bundled runtime &amp; CLI tools</li>
             </ul>
-            <a class="btn btn-primary btn-sm" id="dl-macos-arm64" href="https://github.com/Ethan-Lucent/Lucense/releases/latest">Apple Silicon (.dmg)</a>
-            <a class="dl-alt" id="dl-macos-x64" href="https://github.com/Ethan-Lucent/Lucense/releases/latest">Intel Mac (x64 .dmg)</a>
+            <a class="btn btn-primary btn-sm" id="dl-macos-arm64" href="https://github.com/Ethan-Lucent/Lucense/releases/latest">Apple Silicon (.dmg)<span class="dl-size" id="dl-macos-size"></span></a>
+            <div class="dl-pills">
+              <a class="dl-pill" id="dl-macos-x64" href="https://github.com/Ethan-Lucent/Lucense/releases/download/v1.67.3/Lucense-1.67.3-macos-x64.dmg">Intel x64 .dmg</a>
+              <a class="dl-pill" id="dl-macos-arm64-zip" href="https://github.com/Ethan-Lucent/Lucense/releases/latest">arm64 .zip</a>
+              <a class="dl-pill" id="dl-macos-x64-zip" href="https://github.com/Ethan-Lucent/Lucense/releases/download/v1.67.3/Lucense-1.67.3-macos-x64.zip">x64 .zip</a>
+            </div>
           </article>
 
           <article class="dl-card" id="card-linux">
@@ -1590,8 +1700,12 @@
               <li>PipeWire 48 kHz &amp; MPRIS tray</li>
               <li>CUDA/ROCm stems &amp; 1:1 DPI</li>
             </ul>
-            <a class="btn btn-primary btn-sm" id="dl-linux" href="https://github.com/Ethan-Lucent/Lucense/releases/latest">Download .deb</a>
-            <a class="dl-alt" href="https://github.com/Ethan-Lucent/Lucense/releases/latest">Arch · RPM · Portable</a>
+            <a class="btn btn-primary btn-sm" id="dl-linux" href="https://github.com/Ethan-Lucent/Lucense/releases/download/v1.67.3/lucense_1.67.3_amd64.deb">Download .deb<span class="dl-size" id="dl-linux-size"></span></a>
+            <div class="dl-pills">
+              <a class="dl-pill" id="dl-linux-arch" href="https://github.com/Ethan-Lucent/Lucense/releases/download/v1.67.3/lucense-1.67.3-1-x86_64.pkg.tar.zst">Arch .zst</a>
+              <a class="dl-pill" id="dl-linux-rpm" href="https://github.com/Ethan-Lucent/Lucense/releases/download/v1.67.3/lucense-1.67.3-1.x86_64.rpm">.rpm</a>
+              <a class="dl-pill" id="dl-linux-tar" href="https://github.com/Ethan-Lucent/Lucense/releases/download/v1.67.3/Lucense-1.67.3-linux-x64.tar.gz">.tar.gz</a>
+            </div>
           </article>
 
           <article class="dl-card" id="card-android">
@@ -1606,8 +1720,13 @@
               <li>Resumable SHA-256 self-updater</li>
               <li>AI stems, LAN Sync &amp; Android Auto</li>
             </ul>
-            <a class="btn btn-secondary btn-sm" id="dl-android" href="https://github.com/Ethan-Lucent/Lucense/releases/latest">Download arm64 APK</a>
-            <a class="dl-alt" href="https://github.com/Ethan-Lucent/Lucense/releases/latest">armeabi-v7a · x86_64 · universal</a>
+            <a class="btn btn-primary btn-sm" id="dl-android" href="https://github.com/Ethan-Lucent/Lucense/releases/download/v1.67.3/lucense-arm64-v8a-release.apk">Download arm64 APK<span class="dl-size" id="dl-android-size"></span></a>
+            <div class="dl-pills">
+              <a class="dl-pill" id="dl-android-v7a" href="https://github.com/Ethan-Lucent/Lucense/releases/download/v1.67.3/lucense-armeabi-v7a-release.apk">32-bit</a>
+              <a class="dl-pill" id="dl-android-x64" href="https://github.com/Ethan-Lucent/Lucense/releases/download/v1.67.3/lucense-x86_64-release.apk">x86_64</a>
+              <a class="dl-pill" id="dl-android-uni" href="https://github.com/Ethan-Lucent/Lucense/releases/download/v1.67.3/lucense-universal-release.apk">Universal</a>
+              <a class="dl-pill" id="dl-android-sha" href="https://github.com/Ethan-Lucent/Lucense/releases/download/v1.67.3/SHA256SUMS-android">SHA256</a>
+            </div>
           </article>
         </div>
       </div>
@@ -2189,23 +2308,35 @@
     // OS detection for download highlight & hero button label
     const ua = navigator.userAgent.toLowerCase();
     const osInfo = /android/.test(ua)
-      ? { id: 'card-android', label: 'Download for Android' }
+      ? { id: 'card-android', heroPill: 'hero-dl-android', label: 'Download for Android' }
       : /mac os x|macintosh/.test(ua)
-        ? { id: 'card-macos', label: 'Download for macOS' }
+        ? { id: 'card-macos', heroPill: 'hero-dl-macos', label: 'Download for macOS' }
         : /win/.test(ua)
-          ? { id: 'card-windows', label: 'Download for Windows' }
+          ? { id: 'card-windows', heroPill: 'hero-dl-windows', label: 'Download for Windows' }
           : /linux/.test(ua)
-            ? { id: 'card-linux', label: 'Download for Linux' }
+            ? { id: 'card-linux', heroPill: 'hero-dl-linux', label: 'Download for Linux' }
             : null;
     if (osInfo) {
       const card = document.getElementById(osInfo.id);
       if (card) card.classList.add('recommended');
+      const pill = document.getElementById(osInfo.heroPill);
+      if (pill) pill.classList.add('is-current');
       const heroBtn = document.getElementById('hero-download');
-      if (heroBtn) heroBtn.firstChild.textContent = osInfo.label + ' (';
-      if (heroBtn && !heroBtn.textContent.endsWith(')')) heroBtn.appendChild(document.createTextNode(')'));
+      if (heroBtn) {
+        const ver = document.getElementById('hero-ver');
+        const sz = document.getElementById('hero-size');
+        const verText = ver ? ver.textContent : 'v1.67.3';
+        heroBtn.innerHTML = osInfo.label + ' <span id="hero-ver">' + verText + '</span><span class="dl-size" id="hero-size">' + (sz ? sz.textContent : '') + '</span>';
+        // Immediately point hero CTA to the matching platform's default direct URL before API completes
+        if (pill && pill.href) heroBtn.href = pill.href;
+      }
     }
 
-    // Progressive enhancement: update version tags & direct asset links from GitHub Releases API
+    // Progressive enhancement: update version tags, file sizes & direct asset links from GitHub Releases API
+    const fmtSize = bytes => {
+      if (!bytes || bytes <= 0) return '';
+      return ' · ' + Math.round(bytes / (1024 * 1024)) + ' MB';
+    };
     fetch('https://api.github.com/repos/Ethan-Lucent/Lucense/releases/latest', { headers: { Accept: 'application/vnd.github+json' } })
       .then(r => r.ok ? r.json() : null)
       .then(rel => {
@@ -2216,27 +2347,76 @@
         if (heroVer) heroVer.textContent = rel.tag_name;
         const assets = Array.isArray(rel.assets) ? rel.assets : [];
         const pick = fn => assets.find(a => a && a.name && a.browser_download_url && fn(a.name.toLowerCase()));
-        const setHref = (id, asset) => {
+        const setHref = (id, asset, sizeId) => {
           if (!asset) return;
           const el = document.getElementById(id);
           if (el) el.href = asset.browser_download_url;
+          if (sizeId) {
+            const szEl = document.getElementById(sizeId);
+            if (szEl) szEl.textContent = fmtSize(asset.size);
+          }
         };
-        const winAsset = pick(n => n.endsWith('-setup.exe'));
-        const macArmAsset = pick(n => n.includes('macos-arm64') && n.endsWith('.dmg'));
-        const macX64Asset = pick(n => n.includes('macos-x64') && n.endsWith('.dmg'));
-        const linuxAsset = pick(n => n.endsWith('_amd64.deb'));
-        const androidAsset = pick(n => n === 'lucense-arm64-v8a-release.apk');
-        setHref('dl-windows', winAsset);
-        setHref('dl-macos-arm64', macArmAsset);
-        setHref('dl-macos-x64', macX64Asset);
-        setHref('dl-linux', linuxAsset);
-        setHref('dl-android', androidAsset);
+
+        // Windows
+        const winSetup = pick(n => n.endsWith('-setup.exe'));
+        const winMsi = pick(n => n.endsWith('.msi'));
+        const winZip = pick(n => n.includes('windows') && n.endsWith('.zip'));
+        const winSha = pick(n => n === 'sha256sums-windows');
+        setHref('dl-windows', winSetup, 'dl-windows-size');
+        setHref('hero-dl-windows', winSetup);
+        setHref('dl-windows-msi', winMsi);
+        setHref('dl-windows-zip', winZip);
+        setHref('dl-windows-sha', winSha);
+
+        // macOS (fall back to x64 DMG if arm64 is still building on latest release)
+        const macArmDmg = pick(n => n.includes('macos-arm64') && n.endsWith('.dmg'));
+        const macX64Dmg = pick(n => n.includes('macos-x64') && n.endsWith('.dmg'));
+        const macArmZip = pick(n => n.includes('macos-arm64') && n.endsWith('.zip'));
+        const macX64Zip = pick(n => n.includes('macos-x64') && n.endsWith('.zip'));
+        const macPrimary = macArmDmg || macX64Dmg;
+        setHref('dl-macos-arm64', macPrimary, 'dl-macos-size');
+        if (!macArmDmg && macX64Dmg) {
+          const macBtn = document.getElementById('dl-macos-arm64');
+          if (macBtn) macBtn.innerHTML = 'macOS (.dmg · Intel/Rosetta)<span class="dl-size" id="dl-macos-size">' + fmtSize(macX64Dmg.size) + '</span>';
+        }
+        setHref('hero-dl-macos', macPrimary);
+        setHref('dl-macos-x64', macX64Dmg);
+        setHref('dl-macos-arm64-zip', macArmZip || macX64Zip);
+        setHref('dl-macos-x64-zip', macX64Zip);
+
+        // Linux
+        const linuxDeb = pick(n => n.endsWith('_amd64.deb'));
+        const linuxArch = pick(n => n.endsWith('.pkg.tar.zst'));
+        const linuxRpm = pick(n => n.endsWith('.rpm'));
+        const linuxTar = pick(n => n.includes('linux') && n.endsWith('.tar.gz'));
+        setHref('dl-linux', linuxDeb, 'dl-linux-size');
+        setHref('hero-dl-linux', linuxDeb);
+        setHref('dl-linux-arch', linuxArch);
+        setHref('dl-linux-rpm', linuxRpm);
+        setHref('dl-linux-tar', linuxTar);
+
+        // Android
+        const androidArm64 = pick(n => n === 'lucense-arm64-v8a-release.apk');
+        const androidV7a = pick(n => n === 'lucense-armeabi-v7a-release.apk');
+        const androidX64 = pick(n => n === 'lucense-x86_64-release.apk');
+        const androidUni = pick(n => n === 'lucense-universal-release.apk');
+        const androidSha = pick(n => n === 'sha256sums-android');
+        setHref('dl-android', androidArm64, 'dl-android-size');
+        setHref('hero-dl-android', androidArm64);
+        setHref('dl-android-v7a', androidV7a);
+        setHref('dl-android-x64', androidX64);
+        setHref('dl-android-uni', androidUni);
+        setHref('dl-android-sha', androidSha);
+
+        // Hero primary CTA
         if (osInfo) {
-          const heroAsset = osInfo.id === 'card-windows' ? winAsset
-            : osInfo.id === 'card-macos' ? macArmAsset
-            : osInfo.id === 'card-linux' ? linuxAsset
-            : androidAsset;
-          setHref('hero-download', heroAsset);
+          const heroAsset = osInfo.id === 'card-windows' ? winSetup
+            : osInfo.id === 'card-macos' ? macPrimary
+            : osInfo.id === 'card-linux' ? linuxDeb
+            : androidArm64;
+          setHref('hero-download', heroAsset, 'hero-size');
+        } else if (winSetup) {
+          setHref('hero-download', winSetup, 'hero-size');
         }
       })
       .catch(() => {});
