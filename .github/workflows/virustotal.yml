@@ -1,0 +1,285 @@
+name: VirusTotal Release Scan
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to scan (e.g. v1.67.2). Leave blank for latest release."
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    name: Scan release executables on VirusTotal
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check VirusTotal API key
+        id: check
+        env:
+          VT_API_KEY: ${{ secrets.VT_API_KEY }}
+        run: |
+          if [ -z "${VT_API_KEY:-}" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "## VirusTotal scan skipped"
+              echo ""
+              echo "Set the \`VT_API_KEY\` repository secret (free at https://www.virustotal.com/gui/my-apikey) to enable automated 70+ AV executable scanning."
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Resolve release tag and download binaries
+        if: steps.check.outputs.configured == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.tag }}
+          EVENT_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          TAG="${INPUT_TAG:-${EVENT_TAG:-}}"
+          if [ -z "$TAG" ]; then
+            TAG=$(gh release view --repo "${{ github.repository }}" --json tagName --jq '.tagName')
+          fi
+          VER="${TAG#v}"
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          echo "VER=$VER" >> "$GITHUB_ENV"
+          mkdir -p vt-bins
+          echo "Downloading primary installers for $TAG..."
+          gh release download "$TAG" --repo "${{ github.repository }}" --dir vt-bins \
+            --pattern "Lucense-${VER}-Setup.exe" \
+            --pattern "Lucense-${VER}.msi" \
+            --pattern "Lucense-${VER}-macos-arm64.dmg" \
+            --pattern "Lucense-${VER}-macos-x64.dmg" \
+            --pattern "lucense_${VER}_amd64.deb" \
+            --pattern "lucense-arm64-v8a-release.apk"
+          ls -lh vt-bins
+
+      - name: Scan executables on VirusTotal
+        if: steps.check.outputs.configured == 'true'
+        env:
+          VT_API_KEY: ${{ secrets.VT_API_KEY }}
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          import subprocess
+          import sys
+          import time
+          import urllib.error
+          import urllib.request
+
+          API = "https://www.virustotal.com/api/v3"
+          KEY = os.environ["VT_API_KEY"]
+          TAG = os.environ["TAG"]
+          VER = os.environ["VER"]
+
+          TARGETS = [
+              ("Windows Installer", f"Lucense-{VER}-Setup.exe"),
+              ("Windows MSI", f"Lucense-{VER}.msi"),
+              ("macOS (Apple Silicon)", f"Lucense-{VER}-macos-arm64.dmg"),
+              ("macOS (Intel)", f"Lucense-{VER}-macos-x64.dmg"),
+              ("Linux (Debian/Ubuntu)", f"lucense_{VER}_amd64.deb"),
+              ("Android (arm64-v8a)", "lucense-arm64-v8a-release.apk"),
+          ]
+
+          last_call = 0.0
+          MIN_INTERVAL = 16.0  # Respect VirusTotal free-tier 4 req/min quota
+
+          def throttle():
+              global last_call
+              wait = MIN_INTERVAL - (time.monotonic() - last_call)
+              if wait > 0:
+                  time.sleep(wait)
+              last_call = time.monotonic()
+
+          def vt_get(path):
+              throttle()
+              req = urllib.request.Request(
+                  f"{API}{path}",
+                  headers={"x-apikey": KEY, "Accept": "application/json"},
+              )
+              try:
+                  with urllib.request.urlopen(req, timeout=60) as resp:
+                      return resp.status, json.loads(resp.read().decode("utf-8"))
+              except urllib.error.HTTPError as e:
+                  body = e.read().decode("utf-8", errors="replace")
+                  return e.code, body
+
+          def sha256_file(path):
+              h = hashlib.sha256()
+              with open(path, "rb") as f:
+                  for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                      h.update(chunk)
+              return h.hexdigest()
+
+          def upload_large(path):
+              code, data = vt_get("/files/upload_url")
+              if code != 200 or not isinstance(data, dict) or "data" not in data:
+                  raise RuntimeError(f"upload_url failed ({code}): {str(data)[:300]}")
+              upload_url = data["data"]
+              throttle()
+              proc = subprocess.run(
+                  [
+                      "curl", "--max-time", "600", "-sS", "-f",
+                      "-H", f"x-apikey: {KEY}",
+                      "-F", f"file=@{path}",
+                      upload_url,
+                  ],
+                  capture_output=True,
+                  text=True,
+              )
+              if proc.returncode != 0:
+                  raise RuntimeError(f"curl upload failed ({proc.returncode}): {proc.stderr[:300]}")
+              res = json.loads(proc.stdout)
+              return res["data"]["id"]
+
+          def extract_stats(attrs, results_key="results", stats_key="stats"):
+              stats = attrs.get(stats_key) or {}
+              mal = int(stats.get("malicious", 0))
+              sus = int(stats.get("suspicious", 0))
+              und = int(stats.get("undetected", 0))
+              har = int(stats.get("harmless", 0))
+              total = mal + sus + und + har
+              flagged = []
+              res_map = attrs.get(results_key) or {}
+              for eng, info in sorted(res_map.items()):
+                  cat = info.get("category")
+                  if cat in ("malicious", "suspicious"):
+                      flagged.append(f"{eng} ({cat}: {info.get('result') or 'flagged'})")
+              return {
+                  "malicious": mal,
+                  "suspicious": sus,
+                  "undetected": und,
+                  "harmless": har,
+                  "total": total,
+                  "flagged": flagged,
+              }
+
+          records = []
+          pending = []
+
+          # Phase 1: check existing reports by SHA-256; upload only missing files
+          for platform, fname in TARGETS:
+              fpath = os.path.join("vt-bins", fname)
+              if not os.path.isfile(fpath):
+                  print(f"[SKIP] Missing {fname}", flush=True)
+                  continue
+              size_bytes = os.path.getsize(fpath)
+              sha = sha256_file(fpath)
+              print(f"[CHECK] {fname} ({size_bytes / (1024*1024):.1f} MB) sha256={sha}", flush=True)
+              code, data = vt_get(f"/files/{sha}")
+              if code == 200 and isinstance(data, dict):
+                  attrs = data.get("data", {}).get("attributes", {})
+                  st = extract_stats(attrs, results_key="last_analysis_results", stats_key="last_analysis_stats")
+                  if st["total"] > 0:
+                      print(f"  -> Cached report: {st['malicious'] + st['suspicious']}/{st['total']}", flush=True)
+                      records.append({
+                          "platform": platform, "file": fname, "size_bytes": size_bytes,
+                          "sha256": sha, "status": "completed", "cached": True,
+                          "url": f"https://www.virustotal.com/gui/file/{sha}",
+                          **st,
+                      })
+                      continue
+              elif code != 404:
+                  raise RuntimeError(f"VT lookup failed for {fname} ({code}): {str(data)[:300]}")
+
+              print(f"  -> Uploading {fname} to VirusTotal...", flush=True)
+              analysis_id = upload_large(fpath)
+              print(f"  -> Queued analysis_id={analysis_id}", flush=True)
+              pending.append({
+                  "platform": platform, "file": fname, "size_bytes": size_bytes,
+                  "sha256": sha, "analysis_id": analysis_id,
+              })
+
+          # Phase 2: poll queued analyses round-robin (up to 25 minutes)
+          deadline = time.monotonic() + 25 * 60
+          while pending and time.monotonic() < deadline:
+              still_pending = []
+              for item in pending:
+                  code, data = vt_get(f"/analyses/{item['analysis_id']}")
+                  if code != 200 or not isinstance(data, dict):
+                      print(f"  [WARN] Poll {item['file']} HTTP {code}; retrying...", flush=True)
+                      still_pending.append(item)
+                      continue
+                  attrs = data.get("data", {}).get("attributes", {})
+                  status = attrs.get("status", "unknown")
+                  if status == "completed":
+                      st = extract_stats(attrs, results_key="results", stats_key="stats")
+                      print(f"  [DONE] {item['file']}: {st['malicious'] + st['suspicious']}/{st['total']}", flush=True)
+                      records.append({
+                          "platform": item["platform"], "file": item["file"],
+                          "size_bytes": item["size_bytes"], "sha256": item["sha256"],
+                          "status": "completed", "cached": False,
+                          "url": f"https://www.virustotal.com/gui/file/{item['sha256']}",
+                          **st,
+                      })
+                  else:
+                      print(f"  [WAIT] {item['file']}: status={status}", flush=True)
+                      still_pending.append(item)
+              pending = still_pending
+
+          for item in pending:
+              print(f"  [TIMEOUT] {item['file']} still queued", flush=True)
+              records.append({
+                  "platform": item["platform"], "file": item["file"],
+                  "size_bytes": item["size_bytes"], "sha256": item["sha256"],
+                  "status": "queued", "cached": False,
+                  "url": f"https://www.virustotal.com/gui/file/{item['sha256']}",
+                  "malicious": 0, "suspicious": 0, "undetected": 0, "harmless": 0,
+                  "total": 0, "flagged": [],
+              })
+
+          # Keep original TARGETS order
+          order = {fname: i for i, (_, fname) in enumerate(TARGETS)}
+          records.sort(key=lambda r: order.get(r["file"], 999))
+
+          with open("virustotal-report.json", "w", encoding="utf-8") as f:
+              json.dump({"tag": TAG, "records": records}, f, indent=2)
+
+          lines = [
+              f"## VirusTotal Scan Report — {TAG}",
+              "",
+              "| Platform | File | Size | Detections | SHA-256 | Report |",
+              "|---|---|---:|---:|---|---|",
+          ]
+          for r in records:
+              mb = f"{r['size_bytes'] / (1024*1024):.1f} MB"
+              det = f"{r['malicious'] + r['suspicious']}/{r['total']}" if r["status"] == "completed" else "queued"
+              short_sha = f"`{r['sha256'][:12]}…`"
+              lines.append(f"| {r['platform']} | `{r['file']}` | {mb} | {det} | {short_sha} | [View on VirusTotal]({r['url']}) |")
+
+          flagged_any = [r for r in records if r["flagged"]]
+          if flagged_any:
+              lines.extend(["", "### Flagged Engines Detail", ""])
+              for r in flagged_any:
+                  lines.append(f"- **`{r['file']}`**: " + ", ".join(r["flagged"]))
+
+          md = "\n".join(lines) + "\n"
+          with open("virustotal-report.md", "w", encoding="utf-8") as f:
+              f.write(md)
+
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary_path:
+              with open(summary_path, "a", encoding="utf-8") as f:
+                  f.write(md)
+
+          print(md, flush=True)
+          PY
+
+      - name: Upload VirusTotal report artifact
+        if: steps.check.outputs.configured == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: virustotal-report-${{ env.TAG }}
+          path: |
+            virustotal-report.md
+            virustotal-report.json
+          retention-days: 90
