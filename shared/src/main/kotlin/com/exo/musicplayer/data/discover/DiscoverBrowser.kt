@@ -3,6 +3,8 @@ package com.exo.musicplayer.data.discover
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -278,14 +280,29 @@ class DiscoverBrowser(private val scope: CoroutineScope, private val discovery: 
                 val libGenres = _library.value.genres
                 if (homeNow.looked && !homeNow.recommendedGenresBusy && homeNow.recommendedGenres.isEmpty() && libGenres.isNotEmpty()) {
                     _home.update { it.copy(recommendedGenresBusy = true) }
-                    val recGenres = discovery.recommendedGenres(libGenres, homeNow.similar)
+                    val recGenres = discovery.recommendedGenres(libGenres, homeNow.similar) { partial ->
+                        if (partial.isNotEmpty()) _home.update { it.copy(recommendedGenres = partial) }
+                    }
                     _home.update { it.copy(recommendedGenres = recGenres, recommendedGenresBusy = false) }
+                    val after = _home.value
+                    if (recGenres.isNotEmpty() && (after.fresh.isNotEmpty() || after.similar.isNotEmpty())) {
+                        val key = homeSnapshotKey(_library.value.artists, artistSafeguard)
+                        withContext(Dispatchers.IO) {
+                            discovery.saveHomeSnapshot(
+                                key,
+                                DiscoverHomeSnapshot(after.fresh, after.similar, recGenres)
+                            )
+                        }
+                    }
                 }
             }
         }
     }
 
-    /** New releases and suggestions from the library's own artists. */
+    private fun homeSnapshotKey(artists: List<String>, safeguard: Boolean): String =
+        "v1|s=$safeguard|a=${artists.take(12).joinToString(",")}"
+
+    /** New releases and suggestions from the library's own artists, fetched in parallel. */
     private fun loadHome() {
         homeJob?.cancel()
         homeJob = scope.launch {
@@ -297,36 +314,121 @@ class DiscoverBrowser(private val scope: CoroutineScope, private val discovery: 
                 _home.value = HomeState(looked = true)
                 return@launch
             }
-            _home.update {
-                it.copy(
-                    freshBusy = true,
-                    similarBusy = true,
-                    recommendedGenresBusy = true,
-                    unreachable = false,
-                    freshDone = 0,
-                    freshOf = 0
+            val owned = snapshotSongs.map { Discovery.titleKey(it.title) }.toHashSet()
+            val snapshotKey = homeSnapshotKey(artists, artistSafeguard)
+            val cached = withContext(Dispatchers.IO) { discovery.loadHomeSnapshot(snapshotKey) }
+            if (cached != null) {
+                val filteredFresh = Discovery.filterSafeguardReleases(
+                    releases = cached.fresh,
+                    hiddenArtistKeys = hiddenArtistKeys,
+                    libraryTitles = owned,
+                    safeguard = artistSafeguard
                 )
+                _home.update {
+                    it.copy(
+                        fresh = filteredFresh,
+                        similar = cached.similar,
+                        recommendedGenres = cached.recommendedGenres,
+                        freshBusy = true,
+                        similarBusy = true,
+                        recommendedGenresBusy = true,
+                        unreachable = false,
+                        freshDone = 0,
+                        freshOf = 0,
+                        looked = true
+                    )
+                }
+            } else {
+                _home.update {
+                    it.copy(
+                        freshBusy = true,
+                        similarBusy = true,
+                        recommendedGenresBusy = true,
+                        unreachable = false,
+                        freshDone = 0,
+                        freshOf = 0
+                    )
+                }
             }
-            val fresh = discovery.newFrom(
-                libraryArtists = artists,
-                librarySongs = snapshotSongs,
-                safeguard = artistSafeguard,
-                hiddenArtistKeys = hiddenArtistKeys
-            ) { found, done, of ->
-                _home.update { it.copy(fresh = found, freshDone = done, freshOf = of) }
+
+            val initialGenres = _library.value.genres
+            val (fresh, similar, recGenres) = coroutineScope {
+                val freshDeferred = async {
+                    val found = discovery.newFrom(
+                        libraryArtists = artists,
+                        librarySongs = snapshotSongs,
+                        safeguard = artistSafeguard,
+                        hiddenArtistKeys = hiddenArtistKeys
+                    ) { list, done, of ->
+                        _home.update {
+                            it.copy(
+                                fresh = if (list.isNotEmpty() || done == of) list else it.fresh,
+                                freshDone = done,
+                                freshOf = of
+                            )
+                        }
+                    }
+                    _home.update { it.copy(fresh = found, freshBusy = false, looked = true) }
+                    found
+                }
+
+                val similarDeferred = async {
+                    val found = discovery.similarTo(artists) { partial ->
+                        if (partial.isNotEmpty()) _home.update { it.copy(similar = partial) }
+                    }
+                    _home.update { it.copy(similar = found, similarBusy = false) }
+                    found
+                }
+
+                val recDeferred = async {
+                    var rec = if (initialGenres.isNotEmpty()) {
+                        discovery.recommendedGenres(initialGenres, emptyList()) { partial ->
+                            if (partial.isNotEmpty()) _home.update { it.copy(recommendedGenres = partial) }
+                        }
+                    } else {
+                        emptyList()
+                    }
+                    if (rec.size < 12) {
+                        val sim = similarDeferred.await()
+                        val latestGenres = _library.value.genres
+                        if (latestGenres.isNotEmpty()) {
+                            rec = discovery.recommendedGenres(latestGenres, sim) { partial ->
+                                if (partial.isNotEmpty()) _home.update { it.copy(recommendedGenres = partial) }
+                            }
+                        }
+                    }
+                    _home.update {
+                        it.copy(
+                            recommendedGenres = if (rec.isNotEmpty()) rec else it.recommendedGenres,
+                            recommendedGenresBusy = false
+                        )
+                    }
+                    rec
+                }
+
+                Triple(freshDeferred.await(), similarDeferred.await(), recDeferred.await())
             }
+
             // Nothing at all usually means nothing could be asked, not that
             // nobody released anything; only then is it worth checking which.
-            if (fresh.isEmpty() && !discovery.reachable()) {
-                _home.value = HomeState(unreachable = true, looked = true)
+            if (fresh.isEmpty() && similar.isEmpty() && !discovery.reachable()) {
+                _home.value = HomeState(
+                    unreachable = true,
+                    looked = true,
+                    recommendedGenres = recGenres.ifEmpty { _home.value.recommendedGenres }
+                )
                 return@launch
             }
-            _home.update { it.copy(fresh = fresh, freshBusy = false, looked = true) }
-            val similar = discovery.similarTo(artists)
-            _home.update { it.copy(similar = similar, similarBusy = false) }
-            val currentLibraryGenres = _library.value.genres
-            val recGenres = discovery.recommendedGenres(currentLibraryGenres, similar)
-            _home.update { it.copy(recommendedGenres = recGenres, recommendedGenresBusy = false) }
+            withContext(Dispatchers.IO) {
+                discovery.saveHomeSnapshot(
+                    snapshotKey,
+                    DiscoverHomeSnapshot(
+                        fresh = fresh,
+                        similar = similar,
+                        recommendedGenres = recGenres.ifEmpty { _home.value.recommendedGenres }
+                    )
+                )
+            }
         }
     }
 

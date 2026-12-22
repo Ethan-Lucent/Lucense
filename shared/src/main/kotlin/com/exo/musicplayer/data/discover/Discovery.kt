@@ -17,6 +17,7 @@ import java.security.MessageDigest
 import java.text.Normalizer
 import java.time.LocalDate
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -45,7 +46,8 @@ class Discovery(cacheDir: File?) {
 
     private val cache = DiscoverCache(cacheDir)
     private val musicBrainz = Pace(1_100)
-    private val deezer = Pace(130)
+    private val deezer = Pace(110)
+    private val consecutiveDeezerFailures = AtomicInteger(0)
 
     // ---- Genres ----------------------------------------------------------------
 
@@ -273,7 +275,7 @@ class Discovery(cacheDir: File?) {
     suspend fun newFrom(
         libraryArtists: List<String>,
         days: Int = 120,
-        limit: Int = 150,
+        limit: Int = 50,
         librarySongs: List<LibrarySong> = emptyList(),
         safeguard: Boolean = true,
         hiddenArtistKeys: Set<String> = emptySet(),
@@ -281,10 +283,12 @@ class Discovery(cacheDir: File?) {
     ): List<DiscoverRelease> {
         val since = LocalDate.now().minusDays(days.toLong()).toString()
         val names = libraryArtists.take(limit)
+        if (names.isEmpty()) return emptyList()
         val seenArtists = HashSet<Long>()
         val found = ArrayList<DiscoverRelease>()
         val shared = Mutex()
         val next = AtomicInteger(0)
+        val aborted = AtomicBoolean(false)
         var done = 0
 
         val songsByArtist = if (safeguard && librarySongs.isNotEmpty()) {
@@ -313,12 +317,14 @@ class Discovery(cacheDir: File?) {
             .distinctBy { it.id }
             .distinctBy { plain(it.title) + it.date }
 
+        onProgress(emptyList(), 0, names.size)
+
         // A few artists at a time. The requests still start no closer together
         // than Deezer allows; what overlaps is the waiting for each answer.
         coroutineScope {
             repeat(WORKERS) {
                 launch {
-                    while (true) {
+                    while (!aborted.get()) {
                         val index = next.getAndIncrement()
                         if (index >= names.size) break
                         val fresh = ArrayList<DiscoverRelease>()
@@ -326,6 +332,14 @@ class Discovery(cacheDir: File?) {
                             resolveVerified(names[index], songsByArtist)
                         } else {
                             resolve(names[index])
+                        }
+                        if (artists.isEmpty() && consecutiveDeezerFailures.get() >= FAIL_FAST_THRESHOLD) {
+                            if (!aborted.get() && !reachable()) {
+                                aborted.set(true)
+                                break
+                            } else {
+                                consecutiveDeezerFailures.set(0)
+                            }
                         }
                         for (artist in artists) {
                             val id = artist.deezerId ?: continue
@@ -336,49 +350,62 @@ class Discovery(cacheDir: File?) {
                         shared.withLock {
                             found += fresh
                             done++
-                            if (done % 4 == 0 || done == names.size) onProgress(sorted(), done, names.size)
+                            if (done <= 8 || done % 3 == 0 || done == names.size) onProgress(sorted(), done, names.size)
                         }
                     }
                 }
             }
         }
-        return sorted()
+        return sorted().also { result ->
+            if (aborted.get() && done < names.size) onProgress(result, names.size, names.size)
+        }
     }
 
     /**
      * Picks up to [limit] genres related to [libraryGenres] and [similarArtists]
-     * that aren't already in [libraryGenres].
+     * that aren't already in [libraryGenres], streaming partial results via [onProgress].
      */
     suspend fun recommendedGenres(
         libraryGenres: List<String>,
         similarArtists: List<DiscoverArtist>,
-        limit: Int = 24
+        limit: Int = 24,
+        onProgress: (List<String>) -> Unit = {}
     ): List<String> {
         val owned = libraryGenres.map { it.trim().lowercase(Locale.ROOT) }.filter { it.isNotEmpty() }.toHashSet()
         val votes = LinkedHashMap<String, Float>()
-        for ((index, seed) in libraryGenres.take(4).withIndex()) {
-            val boost = (4 - index).toFloat()
+        fun ranked(): List<String> = votes.entries
+            .sortedByDescending { it.value }
+            .map { it.key }
+            .take(limit)
+
+        for ((index, seed) in libraryGenres.take(3).withIndex()) {
+            val boost = (3 - index).toFloat()
             val page = genre(seed) ?: continue
+            var added = false
             page.nearby.forEachIndexed { pos, neighbor ->
                 val clean = neighbor.trim().lowercase(Locale.ROOT)
                 if (clean.isNotEmpty() && clean !in owned) {
                     votes.merge(clean, boost + (14 - pos).coerceAtLeast(1) * 0.1f, Float::plus)
+                    added = true
                 }
             }
+            if (added) onProgress(ranked())
         }
-        for (artist in similarArtists.take(6)) {
-            val tags = genresOf(artist.name)
-            tags.forEachIndexed { pos, tag ->
-                val clean = tag.trim().lowercase(Locale.ROOT)
-                if (clean.isNotEmpty() && clean !in owned) {
-                    votes.merge(clean, 1.5f + (8 - pos).coerceAtLeast(1) * 0.1f, Float::plus)
+        if (votes.size < 12) {
+            for (artist in similarArtists.take(3)) {
+                val tags = genresOf(artist.name)
+                var added = false
+                tags.forEachIndexed { pos, tag ->
+                    val clean = tag.trim().lowercase(Locale.ROOT)
+                    if (clean.isNotEmpty() && clean !in owned) {
+                        votes.merge(clean, 1.5f + (8 - pos).coerceAtLeast(1) * 0.1f, Float::plus)
+                        added = true
+                    }
                 }
+                if (added) onProgress(ranked())
             }
         }
-        return votes.entries
-            .sortedByDescending { it.value }
-            .map { it.key }
-            .take(limit)
+        return ranked()
     }
 
     /** Resolves [field] and uses the user's own tracks to disambiguate homonym artists on Deezer. */
@@ -408,28 +435,137 @@ class Discovery(cacheDir: File?) {
 
     /**
      * Artists like the ones in a library that aren't in it: whoever is "similar"
-     * to the most of them comes first.
+     * to the most of them comes first. Resolves seeds in parallel and streams
+     * intermediate rankings via [onProgress].
      */
-    suspend fun similarTo(libraryArtists: List<String>, seeds: Int = 14): List<DiscoverArtist> {
+    suspend fun similarTo(
+        libraryArtists: List<String>,
+        seeds: Int = 10,
+        onProgress: (List<DiscoverArtist>) -> Unit = {}
+    ): List<DiscoverArtist> {
+        if (libraryArtists.isEmpty() || seeds <= 0) return emptyList()
         val mine = libraryArtists.flatMap { listOf(it) + split(it) }.map(::plain).toHashSet()
         val votes = LinkedHashMap<Long, Pair<DiscoverArtist, Int>>()
-        var used = 0
-        for (field in libraryArtists) {
-            if (used >= seeds) break
-            for (artist in resolve(field)) {
-                val id = artist.deezerId ?: continue
-                used++
-                related(id).forEach { other ->
-                    val otherId = other.deezerId ?: return@forEach
-                    if (plain(other.name) in mine) return@forEach
-                    votes[otherId] = other to ((votes[otherId]?.second ?: 0) + 1)
-                }
-            }
-        }
-        return votes.values
+        val seenSeedIds = HashSet<Long>()
+        val mutex = Mutex()
+        val next = AtomicInteger(0)
+        val used = AtomicInteger(0)
+        val aborted = AtomicBoolean(false)
+
+        fun ranked(): List<DiscoverArtist> = votes.values
             .sortedWith(compareByDescending<Pair<DiscoverArtist, Int>> { it.second }.thenByDescending { it.first.fans ?: 0 })
             .map { it.first }
             .take(40)
+
+        coroutineScope {
+            repeat(WORKERS) {
+                launch {
+                    while (!aborted.get() && used.get() < seeds) {
+                        val index = next.getAndIncrement()
+                        if (index >= libraryArtists.size) break
+                        val resolved = resolve(libraryArtists[index])
+                        if (resolved.isEmpty() && consecutiveDeezerFailures.get() >= FAIL_FAST_THRESHOLD) {
+                            if (!aborted.get() && !reachable()) {
+                                aborted.set(true)
+                                break
+                            } else {
+                                consecutiveDeezerFailures.set(0)
+                            }
+                        }
+                        for (artist in resolved) {
+                            val id = artist.deezerId ?: continue
+                            val claimed = mutex.withLock {
+                                if (used.get() >= seeds || !seenSeedIds.add(id)) false
+                                else {
+                                    used.incrementAndGet()
+                                    true
+                                }
+                            }
+                            if (!claimed) continue
+                            val others = related(id)
+                            val snapshot = mutex.withLock {
+                                others.forEach { other ->
+                                    val otherId = other.deezerId ?: return@forEach
+                                    if (plain(other.name) in mine) return@forEach
+                                    votes[otherId] = other to ((votes[otherId]?.second ?: 0) + 1)
+                                }
+                                ranked()
+                            }
+                            if (snapshot.isNotEmpty()) onProgress(snapshot)
+                        }
+                    }
+                }
+            }
+        }
+        return mutex.withLock { ranked() }
+    }
+
+    /** Loads a previously saved Discover Home snapshot for instant display on open. */
+    fun loadHomeSnapshot(fingerprint: String, maxAgeMs: Long = 6 * HOUR): DiscoverHomeSnapshot? {
+        val text = cache.get("home_snapshot:$fingerprint", maxAgeMs) ?: return null
+        return runCatching {
+            val root = JSONObject(text)
+            val fresh = root.optJSONArray("fresh").objects().map { r ->
+                DiscoverRelease(
+                    id = r.optLong("id"),
+                    title = r.optString("title"),
+                    artist = r.optString("artist"),
+                    date = r.optString("date"),
+                    kind = r.optString("kind").ifBlank { "album" },
+                    coverUrl = r.optString("coverUrl").takeIf { it.startsWith("http") },
+                    artistId = r.optLong("artistId", -1L).takeIf { it > 0 }
+                )
+            }
+            val similar = root.optJSONArray("similar").objects().map { a ->
+                DiscoverArtist(
+                    name = a.optString("name"),
+                    deezerId = a.optLong("deezerId", -1L).takeIf { it > 0 },
+                    pictureUrl = a.optString("pictureUrl").takeIf { it.startsWith("http") },
+                    fans = a.optInt("fans", -1).takeIf { it >= 0 },
+                    weight = a.optDouble("weight", Double.NaN).takeIf { !it.isNaN() }?.toFloat()
+                )
+            }
+            val recGenres = root.optJSONArray("recommendedGenres")?.let { arr ->
+                (0 until arr.length()).mapNotNull { arr.optString(it).takeIf(String::isNotBlank) }
+            }.orEmpty()
+            if (fresh.isEmpty() && similar.isEmpty() && recGenres.isEmpty()) null
+            else DiscoverHomeSnapshot(fresh, similar, recGenres)
+        }.getOrNull()
+    }
+
+    /** Persists the current Discover Home snapshot so the next open renders instantly. */
+    fun saveHomeSnapshot(fingerprint: String, snapshot: DiscoverHomeSnapshot) {
+        if (snapshot.fresh.isEmpty() && snapshot.similar.isEmpty() && snapshot.recommendedGenres.isEmpty()) return
+        runCatching {
+            val root = JSONObject().apply {
+                put("fresh", JSONArray().apply {
+                    snapshot.fresh.forEach { r ->
+                        put(JSONObject().apply {
+                            put("id", r.id)
+                            put("title", r.title)
+                            put("artist", r.artist)
+                            put("date", r.date)
+                            put("kind", r.kind)
+                            if (r.coverUrl != null) put("coverUrl", r.coverUrl)
+                            if (r.artistId != null) put("artistId", r.artistId)
+                        })
+                    }
+                })
+                put("similar", JSONArray().apply {
+                    snapshot.similar.forEach { a ->
+                        put(JSONObject().apply {
+                            put("name", a.name)
+                            if (a.deezerId != null) put("deezerId", a.deezerId)
+                            if (a.pictureUrl != null) put("pictureUrl", a.pictureUrl)
+                            if (a.fans != null) put("fans", a.fans)
+                            if (a.weight != null) put("weight", a.weight.toDouble())
+                        })
+                    }
+                })
+                put("recommendedGenres", JSONArray(snapshot.recommendedGenres))
+            }
+            cache.put("home_snapshot:$fingerprint", root.toString())
+        }
     }
 
     // ---- Songs by name ---------------------------------------------------------
@@ -507,10 +643,17 @@ class Discovery(cacheDir: File?) {
             runCatching { JSONObject(kept) }.getOrNull()?.let { return@withContext it }
         }
         repeat(3) {
-            val text = deezer.run { fetch(url) } ?: return@withContext null
+            val text = deezer.run { fetch(url) }
+            if (text == null) {
+                consecutiveDeezerFailures.incrementAndGet()
+                return@withContext null
+            }
             val json = runCatching { JSONObject(text) }.getOrNull() ?: return@withContext null
             val error = json.optJSONObject("error")
             if (error == null) {
+                consecutiveDeezerFailures.set(0)
+                reached = true
+                reachedAt = System.currentTimeMillis()
                 cache.put(url, text)
                 return@withContext json
             }
@@ -555,8 +698,10 @@ class Discovery(cacheDir: File?) {
     )
 
     companion object {
-        /** Artists looked up side by side for "new from your artists". */
+        /** Artists looked up side by side for "new from your artists" and "you might like". */
         private const val WORKERS = 6
+        /** Consecutive Deezer network failures before checking reachability and bailing early. */
+        private const val FAIL_FAST_THRESHOLD = 6
 
         private const val MINUTE = 60_000L
         private const val HOUR = 60 * MINUTE
@@ -712,20 +857,37 @@ private class Pace(private val gapMs: Long) {
 }
 
 /**
- * Answers kept as files, named by a hash of what was asked. Without a
- * directory nothing is kept and everything is asked afresh.
+ * Answers kept in memory (LRU) and as files named by a hash of what was asked.
+ * Without a directory, answers are still cached in memory for the session.
  */
 private class DiscoverCache(private val dir: File?) {
 
+    private val memory = object : LinkedHashMap<String, Pair<Long, String>>(128, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Long, String>>?): Boolean =
+            size > MAX_MEMORY_ENTRIES
+    }
+
     fun get(key: String, maxAgeMs: Long): String? {
+        val now = System.currentTimeMillis()
+        synchronized(memory) {
+            val cached = memory[key]
+            if (cached != null && (maxAgeMs == Long.MAX_VALUE || now - cached.first <= maxAgeMs)) {
+                return cached.second
+            }
+        }
         val file = file(key) ?: return null
         if (!file.isFile) return null
-        val age = System.currentTimeMillis() - file.lastModified()
+        val modified = file.lastModified()
+        val age = now - modified
         if (maxAgeMs != Long.MAX_VALUE && age > maxAgeMs) return null
-        return runCatching { file.readText() }.getOrNull()?.takeIf { it.isNotEmpty() }
+        val text = runCatching { file.readText() }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return null
+        synchronized(memory) { memory[key] = modified to text }
+        return text
     }
 
     fun put(key: String, text: String) {
+        val now = System.currentTimeMillis()
+        synchronized(memory) { memory[key] = now to text }
         val file = file(key) ?: return
         runCatching {
             file.parentFile?.mkdirs()
@@ -737,5 +899,9 @@ private class DiscoverCache(private val dir: File?) {
         val root = dir ?: return null
         val digest = MessageDigest.getInstance("SHA-1").digest(key.toByteArray())
         return File(root, digest.joinToString("") { "%02x".format(it) } + ".json")
+    }
+
+    companion object {
+        private const val MAX_MEMORY_ENTRIES = 400
     }
 }
