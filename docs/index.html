@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Lucense — Open-Source Cross-Platform Music Player with Liquid Glass UI</title>
-  <meta name="description" content="Lucense is a 100% free, open-source, local-first music player for Windows, Linux, and Android built by a solo 18-year-old Persian developer. Hybrid Liquid Glass UI, live DSP, Shazam ID, synced lyrics, yt-dlp downloads — zero telemetry, zero data selling, forever.">
+  <title>Lucense — Free Open-Source Music Player for Windows, macOS, Linux &amp; Android | AI Vocal Remover, FLAC &amp; Synced Lyrics</title>
+  <meta name="description" content="Lucense is a 100% free, open-source, offline-first music player for Windows, macOS (Apple Silicon &amp; Intel), Linux, and Android. Enjoy FLAC gapless playback, offline AI vocal remover &amp; 6-stem splitter, AutoEQ &amp; Slowed+Reverb DSP, synced translated lyrics, Shazam ID, yt-dlp downloads, Listening Party, Wi-Fi LAN Sync, and Hybrid Liquid Glass UI — zero ads, zero telemetry, zero data selling.">
   <meta name="author" content="Ethan Lucent">
   <meta name="theme-color" content="#090810">
   <link rel="canonical" href="https://ethan-lucent.github.io/Lucense/">
@@ -14,17 +14,17 @@
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Lucense">
   <meta property="og:url" content="https://ethan-lucent.github.io/Lucense/">
-  <meta property="og:title" content="Lucense — Open-Source Music Player with Liquid Glass UI">
-  <meta property="og:description" content="100% free, local-first music player for Windows, Linux & Android built by a solo 18-year-old Persian developer. Hybrid Liquid Glass UI, live DSP, Shazam ID, synced lyrics, and yt-dlp downloads — no accounts, no telemetry, never sold.">
+  <meta property="og:title" content="Lucense — Free Open-Source Music Player for Windows, macOS, Linux &amp; Android">
+  <meta property="og:description" content="Offline-first Spotify alternative with Hybrid Liquid Glass UI, offline AI vocal remover &amp; stem splitter, FLAC gapless playback, AutoEQ &amp; Slowed+Reverb DSP, synced lyrics, Shazam ID, yt-dlp downloads, Listening Party &amp; Wi-Fi LAN Sync. Zero ads, zero telemetry, forever free.">
   <meta property="og:image" content="https://ethan-lucent.github.io/Lucense/social-preview.png">
   <meta property="og:image:width" content="1280">
   <meta property="og:image:height" content="640">
-  <meta property="og:image:alt" content="Lucense open-source cross-platform music player with Hybrid Liquid Glass UI">
+  <meta property="og:image:alt" content="Lucense open-source cross-platform music player for Windows, macOS, Linux and Android with Hybrid Liquid Glass UI">
 
   <!-- Twitter / X Card -->
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Lucense — Open-Source Music Player with Liquid Glass UI">
-  <meta name="twitter:description" content="100% free, local-first Kotlin Multiplatform music player for Windows, Linux & Android built by a solo 18-year-old Persian developer. Hybrid Liquid Glass UI, live DSP, Shazam ID, synced lyrics — zero telemetry, zero data selling.">
+  <meta name="twitter:title" content="Lucense — Free Open-Source Music Player (Windows, macOS, Linux &amp; Android)">
+  <meta name="twitter:description" content="100% free local-first music player with Hybrid Liquid Glass UI, offline AI stem splitter/vocal remover, FLAC gapless + AutoEQ + Slowed+Reverb DSP, synced lyrics, Shazam ID, yt-dlp downloads, Listening Party &amp; LAN Sync.">
   <meta name="twitter:image" content="https://ethan-lucent.github.io/Lucense/social-preview.png">
 
   <!-- Structured Data for Google Rich Results -->
@@ -33,15 +33,19 @@
     "@context": "https://schema.org",
     "@type": "SoftwareApplication",
     "name": "Lucense",
-    "alternateName": "Lucense Music Player",
-    "description": "100% free, open-source, local-first cross-platform music player for Windows, Linux, and Android built with Kotlin and Compose Multiplatform by a solo 18-year-old Persian independent developer. Features Hybrid Liquid Glass UI, audio-reactive shaders, gapless playback, WSOLA + Kaiser-sinc speed/pitch DSP, 10-band EQ + AutoEQ, Shazam acoustic identification, synced & translated lyrics, yt-dlp downloads, and local Wi-Fi LAN Sync — with zero telemetry and zero data selling.",
+    "alternateName": [
+      "Lucense Music Player",
+      "Lucense Audio Player"
+    ],
+    "description": "100% free, open-source, offline-first cross-platform music player for Windows, macOS (Apple Silicon and Intel), Linux, and Android built with Kotlin and Compose Multiplatform by a solo 18-year-old Persian developer. Includes Hybrid Liquid Glass UI, offline AI vocal remover and 6-stem splitter (CUDA/ROCm/CoreML/Live CPU), gapless FLAC playback, WSOLA and Kaiser-sinc Slowed+Reverb DSP, 10-band EQ with AutoEQ, Shazam acoustic identification, synced and translated lyrics, built-in yt-dlp downloads and playlist import, Listening Party, and private Wi-Fi LAN Sync — with zero telemetry and zero data selling.",
     "url": "https://ethan-lucent.github.io/Lucense/",
     "downloadUrl": "https://github.com/Ethan-Lucent/Lucense/releases/latest",
     "codeRepository": "https://github.com/Ethan-Lucent/Lucense",
     "applicationCategory": "MultimediaApplication",
     "applicationSubCategory": "Music Player",
-    "operatingSystem": "Windows 10, Windows 11, Linux, Android",
-    "softwareVersion": "1.62.0",
+    "operatingSystem": "Windows 10, Windows 11, macOS (Apple Silicon & Intel), Linux, Android 7.0+",
+    "softwareVersion": "1.67.2",
+    "dateModified": "2026-12-22",
     "license": "https://opensource.org/licenses/MIT",
     "isAccessibleForFree": true,
     "image": "https://ethan-lucent.github.io/Lucense/social-preview.png",
@@ -56,14 +60,16 @@
       "url": "https://github.com/Ethan-Lucent"
     },
     "featureList": [
-      "Hybrid Liquid Glass UI with SkSL/AGSL refractive optical surfaces and 19 theme families",
-      "Gapless playback, crossfade, ReplayGain and Opus R128 loudness levelling",
-      "Real-time DSP: WSOLA and Kaiser-windowed sinc speed/pitch, 10-band EQ, AutoEQ, reverb, distortion, lo-fi, 8D",
-      "Simultaneous sample-locked multi-device audio output",
-      "Shazam peak fingerprinting and 7-catalogue track identification",
-      "Synced LRC lyrics with inline local-cached translation",
-      "Built-in yt-dlp and spotdl audio downloads with SponsorBlock cut",
-      "Local Wi-Fi LAN Sync between PC and Android without cloud accounts",
+      "Cross-platform native builds for Windows 10/11, macOS (Apple Silicon & Intel), Linux (.deb, .rpm, Arch .pkg.tar.zst, .tar.gz), and signed Android APKs",
+      "Offline AI stem splitter and vocal remover (SCNet Base, 5.8 ms live CPU StemgenRT, MDX-Net Inst HQ4, BS-RoFormer-SW 6-stem, optional HTDemucs 6s) with Windows CUDA 12.9/cuDNN 9.29 auto-install, Linux CUDA/ROCm, and Apple Silicon CoreML",
+      "Gapless FLAC/Opus/MP3 playback, crossfade, ReplayGain and Opus R128 loudness levelling, and simultaneous multi-device output",
+      "Real-time DSP: WSOLA and 64-tap Kaiser-sinc speed/pitch (Slowed + Reverb, Nightcore), 10-band EQ, AutoEQ headphone profiles, reverb, distortion, lo-fi, and 8D",
+      "Hybrid Liquid Glass UI with SkSL/AGSL refractive optical surfaces, 19 theme families, dynamic cover accents, and audio-reactive shaders",
+      "Synced LRC karaoke lyrics (LRCLIB, KuGou, NetEase, Genius, QQ Music, optional Musixmatch) with inline local-cached translation",
+      "Local Shazam peak fingerprinting, 7-catalogue track identification, acoustic duplicate detection, and Telegram header repair",
+      "Built-in yt-dlp and spotdl downloads with SponsorBlock cut and Spotify/Apple Music/YouTube/SoundCloud playlist import",
+      "Listening Party synchronized LAN playback and private 6-digit PIN Wi-Fi LAN Sync between PC and Android",
+      "Resumable HTTP Range + SHA-256 verified Android self-updater using PackageInstaller.Session and SHA-256 delta updates on Desktop",
       "Zero telemetry, zero accounts, zero ads, and strict no-data-selling guarantee"
     ]
   }
@@ -75,7 +81,7 @@
     "mainEntity": [
       {
         "@type": "Question",
-        "name": "Is Lucense free and open source?",
+        "name": "Is Lucense completely free and open source?",
         "acceptedAnswer": {
           "@type": "Answer",
           "text": "Yes. Lucense is 100% free and MIT-licensed open-source software built by a solo 18-year-old Persian developer with no formal tech degree, funded out of pocket. There are no paywalls, subscriptions, accounts, ads, telemetry, or data selling — ever."
@@ -83,26 +89,58 @@
       },
       {
         "@type": "Question",
-        "name": "What platforms does Lucense support?",
+        "name": "What platforms does Lucense support and which Android APK should I download?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Lucense provides native installers and portable archives for 64-bit Windows 10/11 (Setup.exe, MSI, portable zip), 64-bit Linux (.deb, .rpm, portable tar.gz), and signed Android APKs (universal, arm64-v8a, armeabi-v7a)."
+          "text": "Lucense ships native releases for Windows 10/11 (Setup.exe, MSI, portable zip), macOS (Apple Silicon arm64 and Intel x64 DMG/zip), Linux (.deb, .rpm, Arch .pkg.tar.zst, portable .tar.gz), and Android 7.0+ signed APKs. For almost all modern Android phones, pick lucense-arm64-v8a-release.apk (~70 MB) instead of the 252 MB universal APK."
         }
       },
       {
         "@type": "Question",
-        "name": "What technology stack powers Lucense?",
+        "name": "Does Lucense include a free offline AI vocal remover and stem splitter?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Lucense is built with Kotlin and Compose Multiplatform (Skiko) on desktop and Jetpack Compose with Media3/ExoPlayer on Android, sharing a single pure-JVM core module for music search, fingerprinting, DSP presets, and metadata ranking."
+          "text": "Yes. Lucense separates Vocals, Drums, Bass, Guitar, Piano, and Other 100% offline using ONNX Runtime models (bundled SCNet Base, 5.8 ms live CPU StemgenRT, MDX-Net Inst HQ4, BS-RoFormer-SW 6-stem, and optional HTDemucs 6s). Hardware acceleration supports 1-click CUDA 12.9 + cuDNN 9.29 on Windows, CUDA/ROCm on Linux, and CoreML on Apple Silicon."
         }
       },
       {
         "@type": "Question",
-        "name": "Does Lucense collect or sell user data?",
+        "name": "Can Lucense play lossless FLAC with gapless playback, ReplayGain, AutoEQ, and Slowed + Reverb?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Never. Lucense is strictly local-first with zero telemetry, zero analytics, and zero accounts. Your music stays on your device, and external requests only happen when you explicitly invoke online features like lyrics, Shazam peak identification (raw audio never leaves your device), Discover, or downloads."
+          "text": "Yes. Lucense plays FLAC, Opus, MP3, M4A, OGG, and WAV with true gapless playback, 2–12 second crossfade, ReplayGain and Opus R128 loudness levelling, a 10-band equalizer with AutoEQ headphone profiles, simultaneous sample-locked multi-device output, and real-time WSOLA + Kaiser-sinc speed/pitch DSP for Slowed + Reverb and Nightcore."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "How do synced lyrics, translation, Shazam identification, and yt-dlp playlist downloads work?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Lucense fetches synced LRC lyrics from LRCLIB, KuGou, NetEase, Genius, QQ Music, and optional Musixmatch with per-song offset and locally cached inline translation. Track identification computes compact acoustic peaks locally for Shazam (raw audio never leaves your device). Built-in yt-dlp and spotdl let you import Spotify, Apple Music, YouTube, and SoundCloud links and download clean, tagged audio with SponsorBlock cuts."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "How do Wi-Fi LAN Sync and Listening Party work without cloud accounts?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "LAN Sync runs a temporary 6-digit PIN server strictly on your local Wi-Fi network to sync playlists, favourites, ratings, and play counts between your desktop and Android phone with zero cloud servers. Listening Party synchronizes live playback across devices on your local network."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "How does Lucense handle privacy and offline playback?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Lucense is strictly local-first with zero telemetry, zero analytics, and zero accounts. Your music stays in your own folders and plays completely offline. Network requests only happen when you invoke online features like lyrics, covers, Shazam peak ID, Discover, or downloads. Data selling will never be part of Lucense."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Why do Windows SmartScreen or macOS Gatekeeper show a warning on installers?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Desktop builds are compiled transparently on GitHub Actions with published SHA-256 checksums, but are not yet Authenticode or Apple-notarized (paid certificates are costly for a solo developer). On Windows SmartScreen, choose More info -> Run anyway. On macOS, run xattr -cr /Applications/Lucense.app or right-click -> Open. Android APKs are signed with Lucense's pinned 4096-bit RSA release keystore."
         }
       }
     ]
@@ -122,6 +160,7 @@
       --accent-deep: #7c3aed;
       --cyan: #22d3ee;
       --pink: #ec4899;
+      --green: #34d399;
       --radius: 20px;
       --shadow: 0 20px 60px rgba(0, 0, 0, 0.45);
     }
@@ -182,7 +221,7 @@
     }
 
     .container {
-      width: min(1120px, calc(100% - 32px));
+      width: min(1140px, calc(100% - 32px));
       margin: 0 auto;
     }
 
@@ -220,13 +259,13 @@
     .nav-links {
       display: flex;
       align-items: center;
-      gap: 20px;
+      gap: 18px;
       list-style: none;
     }
     .nav-links a {
       color: var(--muted);
       text-decoration: none;
-      font-size: 0.93rem;
+      font-size: 0.92rem;
       font-weight: 500;
       transition: color 0.18s ease;
     }
@@ -249,7 +288,7 @@
 
     /* Hero */
     .hero {
-      padding: 68px 0 42px;
+      padding: 64px 0 40px;
       display: grid;
       grid-template-columns: 1.12fr 0.88fr;
       gap: 36px;
@@ -264,7 +303,7 @@
       background: rgba(124, 58, 237, 0.2);
       border: 1px solid rgba(167, 139, 250, 0.42);
       color: #e9ddff;
-      font-size: 0.82rem;
+      font-size: 0.8rem;
       font-weight: 600;
       letter-spacing: 0.03em;
       text-transform: uppercase;
@@ -278,28 +317,28 @@
       box-shadow: 0 0 10px var(--cyan);
     }
     h1 {
-      font-size: clamp(2.4rem, 4.8vw, 3.85rem);
-      line-height: 1.06;
+      font-size: clamp(2.35rem, 4.7vw, 3.7rem);
+      line-height: 1.07;
       letter-spacing: -0.035em;
       margin-bottom: 18px;
     }
     .gradient-text {
-      background: linear-gradient(125deg, #ffffff 15%, var(--accent) 58%, var(--cyan) 100%);
+      background: linear-gradient(125deg, #ffffff 12%, var(--accent) 56%, var(--cyan) 100%);
       -webkit-background-clip: text;
       background-clip: text;
       color: transparent;
     }
     .hero-copy {
-      font-size: 1.08rem;
+      font-size: 1.06rem;
       color: var(--muted);
-      max-width: 56ch;
-      margin-bottom: 26px;
+      max-width: 58ch;
+      margin-bottom: 24px;
     }
     .hero-actions {
       display: flex;
       flex-wrap: wrap;
       gap: 12px;
-      margin-bottom: 22px;
+      margin-bottom: 20px;
     }
     .btn {
       display: inline-flex;
@@ -309,7 +348,7 @@
       padding: 13px 22px;
       border-radius: 14px;
       font-weight: 600;
-      font-size: 0.96rem;
+      font-size: 0.95rem;
       text-decoration: none;
       transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
     }
@@ -329,9 +368,9 @@
     .hero-meta {
       display: flex;
       flex-wrap: wrap;
-      gap: 10px;
+      gap: 8px;
       color: var(--muted);
-      font-size: 0.87rem;
+      font-size: 0.84rem;
     }
     .hero-meta span {
       display: inline-flex;
@@ -370,17 +409,17 @@
       border-radius: 18px;
       background: rgba(255, 255, 255, 0.055);
       border: 1px solid rgba(255, 255, 255, 0.14);
-      margin-bottom: 16px;
+      margin-bottom: 14px;
     }
     .now-playing img {
-      width: 68px;
-      height: 68px;
+      width: 66px;
+      height: 66px;
       border-radius: 14px;
       object-fit: cover;
       box-shadow: 0 8px 24px rgba(124, 58, 237, 0.4);
     }
-    .track-title { font-weight: 700; font-size: 1.02rem; }
-    .track-sub { font-size: 0.86rem; color: var(--muted); margin-top: 2px; }
+    .track-title { font-weight: 700; font-size: 1rem; }
+    .track-sub { font-size: 0.83rem; color: var(--muted); margin-top: 2px; }
     .eq-bars {
       display: flex;
       align-items: flex-end;
@@ -409,7 +448,7 @@
       border-radius: 999px;
       background: rgba(255, 255, 255, 0.12);
       overflow: hidden;
-      margin-bottom: 16px;
+      margin-bottom: 14px;
     }
     .progress-fill {
       width: 64%;
@@ -418,23 +457,34 @@
       background: linear-gradient(90deg, var(--accent-deep), var(--accent), var(--cyan));
     }
 
+    .chip-label {
+      font-size: 0.74rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin-bottom: 7px;
+      display: block;
+    }
     .dsp-chips {
       display: flex;
       flex-wrap: wrap;
-      gap: 8px;
-      margin-bottom: 16px;
+      gap: 7px;
+      margin-bottom: 14px;
     }
     .chip {
       padding: 6px 11px;
       border-radius: 10px;
-      font-size: 0.8rem;
+      font-size: 0.79rem;
       font-weight: 600;
-      background: rgba(255, 255, 255, 0.06);
+      background: rgba(255, 255, 255, 0.055);
       border: 1px solid rgba(255, 255, 255, 0.12);
       color: var(--muted);
+      cursor: pointer;
+      transition: all 0.16s ease;
     }
+    .chip:hover { border-color: rgba(255, 255, 255, 0.3); color: var(--text); }
     .chip.active {
-      background: rgba(167, 139, 250, 0.22);
+      background: rgba(167, 139, 250, 0.24);
       border-color: var(--accent);
       color: #fff;
     }
@@ -460,21 +510,21 @@
     .swatch:hover, .swatch.selected { transform: scale(1.16); border-color: #fff; }
 
     /* Sections */
-    section { padding: 48px 0; }
+    section { padding: 46px 0; }
     .section-head {
-      max-width: 720px;
-      margin-bottom: 28px;
+      max-width: 740px;
+      margin-bottom: 26px;
     }
     .section-kicker {
       color: var(--accent);
-      font-size: 0.84rem;
+      font-size: 0.82rem;
       font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.08em;
       margin-bottom: 8px;
     }
     h2 {
-      font-size: clamp(1.7rem, 3vw, 2.35rem);
+      font-size: clamp(1.65rem, 3vw, 2.3rem);
       letter-spacing: -0.025em;
       line-height: 1.18;
       margin-bottom: 10px;
@@ -482,6 +532,11 @@
     .section-head p { color: var(--muted); }
 
     /* Grids */
+    .grid-4 {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 16px;
+    }
     .grid-3 {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -493,25 +548,61 @@
       gap: 18px;
     }
     .card {
-      padding: 24px;
+      padding: 23px;
       transition: transform 0.18s ease, border-color 0.18s ease;
     }
     .card:hover { transform: translateY(-3px); border-color: rgba(167, 139, 250, 0.45); }
     .card-tag {
       display: inline-block;
-      font-size: 0.75rem;
+      font-size: 0.74rem;
       font-weight: 700;
       letter-spacing: 0.05em;
       text-transform: uppercase;
       color: var(--cyan);
-      margin-bottom: 10px;
+      margin-bottom: 9px;
     }
     .card h3 {
-      font-size: 1.14rem;
+      font-size: 1.12rem;
       margin-bottom: 8px;
       letter-spacing: -0.015em;
     }
-    .card p { font-size: 0.94rem; color: var(--muted); }
+    .card p { font-size: 0.93rem; color: var(--muted); }
+
+    /* Comparison Table */
+    .table-wrap {
+      overflow-x: auto;
+      padding: 6px 10px;
+    }
+    table.compare {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 620px;
+      font-size: 0.93rem;
+    }
+    table.compare th, table.compare td {
+      padding: 14px 16px;
+      text-align: left;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    table.compare tr:last-child td { border-bottom: none; }
+    table.compare th {
+      font-size: 0.82rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+    }
+    table.compare th.lucense-col, table.compare td.lucense-col {
+      background: rgba(124, 58, 237, 0.14);
+      color: #fff;
+      font-weight: 600;
+    }
+    table.compare th.lucense-col {
+      color: #e9ddff;
+      border-radius: 12px 12px 0 0;
+    }
+    .yes { color: var(--green); font-weight: 700; }
+    .partial { color: #fbbf24; }
+    .no { color: #94a3b8; }
 
     /* Manifesto / Solo Dev Story */
     .manifesto-box {
@@ -563,10 +654,34 @@
 
     /* Platforms / Download */
     .platform-card {
-      padding: 26px;
+      padding: 24px;
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      gap: 10px;
+      transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+    }
+    .platform-card.recommended {
+      border-color: var(--accent);
+      box-shadow: var(--shadow), 0 0 0 1px rgba(167, 139, 250, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+    }
+    .rec-badge {
+      display: none;
+      font-size: 0.7rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: rgba(34, 211, 238, 0.18);
+      color: var(--cyan);
+      border: 1px solid rgba(34, 211, 238, 0.45);
+      margin-left: auto;
+    }
+    .platform-card.recommended .rec-badge { display: inline-block; }
+    .platform-top {
+      display: flex;
+      align-items: center;
+      gap: 8px;
     }
     .platform-card ul {
       list-style: none;
@@ -574,7 +689,7 @@
       flex-direction: column;
       gap: 6px;
       color: var(--muted);
-      font-size: 0.9rem;
+      font-size: 0.88rem;
       margin: 4px 0 8px;
     }
     .platform-card li::before {
@@ -582,7 +697,14 @@
       color: var(--cyan);
       font-weight: 700;
     }
-    .platform-card .btn { margin-top: auto; width: 100%; }
+    .platform-card .btn { margin-top: auto; width: 100%; font-size: 0.9rem; padding: 11px 16px; }
+    .platform-sublink {
+      text-align: center;
+      font-size: 0.78rem;
+      color: var(--muted);
+      text-decoration: none;
+    }
+    .platform-sublink:hover { color: var(--cyan); text-decoration: underline; }
 
     /* Architecture */
     .arch-box {
@@ -598,7 +720,7 @@
       border-radius: 16px;
       padding: 18px 20px;
       font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      font-size: 0.84rem;
+      font-size: 0.83rem;
       color: #dcd6f7;
       overflow-x: auto;
       line-height: 1.65;
@@ -616,7 +738,7 @@
     }
     details summary {
       font-weight: 600;
-      font-size: 1.02rem;
+      font-size: 1rem;
       list-style: none;
       display: flex;
       align-items: center;
@@ -634,7 +756,7 @@
     details p {
       margin-top: 10px;
       color: var(--muted);
-      font-size: 0.95rem;
+      font-size: 0.94rem;
     }
 
     /* Footer */
@@ -663,11 +785,17 @@
     }
     .footer-links a:hover { color: var(--text); }
 
+    @media (max-width: 1040px) {
+      .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
     @media (max-width: 900px) {
       .hero, .arch-box, .manifesto-grid { grid-template-columns: 1fr; }
       .grid-3, .grid-2 { grid-template-columns: 1fr; }
       .nav-links { display: none; }
       .manifesto-box { padding: 24px; }
+    }
+    @media (max-width: 580px) {
+      .grid-4 { grid-template-columns: 1fr; }
     }
   </style>
 </head>
@@ -687,13 +815,13 @@
         </a>
         <ul class="nav-links">
           <li><a href="#features">Features</a></li>
-          <li><a href="#privacy">Privacy &amp; Safety</a></li>
-          <li><a href="#manifesto">Manifesto</a></li>
+          <li><a href="#compare">Compare</a></li>
+          <li><a href="#privacy">Privacy</a></li>
           <li><a href="#download">Download</a></li>
           <li><a href="#faq">FAQ</a></li>
           <li><a href="https://github.com/Ethan-Lucent/Lucense" rel="noopener">GitHub</a></li>
         </ul>
-        <a class="nav-cta" id="nav-download" href="https://github.com/Ethan-Lucent/Lucense/releases/latest">Download <span id="nav-ver">v1.62.0</span></a>
+        <a class="nav-cta" id="nav-download" href="https://github.com/Ethan-Lucent/Lucense/releases/latest">Download <span id="nav-ver">v1.67.2</span></a>
       </nav>
     </div>
   </header>
@@ -702,20 +830,21 @@
     <!-- Hero -->
     <section class="hero">
       <div>
-        <div class="eyebrow"><span class="dot"></span> 100% Free · Open-Source · Solo-Built · MIT</div>
-        <h1>The local-first music player with <span class="gradient-text">Hybrid Liquid Glass UI</span></h1>
+        <div class="eyebrow"><span class="dot"></span> 100% Free · Open-Source · 4 Platforms · MIT</div>
+        <h1>The offline-first music player with <span class="gradient-text">AI Stems &amp; Liquid Glass UI</span></h1>
         <p class="hero-copy">
-          <strong>Lucense</strong> is a completely free, open-source cross-platform music player for <strong>Windows</strong>, <strong>Linux</strong>, and <strong>Android</strong> built by a solo 18-year-old Persian developer. Play the music you own with music-grade live DSP, Shazam acoustic identification, synced lyrics, and built-in <code>yt-dlp</code> downloads — with zero accounts, zero telemetry, and zero data selling, forever.
+          <strong>Lucense</strong> is a free, open-source Spotify alternative for <strong>Windows</strong>, <strong>macOS</strong>, <strong>Linux</strong>, and <strong>Android</strong>. Enjoy gapless <strong>FLAC</strong> playback, an <strong>offline AI vocal remover &amp; 6-stem splitter</strong>, live <strong>AutoEQ &amp; Slowed + Reverb DSP</strong>, <strong>synced &amp; translated lyrics</strong>, <strong>Shazam ID</strong>, <strong><code>yt-dlp</code> playlist downloads</strong>, <strong>Listening Party</strong>, and <strong>Wi-Fi LAN Sync</strong> — with zero accounts, zero ads, and zero data selling, forever.
         </p>
         <div class="hero-actions">
-          <a class="btn btn-primary" id="hero-download" href="https://github.com/Ethan-Lucent/Lucense/releases/latest">Download Latest Release (<span id="hero-ver">v1.62.0</span>)</a>
+          <a class="btn btn-primary" id="hero-download" href="https://github.com/Ethan-Lucent/Lucense/releases/latest">Download Latest (<span id="hero-ver">v1.67.2</span>)</a>
           <a class="btn btn-secondary" href="https://github.com/Ethan-Lucent/Lucense" rel="noopener">View Source on GitHub</a>
         </div>
         <div class="hero-meta">
           <span>Windows 10/11</span>
-          <span>Linux (.deb / .rpm / .tar.gz)</span>
-          <span>Android APK</span>
-          <span>No Account · No Data Selling</span>
+          <span>macOS (Apple Silicon &amp; Intel)</span>
+          <span>Linux (.deb / .rpm / Arch / .tar.gz)</span>
+          <span>Android APK (arm64)</span>
+          <span>No Account · No Ads</span>
         </div>
       </div>
 
@@ -726,10 +855,10 @@
           <span id="preview-theme-label">Ultraviolet · Hybrid Liquid Glass</span>
         </div>
         <div class="now-playing">
-          <img src="logo.png" alt="Lucense cat mascot cover art" width="68" height="68">
+          <img src="logo.png" alt="Lucense cat mascot cover art" width="66" height="66">
           <div>
-            <div class="track-title">Midnight Signal (Slowed + Reverb)</div>
-            <div class="track-sub">FLAC · 48 kHz · ReplayGain -14 LUFS</div>
+            <div class="track-title" id="preview-track-title">Midnight Signal (Slowed + Reverb)</div>
+            <div class="track-sub" id="preview-track-sub">FLAC · 48 kHz · ReplayGain -14 LUFS</div>
           </div>
           <div class="eq-bars" aria-hidden="true">
             <span class="eq-bar"></span>
@@ -740,12 +869,14 @@
           </div>
         </div>
         <div class="progress-track"><div class="progress-fill"></div></div>
-        <div class="dsp-chips">
-          <span class="chip active">WSOLA + Kaiser-Sinc</span>
-          <span class="chip active">Slowed 0.85×</span>
-          <span class="chip">10-Band EQ</span>
-          <span class="chip">AutoEQ</span>
-          <span class="chip">Synced LRC</span>
+        <span class="chip-label">Toggle live AI stems &amp; DSP</span>
+        <div class="dsp-chips" role="group" aria-label="Interactive DSP and AI stem preview">
+          <button class="chip active" type="button" data-status="AI Stems · Vocals isolated">Vocals</button>
+          <button class="chip active" type="button" data-status="AI Stems · Drums live">Drums</button>
+          <button class="chip active" type="button" data-status="AI Stems · Bass boost">Bass</button>
+          <button class="chip active" type="button" data-status="WSOLA + Kaiser-Sinc · 0.85×">Slowed 0.85×</button>
+          <button class="chip" type="button" data-status="AutoEQ Headphone Profile">AutoEQ</button>
+          <button class="chip" type="button" data-status="Synced LRC + Translation">Synced LRC</button>
         </div>
         <div class="theme-switcher">
           <span>Try a theme accent:</span>
@@ -764,40 +895,126 @@
     <section id="features">
       <div class="section-head">
         <div class="section-kicker">Features</div>
-        <h2>Built for people who actually own their music</h2>
-        <p>Every feature listed below is implemented and shipping today across Lucense's open-source releases.</p>
+        <h2>Everything people search for in a modern music player</h2>
+        <p>Every feature below ships today across Lucense's open-source desktop and Android releases — unlocked for free.</p>
       </div>
       <div class="grid-3">
         <article class="glass card">
+          <span class="card-tag">Offline AI Audio</span>
+          <h3>AI Vocal Remover &amp; 6-Stem Splitter</h3>
+          <p>Separate Vocals, Drums, Bass, Guitar, Piano, and Other 100% locally via ONNX Runtime (<code>SCNet</code>, 5.8 ms live CPU <code>StemgenRT</code>, <code>MDX-Net</code>, <code>BS-RoFormer</code> 6-stem, optional <code>HTDemucs 6s</code>) with 1-click Windows CUDA 12.9/cuDNN 9.29, Linux CUDA/ROCm, and Apple Silicon CoreML.</p>
+        </article>
+        <article class="glass card">
+          <span class="card-tag">Audiophile DSP</span>
+          <h3>FLAC, Gapless, AutoEQ &amp; Slowed + Reverb</h3>
+          <p>Play FLAC, Opus, MP3, M4A, OGG &amp; WAV with gapless playback, 2–12 s crossfade, ReplayGain/R128 loudness levelling, 10-band EQ + AutoEQ headphone profiles, WSOLA + Kaiser-sinc speed/pitch presets, reverb, lo-fi, 8D, and sample-locked multi-device output.</p>
+        </article>
+        <article class="glass card">
           <span class="card-tag">Visuals &amp; Themes</span>
-          <h3>Hybrid Liquid Glass UI &amp; Shaders</h3>
-          <p>Refractive SkSL/AGSL optical glass panels, 19 dark &amp; light theme families (Catppuccin, Dracula, Tokyo Night, Nord, Ultraviolet, Emerald, Velvet &amp; more), cover-extracted accents, custom wallpapers, and audio-reactive backdrops.</p>
+          <h3>Hybrid Liquid Glass UI &amp; 19 Themes</h3>
+          <p>Refractive SkSL/AGSL optical glass panels, 19 dark &amp; light theme families (Catppuccin, Dracula, Tokyo Night, Nord, Ultraviolet, Emerald &amp; more), cover-extracted accents, custom wallpapers, and audio-reactive shaders including Enso, Eclipse, Hex Grid &amp; Neon Horizon.</p>
         </article>
         <article class="glass card">
-          <span class="card-tag">Audio Engine</span>
-          <h3>Music-Grade Live DSP &amp; Gapless</h3>
-          <p>Gapless playback, configurable crossfade (2–12 s), ReplayGain &amp; Opus R128 loudness levelling, SoundTouch-style WSOLA + 64-tap Kaiser-sinc speed/pitch presets, 10-band EQ + AutoEQ profiles, reverb, distortion, lo-fi, 8D, and sample-locked multi-device output.</p>
+          <span class="card-tag">Lyrics &amp; Karaoke</span>
+          <h3>Synced LRC Lyrics &amp; Translation</h3>
+          <p>Fetch timed LRC lyrics from LRCLIB, KuGou, NetEase, Genius, QQ Music, and optional Musixmatch with per-song timing offset, detached lyrics window, fullscreen karaoke mode, and locally cached line-by-line translation.</p>
         </article>
         <article class="glass card">
-          <span class="card-tag">Identification</span>
-          <h3>Shazam Peaks &amp; 7 Catalogues</h3>
-          <p>Identify tracks by name, remembered lyrics, audio/video file (local Shazam peak fingerprinting — raw audio never leaves your device), or link, plus acoustic duplicate detection across mismatched filenames and bitrates.</p>
+          <span class="card-tag">Identification &amp; Repair</span>
+          <h3>Shazam ID &amp; Messy Library Cleanup</h3>
+          <p>Identify tracks by name (7 catalogues), remembered lyrics, link, or local Shazam peak fingerprinting (raw audio never leaves your device). Catch acoustic duplicates, repair Telegram headers, and batch-fix tags &amp; covers with one-click revert.</p>
         </article>
         <article class="glass card">
-          <span class="card-tag">Lyrics &amp; Discovery</span>
-          <h3>Synced LRC, Translation &amp; Discover</h3>
-          <p>Synced LRC lyrics from LRCLIB, NetEase, lyrics.ovh, and Genius with per-song timing offset, fullscreen karaoke, locally cached inline translation, and a 2,200+ MusicBrainz genre Discover map with instant previews.</p>
+          <span class="card-tag">Downloads &amp; Import</span>
+          <h3>Built-in yt-dlp &amp; Playlist Importer</h3>
+          <p>Import Spotify, Apple Music, YouTube, and SoundCloud playlists without signing in. Download audio in MP3, M4A, Opus, OGG, FLAC, or WAV with square album art, clean tags, and optional SponsorBlock cuts.</p>
         </article>
         <article class="glass card">
-          <span class="card-tag">Downloads &amp; Sync</span>
-          <h3>Built-in yt-dlp &amp; Wi-Fi LAN Sync</h3>
-          <p>Download audio in MP3, M4A, Opus, OGG, FLAC, or WAV with automatic square cover art, clean tags, and optional SponsorBlock cut. Sync favourites, ratings, play counts, and playlists over local Wi-Fi PIN with no cloud server.</p>
+          <span class="card-tag">Social &amp; Local Sync</span>
+          <h3>Listening Party &amp; Wi-Fi LAN Sync</h3>
+          <p>Host a <strong>Listening Party</strong> to listen in sync on your local network, and use <strong>LAN Sync</strong> (temporary 6-digit PIN) to sync playlists, favourites, ratings, and play counts between PC and Android — zero cloud servers.</p>
+        </article>
+        <article class="glass card">
+          <span class="card-tag">Discovery &amp; Stats</span>
+          <h3>2,200+ Genres, Weather Moods &amp; Stats</h3>
+          <p>Explore a ~2,200-genre MusicBrainz Discover map with instant previews, charts, and similar artists. Match music to local weather with Open-Meteo affinity scoring, track listening stats, and optionally scrobble to Last.fm / ListenBrainz.</p>
         </article>
         <article class="glass card">
           <span class="card-tag">OS Integration</span>
-          <h3>Native Desktop &amp; Mobile Controls</h3>
-          <p>Native Windows SMTC media overlay &amp; media keys, Linux MPRIS + PipeWire sample-rate matching, global Command Palette (<code>Ctrl+K</code>), Discord Rich Presence, Last.fm / ListenBrainz scrobbling, Android Auto, and SHA-256 verified delta updates.</p>
+          <h3>Native Controls &amp; Verified Self-Updates</h3>
+          <p>Windows SMTC overlay &amp; game ducking, macOS native Now Playing bridge, Linux MPRIS + PipeWire 48 kHz rate matching, Command Palette (<code>Ctrl+K</code>), Discord Rich Presence, Android Auto, desktop delta updates, and resumable Android APK self-updates.</p>
         </article>
+      </div>
+    </section>
+
+    <!-- Comparison -->
+    <section id="compare">
+      <div class="section-head">
+        <div class="section-kicker">Why Switch</div>
+        <h2>How Lucense compares</h2>
+        <p>Built to combine the convenience people expect from modern apps with the freedom and audio quality of local ownership.</p>
+      </div>
+      <div class="glass table-wrap">
+        <table class="compare">
+          <thead>
+            <tr>
+              <th>Capability</th>
+              <th class="lucense-col">Lucense</th>
+              <th>Paid Streaming Apps</th>
+              <th>Legacy Local Players</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Price &amp; ads</td>
+              <td class="lucense-col"><span class="yes">✓</span> 100% Free, Zero Ads, MIT</td>
+              <td><span class="no">✗</span> Monthly fee or ads</td>
+              <td><span class="yes">✓</span> Usually free</td>
+            </tr>
+            <tr>
+              <td>True offline FLAC ownership</td>
+              <td class="lucense-col"><span class="yes">✓</span> Plays your local files</td>
+              <td><span class="no">✗</span> DRM-locked rentals</td>
+              <td><span class="yes">✓</span> Plays local files</td>
+            </tr>
+            <tr>
+              <td>Offline AI vocal remover / 6-stem</td>
+              <td class="lucense-col"><span class="yes">✓</span> Built-in (CUDA / CoreML / CPU)</td>
+              <td><span class="no">✗</span> Not available</td>
+              <td><span class="no">✗</span> Plugins / external tools</td>
+            </tr>
+            <tr>
+              <td>Live Slowed + Reverb, AutoEQ &amp; DSP</td>
+              <td class="lucense-col"><span class="yes">✓</span> WSOLA + Kaiser-sinc + 10-band EQ</td>
+              <td><span class="no">✗</span> Basic EQ only</td>
+              <td><span class="partial">~</span> Complex setup</td>
+            </tr>
+            <tr>
+              <td>Synced lyrics, translation &amp; Shazam ID</td>
+              <td class="lucense-col"><span class="yes">✓</span> Built-in, zero API keys</td>
+              <td><span class="partial">~</span> Lyrics often paywalled</td>
+              <td><span class="no">✗</span> Rare / manual plugins</td>
+            </tr>
+            <tr>
+              <td><code>yt-dlp</code> downloads &amp; playlist import</td>
+              <td class="lucense-col"><span class="yes">✓</span> Bundled out of the box</td>
+              <td><span class="no">✗</span> Not allowed</td>
+              <td><span class="no">✗</span> External CLI required</td>
+            </tr>
+            <tr>
+              <td>4 platforms + LAN Sync &amp; Listening Party</td>
+              <td class="lucense-col"><span class="yes">✓</span> Win · macOS · Linux · Android</td>
+              <td><span class="partial">~</span> Cloud-only sync</td>
+              <td><span class="no">✗</span> Single OS, no sync</td>
+            </tr>
+            <tr>
+              <td>Privacy &amp; telemetry</td>
+              <td class="lucense-col"><span class="yes">✓</span> Zero telemetry, zero accounts</td>
+              <td><span class="no">✗</span> Heavy tracking &amp; profiling</td>
+              <td><span class="yes">✓</span> Usually private</td>
+            </tr>
+          </tbody>
+        </table>
       </div>
     </section>
 
@@ -806,7 +1023,7 @@
       <div class="section-head">
         <div class="section-kicker">Safety &amp; Privacy</div>
         <h2>Your data is worth far more than they want you to realize</h2>
-        <p>In today's world, the behavioral data users hand over to tech companies is worth vastly more than is commonly perceived. Streaming giants don't just charge you rent to listen to music—they harvest your habits, profile you, and bleed both listeners and artists dry. Lucense is built from the ground up so your data never becomes a corporate asset.</p>
+        <p>Streaming giants don't just charge you rent to listen to music — they harvest your habits, profile you, and bleed both listeners and artists dry. Lucense is built from the ground up so your data never becomes a corporate asset.</p>
       </div>
       <div class="grid-2">
         <article class="glass card">
@@ -817,17 +1034,17 @@
         <article class="glass card">
           <span class="card-tag">Local-First Architecture</span>
           <h3>Offline by Default, Transparent When Online</h3>
-          <p>Your music stays in your own folders and plays completely offline. Network calls only happen when you explicitly ask for them — such as fetching lyrics, covers, Discover previews, or <code>yt-dlp</code> downloads. Even Shazam identification computes acoustic peaks locally so raw audio never leaves your machine.</p>
+          <p>Your music stays in your own folders and plays completely offline. AI stem separation runs 100% locally. Network calls only happen when you explicitly ask for lyrics, covers, Discover previews, Shazam peak lookup (raw audio never leaves your device), or <code>yt-dlp</code> downloads.</p>
         </article>
         <article class="glass card">
           <span class="card-tag">Direct Peer Sync</span>
-          <h3>Private Wi-Fi LAN Sync (No Cloud)</h3>
-          <p>Syncing playlists, favourites, ratings, and play counts between your PC and Android phone happens strictly over your own local Wi-Fi network using a temporary 6-digit PIN. Nothing touches a third-party cloud server.</p>
+          <h3>Private Wi-Fi LAN Sync &amp; Listening Party</h3>
+          <p>Syncing playlists, favourites, ratings, and play counts between PC and Android — or hosting a synchronized Listening Party — runs strictly on your local network with zero third-party cloud servers.</p>
         </article>
         <article class="glass card">
           <span class="card-tag">Verifiable Builds</span>
           <h3>100% Open Source &amp; SHA-256 Verified</h3>
-          <p>Every line of Lucense is public under the MIT License on GitHub. Releases are built transparently via GitHub Actions, in-app delta updates are verified with SHA-256 checksums, and anyone can audit or compile the app from source.</p>
+          <p>Every line of Lucense is public under the MIT License on GitHub. Releases are built via GitHub Actions with published <code>SHA256SUMS</code> files, desktop delta updates, and resumable Android APK checksum + signing-certificate verification.</p>
         </article>
       </div>
     </section>
@@ -845,7 +1062,7 @@
               Lucense isn't backed by venture capital, a corporate board, or a monetization team. It is built and maintained by a <strong>solo 18-year-old Persian developer</strong> (Ethan Lucent) with <strong>no formal academic tech education</strong> — self-taught, coding late into the night, and paying for development costs <strong>out of his own pocket</strong>.
             </p>
             <p>
-              This project is my direct attempt to <strong>fuck over the corpos</strong> who try to suck both listeners and artists dry. Subscriptions like Spotify, Apple Music, and SoundCloud aren't just predatory—in countries like <strong>Iran</strong>, they are downright unaffordable or completely unusable due to sanctions, payment blocks, and geo-restrictions.
+              This project is my direct attempt to <strong>fuck over the corpos</strong> who try to suck both listeners and artists dry. Subscriptions like Spotify, Apple Music, and SoundCloud aren't just predatory — in countries like <strong>Iran</strong>, they are downright unaffordable or completely unusable due to sanctions, payment blocks, and geo-restrictions.
             </p>
             <p>
               <strong>Politics and economic factors should never limit who gets to listen to music.</strong> Lucense is <strong>completely free</strong>, open source, and built for the people who actually care about music and art. No paywalls. No locked features. No selling your data. Ever.
@@ -853,7 +1070,7 @@
           </div>
           <ul class="pledge-list" aria-label="Lucense core commitments">
             <li><span>01</span> <strong>100% Free Forever:</strong> Every feature is unlocked for everyone with zero subscriptions or paywalls.</li>
-            <li><span>02</span> <strong>Zero Data Selling:</strong> Your data is far more valuable than corpos admit—we never collect, track, or sell it.</li>
+            <li><span>02</span> <strong>Zero Data Selling:</strong> Your data is far more valuable than corpos admit — we never collect, track, or sell it.</li>
             <li><span>03</span> <strong>No Borders or Gatekeepers:</strong> Politics, sanctions, and regional economies should never lock you out of music.</li>
             <li><span>04</span> <strong>Solo &amp; Independent:</strong> Built by one self-taught 18-year-old Persian developer funding costs out of pocket.</li>
             <li><span>05</span> <strong>True Ownership:</strong> Local files, open formats, and MIT-licensed code that no platform can revoke.</li>
@@ -866,39 +1083,65 @@
     <section id="download">
       <div class="section-head">
         <div class="section-kicker">Download</div>
-        <h2>Install Lucense on Windows, Linux, or Android</h2>
+        <h2>Install Lucense on Windows, macOS, Linux, or Android</h2>
         <p>Desktop builds bundle the Java runtime, <code>yt-dlp</code>, <code>ffmpeg</code>, <code>qjs</code>, and <code>spotdl</code> so everything works out of the box.</p>
       </div>
-      <div class="grid-3">
-        <article class="glass platform-card">
-          <span class="card-tag">Windows 10 &amp; 11 (64-bit)</span>
+      <div class="grid-4">
+        <article class="glass platform-card" id="card-windows">
+          <div class="platform-top">
+            <span class="card-tag" style="margin:0">Windows 10 / 11</span>
+            <span class="rec-badge">Your OS</span>
+          </div>
           <h3>Windows Desktop</h3>
           <ul>
             <li><code>Setup.exe</code>, <code>.msi</code>, and portable <code>.zip</code></li>
-            <li>Native WinRT SMTC media controls &amp; tray mode</li>
-            <li>Delta in-app updates with SHA-256 verification</li>
+            <li>1-click CUDA 12.9 + cuDNN 9.29 GPU stems</li>
+            <li>WinRT SMTC controls &amp; delta updates</li>
           </ul>
-          <a class="btn btn-primary" href="https://github.com/Ethan-Lucent/Lucense/releases/latest">Download for Windows</a>
+          <a class="btn btn-primary" id="dl-windows" href="https://github.com/Ethan-Lucent/Lucense/releases/latest">Download Windows</a>
+          <a class="platform-sublink" href="https://github.com/Ethan-Lucent/Lucense/releases/latest">View checksums &amp; MSI</a>
         </article>
-        <article class="glass platform-card">
-          <span class="card-tag">Ubuntu · Debian · Fedora · Arch</span>
+        <article class="glass platform-card" id="card-macos">
+          <div class="platform-top">
+            <span class="card-tag" style="margin:0">macOS 12+</span>
+            <span class="rec-badge">Your OS</span>
+          </div>
+          <h3>macOS Desktop</h3>
+          <ul>
+            <li>Apple Silicon (<code>arm64</code>) &amp; Intel (<code>x64</code>) <code>.dmg</code></li>
+            <li>Native Now Playing bridge &amp; CoreML stems</li>
+            <li>Full native window &amp; bundled tools</li>
+          </ul>
+          <a class="btn btn-primary" id="dl-macos-arm64" href="https://github.com/Ethan-Lucent/Lucense/releases/latest">Apple Silicon (.dmg)</a>
+          <a class="platform-sublink" id="dl-macos-x64" href="https://github.com/Ethan-Lucent/Lucense/releases/latest">Intel Mac (x64 .dmg)</a>
+        </article>
+        <article class="glass platform-card" id="card-linux">
+          <div class="platform-top">
+            <span class="card-tag" style="margin:0">Linux x64</span>
+            <span class="rec-badge">Your OS</span>
+          </div>
           <h3>Linux Desktop</h3>
           <ul>
-            <li><code>.deb</code>, <code>.rpm</code>, and portable <code>.tar.gz</code></li>
-            <li>PipeWire 48 kHz rate matching &amp; MPRIS controls</li>
-            <li>1:1 fractional DPI scaling &amp; delta updates</li>
+            <li><code>.deb</code>, <code>.rpm</code>, Arch <code>.pkg.tar.zst</code>, <code>.tar.gz</code></li>
+            <li>PipeWire 48 kHz matching &amp; MPRIS tray</li>
+            <li>CUDA/ROCm stems &amp; 1:1 DPI scaling</li>
           </ul>
-          <a class="btn btn-primary" href="https://github.com/Ethan-Lucent/Lucense/releases/latest">Download for Linux</a>
+          <a class="btn btn-primary" id="dl-linux" href="https://github.com/Ethan-Lucent/Lucense/releases/latest">Download Linux</a>
+          <a class="platform-sublink" href="https://github.com/Ethan-Lucent/Lucense/releases/latest">Arch / RPM / Portable</a>
         </article>
-        <article class="glass platform-card">
-          <span class="card-tag">Android 7.0+ (API 24+)</span>
+        <article class="glass platform-card" id="card-android">
+          <div class="platform-top">
+            <span class="card-tag" style="margin:0">Android 7.0+</span>
+            <span class="rec-badge">Your OS</span>
+          </div>
           <h3>Android App</h3>
           <ul>
-            <li>Signed <code>universal</code>, <code>arm64-v8a</code> &amp; <code>armeabi-v7a</code> APKs</li>
-            <li>Liquid Glass song rows &amp; frosted UI fields</li>
-            <li>WSOLA/Kaiser-sinc Slowed DSP, LAN Sync &amp; Android Auto</li>
+            <li>Pick <code>arm64-v8a</code> (~70 MB) for modern phones</li>
+            <li>Resumable SHA-256 verified self-updater</li>
+            <li>AI stems, LAN Sync, Listening Party &amp; Auto</li>
           </ul>
-          <a class="btn btn-secondary" href="https://github.com/Ethan-Lucent/Lucense/releases/latest">Download Android APK</a>
+          <a class="btn btn-secondary" id="dl-android" href="https://github.com/Ethan-Lucent/Lucense/releases/latest">Download arm64 APK</a>
+          <a class="platform-sublink" href="https://github.com/Ethan-Lucent/Lucense/releases/latest">armeabi-v7a · x86_64 · universal</a>
         </article>
       </div>
     </section>
@@ -910,26 +1153,26 @@
           <div class="section-kicker">Architecture</div>
           <h2>One Kotlin core across every platform</h2>
           <p style="color: var(--muted); margin-bottom: 14px;">
-            Built with <strong>Kotlin</strong> and <strong>Compose Multiplatform</strong> (Skiko on Windows &amp; Linux, Jetpack Compose + Media3 on Android), Lucense keeps its search grammar, Shazam fingerprinting, metadata ranker, LRC parser, DSP presets, and theme definitions in a single shared module so desktop and mobile stay consistent by construction.
+            Built with <strong>Kotlin</strong> and <strong>Compose Multiplatform</strong> (Skiko on Windows, macOS &amp; Linux; Jetpack Compose + Media3 on Android), Lucense keeps its search grammar, Shazam fingerprinting, metadata ranker, LRC parser, AI stem specs, DSP presets, and updater verification in a single shared module.
           </p>
           <p style="color: var(--muted);">
-            Want to inspect the code, build from source, or explore the measured colour palettes and delta updater design?
-            Read the <a href="https://github.com/Ethan-Lucent/Lucense#readme" style="color: var(--cyan);">README</a>,
-            <a href="https://github.com/Ethan-Lucent/Lucense/blob/master/docs/THEMES.md" style="color: var(--cyan);">Theme Palette Docs</a>, and
-            <a href="https://github.com/Ethan-Lucent/Lucense/blob/master/docs/UPDATES.md" style="color: var(--cyan);">Delta Updater Docs</a>.
+            Explore the source code, measured colour palettes, and updater design:
+            <a href="https://github.com/Ethan-Lucent/Lucense#readme" style="color: var(--cyan);">README</a> ·
+            <a href="https://github.com/Ethan-Lucent/Lucense/blob/master/docs/THEMES.md" style="color: var(--cyan);">Theme Palette Docs</a> ·
+            <a href="https://github.com/Ethan-Lucent/Lucense/blob/master/docs/UPDATES.md" style="color: var(--cyan);">Updater Docs</a>.
           </p>
         </div>
         <pre class="code-block"><code><span class="hl">shared/</span>    Pure JVM Kotlin core
            providers · Shazam peaks · ranker
-           search grammar · LRC · DSP presets
+           search grammar · LRC · stem specs
 
-<span class="hl">desktop/</span>   Windows &amp; Linux app
+<span class="hl">desktop/</span>   Windows, macOS &amp; Linux app
            Compose Multiplatform (Skiko)
-           Java Sound DSP · SMTC · MPRIS
+           ONNX stems · SMTC · MPRIS · CoreAudio
 
 <span class="hl">app/</span>       Android app
-           Jetpack Compose · Media3/ExoPlayer
-           Room · Android Auto · LAN Sync
+           Jetpack Compose · Media3 · Room
+           ONNX stems · Auto · LAN Sync · Party
 
 <span class="hl">installer/</span> Custom Windows Setup.exe wrapper</code></pre>
       </div>
@@ -947,16 +1190,32 @@
           <p>Yes. Lucense is 100% free, MIT-licensed open-source software built by a solo 18-year-old Persian developer with no formal academic tech education, funded out of pocket. There are no paywalls, accounts, telemetry servers, required API keys, or data selling — ever.</p>
         </details>
         <details class="glass">
-          <summary>Why does Windows SmartScreen warn on Setup.exe?</summary>
-          <p>Release installers are built transparently via GitHub Actions and verified with SHA-256 checksums, but are not yet Authenticode code-signed (as code-signing certificates are expensive for an independent solo developer). On Windows SmartScreen, choose <strong>More info → Run anyway</strong>, or build directly from source with Gradle.</p>
+          <summary>What platforms does Lucense support and which Android APK should I download?</summary>
+          <p>Lucense supports <strong>Windows 10/11</strong> (<code>Setup.exe</code>, <code>.msi</code>, portable <code>.zip</code>), <strong>macOS</strong> (Apple Silicon <code>arm64</code> &amp; Intel <code>x64</code> <code>.dmg</code>/<code>.zip</code>), <strong>Linux</strong> (<code>.deb</code>, <code>.rpm</code>, Arch <code>.pkg.tar.zst</code>, portable <code>.tar.gz</code>), and <strong>Android 7.0+</strong> signed APKs. For almost all modern phones, download <strong><code>lucense-arm64-v8a-release.apk</code> (~70 MB)</strong> rather than the 252 MB universal APK.</p>
+        </details>
+        <details class="glass">
+          <summary>Does Lucense include a free offline AI vocal remover and stem splitter?</summary>
+          <p>Yes. Lucense separates Vocals, Drums, Bass, Guitar, Piano, and Other 100% locally via ONNX Runtime — including bundled fast <strong>SCNet Base</strong>, 5.8 ms live CPU <strong>StemgenRT</strong>, <strong>MDX-Net Inst HQ4</strong>, <strong>BS-RoFormer-SW</strong> 6-stem, and optional <strong>HTDemucs 6s</strong>. GPU acceleration works via 1-click CUDA 12.9 + cuDNN 9.29 auto-install on Windows, CUDA/ROCm on Linux, and CoreML on Apple Silicon.</p>
+        </details>
+        <details class="glass">
+          <summary>Can Lucense play lossless FLAC with gapless playback, ReplayGain, AutoEQ, and Slowed + Reverb?</summary>
+          <p>Yes. Lucense handles FLAC, Opus, MP3, M4A, OGG, and WAV with gapless playback, crossfade, ReplayGain / Opus R128 loudness levelling, a 10-band EQ with AutoEQ headphone profiles, simultaneous sample-locked multi-device output, and real-time WSOLA + Kaiser-sinc speed/pitch DSP for Slowed + Reverb and Nightcore.</p>
+        </details>
+        <details class="glass">
+          <summary>How do synced lyrics, translation, Shazam identification, and yt-dlp playlist downloads work?</summary>
+          <p>Lucense fetches synced LRC lyrics from LRCLIB, KuGou, NetEase, Genius, QQ Music, and optional Musixmatch with per-song offset and locally cached inline translation. Shazam acoustic identification computes peaks locally so raw audio never leaves your device. Built-in <code>yt-dlp</code> and <code>spotdl</code> import Spotify, Apple Music, YouTube, and SoundCloud playlists and download tagged audio with SponsorBlock cuts.</p>
+        </details>
+        <details class="glass">
+          <summary>How do Wi-Fi LAN Sync and Listening Party work without cloud accounts?</summary>
+          <p><strong>LAN Sync</strong> starts a temporary 6-digit PIN server strictly on your local Wi-Fi network so your phone and desktop sync playlists, favourites, ratings, and play counts directly with no cloud account. <strong>Listening Party</strong> synchronizes live playback across devices on your local network.</p>
         </details>
         <details class="glass">
           <summary>How does Lucense handle privacy and offline playback?</summary>
-          <p>Lucense is strictly local-first: your library stays in your own folders and plays completely offline. Network requests only happen when you explicitly use lyrics lookup, cover lookup, Shazam peak identification (only compact peaks are sent, never raw audio), Discover, or downloads. Data selling will never be part of Lucense.</p>
+          <p>Lucense is strictly local-first: your library stays in your own folders and plays completely offline. Network requests only happen when you explicitly use lyrics lookup, cover lookup, Shazam peak identification, Discover, or downloads. Data selling will never be part of Lucense.</p>
         </details>
         <details class="glass">
-          <summary>How do I sync playlists, ratings, and favourites between PC and Android?</summary>
-          <p>Use Lucense's built-in <strong>LAN Sync</strong> in Settings: it starts a temporary 6-digit PIN server strictly on your local Wi-Fi network so your phone and desktop sync directly without any cloud account.</p>
+          <summary>Why do Windows SmartScreen or macOS Gatekeeper show a warning on installers?</summary>
+          <p>Desktop release installers are built transparently via GitHub Actions with published SHA-256 checksums, but are not yet Authenticode or Apple-notarized (paid certificates are costly for an independent solo developer). On Windows SmartScreen, choose <strong>More info → Run anyway</strong>. On macOS, run <code>xattr -cr /Applications/Lucense.app</code> or right-click → <strong>Open</strong>. Android APKs are signed with Lucense's pinned 4096-bit RSA release keystore.</p>
         </details>
       </div>
     </section>
@@ -990,7 +1249,37 @@
       });
     });
 
-    // Progressive enhancement: update displayed version tag from GitHub Releases API
+    // Interactive DSP & AI stem chips in the hero preview
+    document.querySelectorAll('.dsp-chips .chip').forEach(chip => {
+      chip.addEventListener('click', () => {
+        chip.classList.toggle('active');
+        const sub = document.getElementById('preview-track-sub');
+        if (sub) {
+          const active = Array.from(document.querySelectorAll('.dsp-chips .chip.active')).length;
+          sub.textContent = active > 0
+            ? (chip.classList.contains('active') ? chip.dataset.status : active + ' live modules active · 48 kHz FLAC')
+            : 'Bit-perfect bypass · 48 kHz FLAC';
+        }
+      });
+    });
+
+    // Subtle OS detection highlight on the Download cards
+    const ua = navigator.userAgent.toLowerCase();
+    const osCardId = /android/.test(ua)
+      ? 'card-android'
+      : /mac os x|macintosh/.test(ua)
+        ? 'card-macos'
+        : /win/.test(ua)
+          ? 'card-windows'
+          : /linux/.test(ua)
+            ? 'card-linux'
+            : null;
+    if (osCardId) {
+      const card = document.getElementById(osCardId);
+      if (card) card.classList.add('recommended');
+    }
+
+    // Progressive enhancement: update displayed version tag & direct download links from GitHub Releases API
     fetch('https://api.github.com/repos/Ethan-Lucent/Lucense/releases/latest', { headers: { Accept: 'application/vnd.github+json' } })
       .then(r => r.ok ? r.json() : null)
       .then(rel => {
@@ -999,6 +1288,18 @@
         const heroVer = document.getElementById('hero-ver');
         if (navVer) navVer.textContent = rel.tag_name;
         if (heroVer) heroVer.textContent = rel.tag_name;
+        const assets = Array.isArray(rel.assets) ? rel.assets : [];
+        const pick = fn => assets.find(a => a && a.name && a.browser_download_url && fn(a.name.toLowerCase()));
+        const setHref = (id, asset) => {
+          if (!asset) return;
+          const el = document.getElementById(id);
+          if (el) el.href = asset.browser_download_url;
+        };
+        setHref('dl-windows', pick(n => n.endsWith('-setup.exe')));
+        setHref('dl-macos-arm64', pick(n => n.includes('macos-arm64') && n.endsWith('.dmg')));
+        setHref('dl-macos-x64', pick(n => n.includes('macos-x64') && n.endsWith('.dmg')));
+        setHref('dl-linux', pick(n => n.endsWith('_amd64.deb')));
+        setHref('dl-android', pick(n => n === 'lucense-arm64-v8a-release.apk'));
       })
       .catch(() => {});
   </script>

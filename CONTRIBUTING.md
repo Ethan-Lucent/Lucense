@@ -34,7 +34,7 @@ The project is divided into several components:
 
 - `shared/` — Platform-independent Kotlin logic, providers, recognition, parsing, and shared functionality.
 - `app/` — Android application, Jetpack Compose, Media3, and Room.
-- `desktop/` — Desktop application and Windows-specific functionality.
+- `desktop/` — Desktop application for Windows, macOS, and Linux (Compose Multiplatform / Skiko).
 - `installer/` — Windows installer.
 - `tools/` — Build scripts and development utilities.
 - `.github/workflows/` — CI and automated build workflows.

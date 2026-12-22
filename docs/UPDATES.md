@@ -7,7 +7,7 @@ in `desktop/src/`.
 
 ## What every release carries
 
-For each platform `P` in `linux-x64` and `windows-x64`, version `X.Y.Z`:
+For each desktop delta platform `P` in `linux-x64` and `windows-x64`, version `X.Y.Z`:
 
 | Asset | What |
 |---|---|
@@ -15,15 +15,13 @@ For each platform `P` in `linux-x64` and `windows-x64`, version `X.Y.Z`:
 | `Lucense-X.Y.Z-linux-x64.zip` | the Linux app image, one zip entry per file |
 | `Lucense-X.Y.Z-windows-x64.zip` | the Windows app image (the portable build), likewise |
 
-Besides the files that were always there:
+Besides the installers, macOS builds, and Android signed APKs:
 
-| Linux (`SHA256SUMS`) | Windows (`SHA256SUMS-windows`) |
-|---|---|
-| `lucense_X.Y.Z_amd64.deb`, `lucense-X.Y.Z-1.x86_64.rpm`, `Lucense-X.Y.Z-linux-x64.tar.gz`, the `.zip` and the manifest | `Lucense-X.Y.Z-Setup.exe`, `Lucense-X.Y.Z.msi`, the `.zip` and the manifest |
+| Linux (`SHA256SUMS`) | Windows (`SHA256SUMS-windows`) | macOS (`SHA256SUMS-macos-*`) | Android (`SHA256SUMS-android`) |
+|---|---|---|---|
+| `lucense_X.Y.Z_amd64.deb`, `lucense-X.Y.Z-1.x86_64.rpm`, `lucense-X.Y.Z-1-x86_64.pkg.tar.zst`, `Lucense-X.Y.Z-linux-x64.tar.gz`, the `.zip` and the manifest | `Lucense-X.Y.Z-Setup.exe`, `Lucense-X.Y.Z.msi`, the `.zip` and the manifest | `Lucense-X.Y.Z-macos-arm64.dmg` / `.zip`, `Lucense-X.Y.Z-macos-x64.dmg` / `.zip` | `lucense-arm64-v8a-release.apk`, `lucense-armeabi-v7a-release.apk`, `lucense-x86_64-release.apk`, `lucense-x86-release.apk`, `lucense-universal-release.apk` |
 
-Both checksum files list every asset of their platform, the new ones too. The
-installers, the `.tar.gz` and the `.rpm` are unchanged and stay: a full install
-is always possible.
+All checksum files list every asset of their platform. On Android, the in-app updater uses resumable HTTP `Range` downloads (`Accept-Encoding: identity`), falls back to `SHA256SUMS-android` when GitHub omits an asset digest, verifies ZIP structure and signing certificates on disk, and installs via `PackageInstaller.Session` (build & verify locally with `tools/release-android.sh`).
 
 ## The manifest
 
