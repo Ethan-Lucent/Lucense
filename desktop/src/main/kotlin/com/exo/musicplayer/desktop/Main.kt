@@ -231,7 +231,13 @@ private fun lucense(args: Array<String>) = application {
     // On KDE Plasma / Wayland we use native StatusNotifierItem + DBusMenu instead
     // of AWT's XEmbed tray (which xembedsniproxy renders blurry or blank).
     var sniFailed by remember { mutableStateOf(false) }
-    val awtTraySupported = remember { runCatching { SystemTray.isSupported() }.getOrDefault(false) }
+    val awtTraySupported = remember(controller.linuxSniTrayAvailable, sniFailed) {
+        if (controller.linuxSniTrayAvailable && !sniFailed) {
+            false
+        } else {
+            runCatching { SystemTray.isSupported() }.getOrDefault(false)
+        }
+    }
     if (controller.linuxSniTrayAvailable && !sniFailed) {
         val playing by controller.engine.collectNowPlaying()
         val linuxTray = remember(controller) {

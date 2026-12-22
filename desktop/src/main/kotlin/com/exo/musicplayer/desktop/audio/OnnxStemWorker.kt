@@ -295,7 +295,8 @@ object OnnxGpuRuntime {
         cudaMajor: Int,
         searchDirs: List<File>,
         cudaPathEnv: String? = System.getenv("CUDA_PATH"),
-        pathEnv: String? = System.getenv("PATH")
+        pathEnv: String? = System.getenv("PATH"),
+        bundledDepsInstalled: Boolean = hasBundledWindowsCudaLibs()
     ): String? {
         val candidateDirs = LinkedHashSet<File>()
         candidateDirs.addAll(searchDirs)
@@ -321,22 +322,24 @@ object OnnxGpuRuntime {
             rawGpuError.contains("Error 127", ignoreCase = true) ||
                 rawGpuError.contains("specified procedure could not be found", ignoreCase = true)
             )
+        val actionHint = if (bundledDepsInstalled) {
+            "Update your NVIDIA GPU driver (CUDA 12.8+ / R570+ required) or click Reinstall GPU runtime / Retry GPU probe below."
+        } else {
+            "Click \"Enable GPU — Install CUDA + cuDNN 9\" below to auto-download matched CUDA 12.9 + cuDNN 9.29 DLLs."
+        }
         return when {
             isError127 -> {
                 val verLabel = installedVer?.let { "CUDA $it" } ?: "installed CUDA $cudaMajor"
                 val cudnnNote = if (!hasCudnn) "; $cudnnName is also missing" else ""
                 "CUDA DLL version mismatch (Error 127): $verLabel is too old for ONNX Runtime 1.32 " +
-                    "(needs CUDA 12.8+ / 13.x and cuDNN 9)$cudnnNote. Update CUDA Toolkit + cuDNN 9, then click Retry GPU probe."
+                    "(needs CUDA 12.8+ / 13.x and cuDNN 9)$cudnnNote. $actionHint"
             }
             !hasCudart && !hasCudnn ->
-                "NVIDIA CUDA Toolkit $cudaMajor ($cudartName) and cuDNN 9 ($cudnnName) were not found. " +
-                    "Install CUDA 12.8+ / 13.x and cuDNN 9, then click Retry GPU probe."
+                "NVIDIA CUDA Toolkit $cudaMajor ($cudartName) and cuDNN 9 ($cudnnName) were not found. $actionHint"
             !hasCudnn ->
-                "NVIDIA cuDNN 9 ($cudnnName) was not found. Install cuDNN 9 for CUDA $cudaMajor " +
-                    "(or copy its bin DLLs into CUDA_PATH\\bin), then click Retry GPU probe."
+                "NVIDIA cuDNN 9 ($cudnnName) was not found. $actionHint"
             !hasCudart ->
-                "NVIDIA CUDA Toolkit $cudaMajor ($cudartName) was not found. " +
-                    "Install CUDA Toolkit $cudaMajor (12.8+ for CUDA 12), then click Retry GPU probe."
+                "NVIDIA CUDA Toolkit $cudaMajor ($cudartName) was not found. $actionHint"
             else -> cleanedRaw
         }
     }

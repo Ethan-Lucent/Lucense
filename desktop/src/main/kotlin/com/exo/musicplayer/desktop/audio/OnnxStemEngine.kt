@@ -13,6 +13,7 @@ import com.exo.musicplayer.data.audio.StemgenRtSpec
 import com.exo.musicplayer.data.audio.StftUtils
 import com.exo.musicplayer.desktop.data.ToolPaths
 import com.exo.musicplayer.desktop.system.Platform
+import com.exo.musicplayer.desktop.system.WindowsGraphicsGuard
 import java.io.BufferedOutputStream
 import java.io.BufferedReader
 import java.io.BufferedWriter
@@ -50,7 +51,12 @@ object StemHardwareProbe {
             StemHardwareInfo(
                 hasGpuAccelerator = false,
                 acceleratorLabel = "CPU (${cpuThreads()} threads)",
-                recommendedModel = OnnxStemModel.SCNET_BASE
+                recommendedModel = OnnxStemModel.SCNET_BASE,
+                gpuName = runCatching { detectDiscreteGpuName() }.getOrNull(),
+                gpuRuntimeInstalled = runCatching { OnnxGpuRuntime.detectNativeDir() != null }.getOrDefault(false),
+                gpuDepsInstalled = runCatching {
+                    if (Platform.isWindows) OnnxGpuRuntime.hasBundledWindowsCudaLibs() else false
+                }.getOrDefault(false)
             )
         }
         cached = info
@@ -123,7 +129,7 @@ object StemHardwareProbe {
             )
             else -> {
                 val hint = if (gpuName != null) "CPU (${cpuThreads()}t) · GPU EP unavailable" else "CPU (${cpuThreads()}t)"
-                val resolvedError = if (gpuName != null && runtimeInstalled) {
+                val resolvedError = if (runtimeInstalled) {
                     if (Platform.isWindows) {
                         val libDir = File(OnnxGpuRuntime.runtimeRoot, "lib")
                         val cudaProvider = File(libDir, "onnxruntime_providers_cuda.dll")
@@ -136,8 +142,12 @@ object StemHardwareProbe {
                             if (libDir.isDirectory) add(libDir)
                             addAll(OnnxGpuRuntime.discoverWindowsCudaAndCudnnDirs(preferredCudaMajor = cudaMajor))
                         }
-                        OnnxGpuRuntime.formatWindowsCudaError(probe.gpuError, cudaMajor, searchDirs)
-                            ?: "CUDA runtime is downloaded, but GPU initialization failed."
+                        OnnxGpuRuntime.formatWindowsCudaError(
+                            probe.gpuError,
+                            cudaMajor,
+                            searchDirs,
+                            bundledDepsInstalled = depsInstalled
+                        ) ?: "CUDA runtime is downloaded, but GPU initialization failed."
                     } else {
                         probe.gpuError?.removePrefix("CUDA: ")?.trim()?.takeIf { it.isNotBlank() }
                             ?: "CUDA runtime is downloaded, but GPU initialization failed."
@@ -232,22 +242,45 @@ object StemHardwareProbe {
         return Platform.isMac && (arch == "aarch64" || arch == "arm64")
     }
 
+    internal fun pickNvidiaAdapterName(adapters: List<String>): String? =
+        adapters.firstOrNull { it.contains("nvidia", ignoreCase = true) }?.trim()?.takeIf { it.isNotEmpty() }
+
     private fun detectDiscreteGpuName(): String? {
         if (Platform.isMac) return if (isAppleSilicon()) "Apple Silicon" else null
-        return runCatching {
-            val p = ProcessBuilder("nvidia-smi", "--query-gpu=name", "--format=csv,noheader")
-                .redirectErrorStream(true)
-                .start()
-            val done = p.waitFor(2, TimeUnit.SECONDS)
-            if (!done) {
-                p.destroyForcibly()
-                return@runCatching null
-            }
-            if (p.exitValue() != 0) return@runCatching null
-            p.inputStream.bufferedReader().readText().lineSequence()
-                .map { it.trim() }
-                .firstOrNull { it.isNotEmpty() }
-        }.getOrNull()
+        if (Platform.isWindows) {
+            pickNvidiaAdapterName(WindowsGraphicsGuard.readWindowsGpuAdapters())?.let { return it }
+        }
+        val candidates = if (Platform.isWindows) {
+            buildList {
+                add("nvidia-smi")
+                System.getenv("SystemRoot")?.takeIf { it.isNotBlank() }?.let { sysRoot ->
+                    val path = "$sysRoot\\System32\\nvidia-smi.exe"
+                    if (File(path).isFile) add(path)
+                }
+                val nvsmiPath = """C:\Program Files\NVIDIA Corporation\NVSMI\nvidia-smi.exe"""
+                if (File(nvsmiPath).isFile) add(nvsmiPath)
+            }.distinct()
+        } else {
+            listOf("nvidia-smi")
+        }
+        for (exe in candidates) {
+            val found = runCatching {
+                val p = ProcessBuilder(exe, "--query-gpu=name", "--format=csv,noheader")
+                    .redirectErrorStream(true)
+                    .start()
+                val done = p.waitFor(5, TimeUnit.SECONDS)
+                if (!done) {
+                    p.destroyForcibly()
+                    return@runCatching null
+                }
+                if (p.exitValue() != 0) return@runCatching null
+                p.inputStream.bufferedReader().readText().lineSequence()
+                    .map { it.trim() }
+                    .firstOrNull { it.isNotEmpty() }
+            }.getOrNull()
+            if (found != null) return found
+        }
+        return null
     }
 }
 

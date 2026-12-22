@@ -87,24 +87,29 @@ data class DownloadRequest(
 
 class DownloadViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val downloader = application.musicApp.downloader
-    private val importer = application.musicApp.importer
-    private val prefs = application.musicApp.prefs
-    private val library = application.musicApp.library
+    private val app = application.musicApp
+    private val downloader get() = app.downloader
+    private val importer = app.importer
+    private val prefs = app.prefs
+    private val library = app.library
     private val nextEntryId = AtomicLong(1L)
 
-    private val search = YouTubeSearch(listOf(application.musicApp.piped, application.musicApp.youtubeBackend))
-    private val finder = YouTubeLinkFinder(search)
-    private val coverLookup = MetadataProviderChain(
-        listOf(
-            YouTubeSearchProvider(),
-            ITunesProvider(),
-            DeezerProvider(),
-            AudiusProvider(),
-            GeniusMetadataProvider(),
-            MusicBrainzProvider()
+    private val search by lazy {
+        YouTubeSearch(listOf(app.piped, app.youtubeBackend))
+    }
+    private val finder by lazy { YouTubeLinkFinder(search) }
+    private val coverLookup by lazy {
+        MetadataProviderChain(
+            listOf(
+                YouTubeSearchProvider(),
+                ITunesProvider(),
+                DeezerProvider(),
+                AudiusProvider(),
+                GeniusMetadataProvider(),
+                MusicBrainzProvider()
+            )
         )
-    )
+    }
 
     private val _state = MutableStateFlow(DownloadUiState())
     val state: StateFlow<DownloadUiState> = _state.asStateFlow()

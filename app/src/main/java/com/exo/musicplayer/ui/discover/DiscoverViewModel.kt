@@ -24,9 +24,10 @@ import java.io.File
 @OptIn(FlowPreview::class)
 class DiscoverViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val prefs = application.musicApp.prefs
+    private val app = application.musicApp
+    private val prefs = app.prefs
     private val discovery = Discovery(File(application.cacheDir, "discover"))
-    private val downloader = YtDlpDownloader(application)
+    private val downloader get() = app.downloader
 
     val browser = DiscoverBrowser(viewModelScope, discovery)
 

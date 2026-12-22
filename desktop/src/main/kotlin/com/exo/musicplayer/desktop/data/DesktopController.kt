@@ -259,17 +259,19 @@ class DesktopController(parent: CoroutineScope) {
     // implementations live in :shared, so neither platform has its own copy to
     // fall out of date.
 
-    private val catalogue = MetadataProviderChain(
-        listOf(
-            ITunesProvider(),
-            DeezerProvider(),
-            MusicBrainzProvider(),
-            AudiusProvider(),
-            InternetArchiveProvider(),
-            YouTubeSearchProvider(),
-            GeniusMetadataProvider()
+    private val catalogue by lazy {
+        MetadataProviderChain(
+            listOf(
+                ITunesProvider(),
+                DeezerProvider(),
+                MusicBrainzProvider(),
+                AudiusProvider(),
+                InternetArchiveProvider(),
+                YouTubeSearchProvider(),
+                GeniusMetadataProvider()
+            )
         )
-    )
+    }
 
     /**
      * Where the bulk cover and tag tools look, fastest & richest first: iTunes and
@@ -277,31 +279,35 @@ class DesktopController(parent: CoroutineScope) {
      * YouTube, Audius and Genius catch unofficial/independent tracks; MusicBrainz sits
      * last for the long tail. A circuit breaker skips providers that fail repeatedly.
      */
-    private val libraryLookup = MetadataProviderChain(
-        listOf(
-            ITunesProvider(),
-            DeezerProvider(),
-            YouTubeSearchProvider(),
-            AudiusProvider(),
-            GeniusMetadataProvider(),
-            MusicBrainzProvider()
-        ),
-        breaker = com.exo.musicplayer.data.lyrics.ProviderBreaker()
-    )
+    private val libraryLookup by lazy {
+        MetadataProviderChain(
+            listOf(
+                ITunesProvider(),
+                DeezerProvider(),
+                YouTubeSearchProvider(),
+                AudiusProvider(),
+                GeniusMetadataProvider(),
+                MusicBrainzProvider()
+            ),
+            breaker = com.exo.musicplayer.data.lyrics.ProviderBreaker()
+        )
+    }
 
-    private val musixmatchProvider = MusixmatchLyricsProvider(tokenProvider = { musixmatchToken })
+    private val musixmatchProvider by lazy { MusixmatchLyricsProvider(tokenProvider = { musixmatchToken }) }
 
-    private val lyricsChain = LyricsProviderChain(
-        listOf(
-            LrcLibProvider(),
-            KuGouLyricsProvider(),
-            NeteaseLyricsProvider(),
-            GeniusLyricsProvider(),
-            QQMusicLyricsProvider(),
-            musixmatchProvider
-        ),
-        isOn = { label -> lyricsProviderActive(label) }
-    )
+    private val lyricsChain by lazy {
+        LyricsProviderChain(
+            listOf(
+                LrcLibProvider(),
+                KuGouLyricsProvider(),
+                NeteaseLyricsProvider(),
+                GeniusLyricsProvider(),
+                QQMusicLyricsProvider(),
+                musixmatchProvider
+            ),
+            isOn = { label -> lyricsProviderActive(label) }
+        )
+    }
 
     /**
      * Lyric-text search, kept separate from the catalogue chain.
@@ -310,11 +316,13 @@ class DesktopController(parent: CoroutineScope) {
      * iTunes or MusicBrainz returns nothing, so mixing them in would only add
      * latency and empty rows.
      */
-    private val lyricSearch = MetadataProviderChain(
-        listOf(GeniusLyricSearch(), NeteaseLyricSearch())
-    )
+    private val lyricSearch by lazy {
+        MetadataProviderChain(
+            listOf(GeniusLyricSearch(), NeteaseLyricSearch())
+        )
+    }
 
-    private val shazam = ShazamClient()
+    private val shazam by lazy { ShazamClient() }
 
     init {
         // Every path that writes a tag goes through TagWriter, so this is the
@@ -2800,6 +2808,44 @@ class DesktopController(parent: CoroutineScope) {
             settings.mediaKeys = value
             applyMediaKeys()
         }
+
+    private fun startMediaKeysAsync() {
+        scope.launch {
+            val shouldTell = io {
+                mpris?.let { bus ->
+                    if (!mediaKeysEnabled) {
+                        bus.stop()
+                        return@io false
+                    }
+                    return@io bus.start()
+                }
+                macMediaControls?.let { mac ->
+                    if (!mediaKeysEnabled) {
+                        mac.stop()
+                        return@io false
+                    }
+                    return@io mac.start()
+                }
+                if (!mediaKeysEnabled) {
+                    windowsSmtc?.stop()
+                    mediaKeys.unbind()
+                    return@io false
+                }
+                if (windowsSmtc?.start(attachedWindow) == true) {
+                    mediaKeys.unbind()
+                    return@io true
+                }
+                mediaKeys.bind(
+                    onPlayPause = { scope.launch { togglePlay() } },
+                    onNext = { scope.launch { next() } },
+                    onPrevious = { scope.launch { previous() } },
+                    onStop = { scope.launch { engine.stop() } }
+                )
+                false
+            }
+            if (shouldTell) tellDesktopPlayer()
+        }
+    }
 
     private fun applyMediaKeys() {
         mpris?.let { bus ->
@@ -6482,7 +6528,9 @@ class DesktopController(parent: CoroutineScope) {
     var showMissingBackupDialog by mutableStateOf(false)
 
     fun refreshBackups() {
-        backups = Backup.existing()
+        scope.launch {
+            backups = io { Backup.existing() }
+        }
     }
 
     fun backUpNow() {
@@ -7244,7 +7292,6 @@ class DesktopController(parent: CoroutineScope) {
                     if (detected != settings.cachedServerRate) settings.cachedServerRate = detected
                 }
             }
-            diagnosticsReport = io { compat.diagnostics() }
             if (stemSplitterEnabled) refreshAiSplitterStatus()
         }
         audioHotplug.start()
@@ -7253,26 +7300,30 @@ class DesktopController(parent: CoroutineScope) {
         pushVolume()
         engine.crossfadeMs = settings.crossfadeMs
         applyDuckBinding()
-        // The music folder is always part of the library, so there is something to
-        // scan even before any folder has been added by hand.
-        applyMediaKeys()
-        refreshFileTypes()
+        // Bind OS media controls, Discord presence, and update result check off the UI thread.
+        startMediaKeysAsync()
         applyDiscord()
         refreshRecentlyPlayed()
-        // What the last update came to, said once; then the usual look for a newer one.
-        updater.startup()?.let { announcer.showResult(it, updater.lastResultOk != false) }
-        // Setting off: no look-up at all, so nothing goes over the network.
-        announcer.launchLookup()
+        scope.launch {
+            io { updater.startup() }?.let { announcer.showResult(it, updater.lastResultOk != false) }
+        }
         refreshBackups()
         watcher.watch(roots())
         rescan()
         refreshPlaylists()
         refreshSmartPlaylists()
-        refreshTools()
-        downloader.updateYtDlpIfStale()
-        refreshWeather()
         loadWallpaper()
         loadUserAvatar()
+        // Stagger non-critical startup housekeeping so first frame & library scan have zero contention.
+        scope.launch {
+            delay(1_000L)
+            refreshFileTypes()
+            refreshTools()
+            downloader.updateYtDlpIfStale()
+            refreshWeather()
+            announcer.launchLookup()
+            diagnosticsReport = io { compat.diagnostics() }
+        }
     }
 
     fun release() {

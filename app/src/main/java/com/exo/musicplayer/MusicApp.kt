@@ -133,7 +133,7 @@ class MusicApp : Application() {
         appScope.launch(Dispatchers.Default) {
             com.exo.musicplayer.playback.MusicSpeedPitchProcessor.warmUp()
         }
-        appScope.launch {
+        appScope.launch(Dispatchers.IO) {
             // Defer cold-start housekeeping so first frame & playback bind get full I/O priority.
             kotlinx.coroutines.delay(4_000L)
             // Storage the user cleared behind our back shouldn't leave ghost rows.
@@ -152,11 +152,9 @@ class MusicApp : Application() {
             // Pre-warm bundled Python/yt-dlp/FFmpeg off the UI thread so the first
             // preview or download doesn't stall unpacking binaries, and refresh stale
             // yt-dlp silently in the background instead of blocking a download.
-            launch(Dispatchers.IO) {
-                appUpdater.cleanupStaleApks(BuildConfig.VERSION_NAME)
-                if (downloader.ensureReady() && downloader.stale) {
-                    downloader.updateIfStale()
-                }
+            appUpdater.cleanupStaleApks(BuildConfig.VERSION_NAME)
+            if (downloader.ensureReady() && downloader.stale) {
+                downloader.updateIfStale()
             }
         }
     }

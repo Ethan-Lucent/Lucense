@@ -163,10 +163,10 @@ object WindowsGraphicsGuard {
         else -> API_SOFTWARE
     }
 
-    private fun readWindowsGpuAdapters(): List<String> = runCatching {
+    internal fun readWindowsGpuAdapters(): List<String> = runCatching {
         if (!Platform.isWindows) return@runCatching emptyList()
         val found = mutableListOf<String>()
-        for (i in 0..9) {
+        for (i in 0..15) {
             val subKey = "$DISPLAY_CLASS_KEY\\${i.toString().padStart(4, '0')}"
             if (!Advapi32Util.registryKeyExists(WinReg.HKEY_LOCAL_MACHINE, subKey)) continue
             if (Advapi32Util.registryValueExists(WinReg.HKEY_LOCAL_MACHINE, subKey, "DriverDesc")) {

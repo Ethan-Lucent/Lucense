@@ -905,7 +905,7 @@ class StemSplitterTest {
             val cudnnBin = File(root, "CUDNN/v9.8/bin/12.8").apply { mkdirs() }
             File(cuda126Bin, "cudart64_12.dll").writeBytes(ByteArray(1))
 
-            // Exact user laptop scenario: Error 127 + CUDA 12.6 + missing cudnn64_9.dll.
+            // Exact user laptop scenario: Error 127 + CUDA 12.6 + missing cudnn64_9.dll (bundled deps not yet downloaded).
             val err127 = "CUDA: Error code - ORT_FAIL - message: N:\\_work\\1\\s\\onnxruntime\\core\\session\\provider_bridge_ort.cc:2059 " +
                 "(Error 127: \"The specified procedure could not be found.\")"
             val msg127 = OnnxGpuRuntime.formatWindowsCudaError(
@@ -913,12 +913,30 @@ class StemSplitterTest {
                 cudaMajor = 12,
                 searchDirs = listOf(cuda126Bin),
                 cudaPathEnv = """C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.6""",
-                pathEnv = ""
+                pathEnv = "",
+                bundledDepsInstalled = false
             )
             assertNotNull(msg127)
             assertTrue(msg127.contains("Error 127"), "Expected Error 127: $msg127")
             assertTrue(msg127.contains("CUDA 12.6"), "Expected CUDA 12.6: $msg127")
             assertTrue(msg127.contains("cudnn64_9.dll"), "Expected missing cudnn64_9.dll: $msg127")
+            assertTrue(
+                msg127.contains("Enable GPU — Install CUDA + cuDNN 9"),
+                "Expected auto-download CTA hint: $msg127"
+            )
+
+            // Same Error 127 when bundled CUDA/cuDNN DLLs are already downloaded: advise driver update / reinstall.
+            val msg127Bundled = OnnxGpuRuntime.formatWindowsCudaError(
+                rawGpuError = err127,
+                cudaMajor = 12,
+                searchDirs = listOf(cuda126Bin),
+                cudaPathEnv = """C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.6""",
+                pathEnv = "",
+                bundledDepsInstalled = true
+            )
+            assertNotNull(msg127Bundled)
+            assertTrue(msg127Bundled.contains("driver", ignoreCase = true), "Expected driver hint: $msg127Bundled")
+            assertTrue(msg127Bundled.contains("Reinstall GPU runtime"), "Expected reinstall hint: $msg127Bundled")
 
             // Missing cuDNN 9 only (non-127).
             val msgCudnn = OnnxGpuRuntime.formatWindowsCudaError(
@@ -926,10 +944,15 @@ class StemSplitterTest {
                 cudaMajor = 12,
                 searchDirs = listOf(cuda126Bin),
                 cudaPathEnv = "",
-                pathEnv = ""
+                pathEnv = "",
+                bundledDepsInstalled = false
             )
             assertNotNull(msgCudnn)
             assertTrue(msgCudnn.contains("cudnn64_9.dll"), "Expected missing cudnn64_9.dll: $msgCudnn")
+            assertTrue(
+                msgCudnn.contains("Enable GPU — Install CUDA + cuDNN 9"),
+                "Expected auto-download CTA hint: $msgCudnn"
+            )
 
             // Missing CUDA Toolkit only.
             val msgCudart = OnnxGpuRuntime.formatWindowsCudaError(
@@ -937,10 +960,15 @@ class StemSplitterTest {
                 cudaMajor = 12,
                 searchDirs = listOf(cudnnBin.also { File(it, "cudnn64_9.dll").writeBytes(ByteArray(1)) }),
                 cudaPathEnv = "",
-                pathEnv = ""
+                pathEnv = "",
+                bundledDepsInstalled = false
             )
             assertNotNull(msgCudart)
             assertTrue(msgCudart.contains("cudart64_12.dll"), "Expected missing cudart64_12.dll: $msgCudart")
+            assertTrue(
+                msgCudart.contains("Enable GPU — Install CUDA + cuDNN 9"),
+                "Expected auto-download CTA hint: $msgCudart"
+            )
 
             // Both DLLs present: falls back to cleaned raw error or null.
             assertNull(
@@ -1000,5 +1028,23 @@ class StemSplitterTest {
         } finally {
             root.deleteRecursively()
         }
+    }
+
+    @Test
+    fun pickNvidiaAdapterNameSelectsNvidiaFromMixedAdapters() {
+        assertEquals(
+            "NVIDIA GeForce RTX 4060 Laptop GPU",
+            com.exo.musicplayer.desktop.audio.StemHardwareProbe.pickNvidiaAdapterName(
+                listOf("Intel(R) UHD Graphics", "  NVIDIA GeForce RTX 4060 Laptop GPU  ", "Microsoft Basic Display Adapter")
+            )
+        )
+        assertNull(
+            com.exo.musicplayer.desktop.audio.StemHardwareProbe.pickNvidiaAdapterName(
+                listOf("Intel(R) Iris(R) Xe Graphics", "AMD Radeon(TM) Graphics")
+            )
+        )
+        assertNull(
+            com.exo.musicplayer.desktop.audio.StemHardwareProbe.pickNvidiaAdapterName(emptyList())
+        )
     }
 }
