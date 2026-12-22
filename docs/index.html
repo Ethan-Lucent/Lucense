@@ -958,6 +958,68 @@
     }
     .dl-alt:hover { color: var(--text); text-decoration: underline; }
 
+    /* Security Audits & VirusTotal Panel */
+    .audit-panel {
+      margin-top: 22px;
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      background: var(--surface);
+      overflow: hidden;
+    }
+    .audit-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 18px 22px;
+      background: var(--surface-raised);
+      border-bottom: 1px solid var(--line);
+    }
+    .audit-head h3 {
+      font-size: 0.98rem;
+      font-weight: 600;
+      margin-bottom: 3px;
+    }
+    .audit-head p {
+      font-size: 0.83rem;
+      color: var(--text-secondary);
+    }
+    .audit-links-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      padding: 14px 22px;
+      border-bottom: 1px solid var(--line);
+      font-size: 0.82rem;
+    }
+    .audit-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 6px;
+      border: 1px solid var(--line-strong);
+      background: var(--bg);
+      color: var(--text);
+      text-decoration: none;
+      font-family: var(--font-mono);
+      font-size: 0.73rem;
+      transition: border-color 0.14s ease, background 0.14s ease;
+    }
+    .audit-chip:hover {
+      border-color: var(--accent);
+      background: var(--surface-hover);
+    }
+    .audit-note {
+      padding: 12px 22px;
+      border-top: 1px solid var(--line);
+      font-size: 0.79rem;
+      color: var(--text-muted);
+      line-height: 1.55;
+    }
+
     /* Manifesto */
     .manifesto {
       border-left: 2px solid var(--accent);
@@ -1208,6 +1270,7 @@
         <li><a href="#features">Features</a></li>
         <li><a href="#download">Download</a></li>
         <li><a href="#privacy">Privacy</a></li>
+        <li><a href="wiki/">Wiki</a></li>
         <li><a href="#faq">FAQ</a></li>
         <li><a href="https://github.com/Ethan-Lucent/Lucense" rel="noopener">GitHub</a></li>
       </ul>
@@ -1579,6 +1642,77 @@
             <p>Every line of source code is public on GitHub. Releases are compiled via GitHub Actions with published <code>SHA256SUMS</code> files, desktop delta updates, and resumable Android APK checksum + signing-certificate verification.</p>
           </article>
         </div>
+
+        <div class="audit-panel" id="security-audits">
+          <div class="audit-head">
+            <div>
+              <h3>Independent Security Audits &amp; VirusTotal Reports (<code>v1.67.2</code>)</h3>
+              <p>Public source-code scans, SLSA build provenance, and automated VirusTotal 70+ AV scans on every primary release binary.</p>
+            </div>
+            <a href="https://scorecard.dev/viewer/?uri=github.com/Ethan-Lucent/Lucense" target="_blank" rel="noopener" aria-label="View OpenSSF Scorecard">
+              <img src="https://api.securityscorecards.dev/projects/github.com/Ethan-Lucent/Lucense/badge" alt="OpenSSF Scorecard 6.2/10" height="22">
+            </a>
+          </div>
+          <div class="audit-links-row">
+            <a class="audit-chip" href="https://scorecard.dev/viewer/?uri=github.com/Ethan-Lucent/Lucense" target="_blank" rel="noopener">OpenSSF Scorecard: 6.2/10 (9 checks 10/10)</a>
+            <a class="audit-chip" href="https://github.com/Ethan-Lucent/Lucense/security/code-scanning" target="_blank" rel="noopener">GitHub CodeQL: 0 open</a>
+            <a class="audit-chip" href="https://github.com/Ethan-Lucent/Lucense/actions/workflows/security-scan.yml" target="_blank" rel="noopener">Trivy + OSV + Gitleaks: Passing</a>
+            <a class="audit-chip" href="wiki/#security-privacy">Verify SHA-256 &amp; SLSA →</a>
+          </div>
+          <div class="table-box" style="border:none;border-radius:0;">
+            <table class="compare" style="min-width:600px;">
+              <thead>
+                <tr>
+                  <th>Platform</th>
+                  <th>Release Binary</th>
+                  <th>Detections</th>
+                  <th>VirusTotal Report</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Windows Installer</td>
+                  <td><code>Lucense-1.67.2-Setup.exe</code></td>
+                  <td><span class="mark-mid">~</span><strong>1 / 51*</strong></td>
+                  <td><a href="https://www.virustotal.com/gui/file/2974643ab0ad67b2a0a9c3bcf00aae4e1d7f493cf638193bbc19b0351e0d867c" target="_blank" rel="noopener">View report →</a></td>
+                </tr>
+                <tr>
+                  <td>Windows MSI</td>
+                  <td><code>Lucense-1.67.2.msi</code></td>
+                  <td><span class="mark-yes">✓</span><strong>0 / 46</strong></td>
+                  <td><a href="https://www.virustotal.com/gui/file/12c2b06f7909bc8b84b26eade0b61ef7315f053d23c96b773035a63cacd07241" target="_blank" rel="noopener">View report →</a></td>
+                </tr>
+                <tr>
+                  <td>macOS (Apple Silicon)</td>
+                  <td><code>Lucense-1.67.2-macos-arm64.dmg</code></td>
+                  <td><span class="mark-yes">✓</span><strong>0 / 52</strong></td>
+                  <td><a href="https://www.virustotal.com/gui/file/1cbe707d5e190ac2563a28242395938ef483b071fcafd83aa15fc4f3d3b37197" target="_blank" rel="noopener">View report →</a></td>
+                </tr>
+                <tr>
+                  <td>macOS (Intel)</td>
+                  <td><code>Lucense-1.67.2-macos-x64.dmg</code></td>
+                  <td><span class="mark-yes">✓</span><strong>0 / 37</strong></td>
+                  <td><a href="https://www.virustotal.com/gui/file/8b3da827a644a8770ba144a1693ed6f1625264f87f081916c4a21387fcc8f8b4" target="_blank" rel="noopener">View report →</a></td>
+                </tr>
+                <tr>
+                  <td>Linux (Debian/Ubuntu)</td>
+                  <td><code>lucense_1.67.2_amd64.deb</code></td>
+                  <td><span class="mark-yes">✓</span><strong>0 / 47</strong></td>
+                  <td><a href="https://www.virustotal.com/gui/file/7d6383bf32cac40cc9b5f2e19f51b26f2e9340cb3573471ef0373993d2030e22" target="_blank" rel="noopener">View report →</a></td>
+                </tr>
+                <tr>
+                  <td>Android (arm64-v8a)</td>
+                  <td><code>lucense-arm64-v8a-release.apk</code></td>
+                  <td><span class="mark-yes">✓</span><strong>0 / 66</strong></td>
+                  <td><a href="https://www.virustotal.com/gui/file/9203f276e9112999899fcd6b1524c2fe4e92f01e3ed069c162cf7a9ffb011475" target="_blank" rel="noopener">View report →</a></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="audit-note">
+            *<code>Lucense-1.67.2-Setup.exe</code> triggers a single generic heuristic flag (<code>Avira: TR/Crypt.OPACK.Gen</code>) common to unsigned self-extracting installer wrappers; the exact MSI payload inside it (<code>Lucense-1.67.2.msi</code>) scores <strong>0 / 46</strong>. All 50 other engines report <code>Setup.exe</code> clean. Verify SLSA provenance on <code>v1.67.3+</code> with <code>gh attestation verify &lt;file&gt; --owner Ethan-Lucent</code>.
+          </div>
+        </div>
       </div>
     </section>
 
@@ -1693,10 +1827,10 @@
     <div class="container footer-inner">
       <div>© 2026 <strong>Lucense</strong> by <a href="https://github.com/Ethan-Lucent" style="color:var(--text);text-decoration:none">Ethan Lucent</a> · MIT License</div>
       <div class="footer-links">
+        <a href="wiki/">Wiki</a>
         <a href="https://github.com/Ethan-Lucent/Lucense">GitHub</a>
         <a href="https://github.com/Ethan-Lucent/Lucense/releases/latest">Releases</a>
-        <a href="https://github.com/Ethan-Lucent/Lucense/blob/master/docs/THEMES.md">Themes</a>
-        <a href="https://github.com/Ethan-Lucent/Lucense/blob/master/docs/UPDATES.md">Updates</a>
+        <a href="https://scorecard.dev/viewer/?uri=github.com/Ethan-Lucent/Lucense">Scorecard</a>
         <a href="https://github.com/Ethan-Lucent/Lucense/blob/master/SECURITY.md">Security</a>
       </div>
     </div>

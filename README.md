@@ -2,13 +2,16 @@
 
 [![Latest Release](https://img.shields.io/github/v/release/Ethan-Lucent/Lucense?style=flat-square&color=7c3aed)](https://github.com/Ethan-Lucent/Lucense/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/Ethan-Lucent/Lucense/total?style=flat-square&color=0ea5e9)](https://github.com/Ethan-Lucent/Lucense/releases)
+[![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/Ethan-Lucent/Lucense/badge)](https://scorecard.dev/viewer/?uri=github.com/Ethan-Lucent/Lucense)
+[![Security Scan](https://github.com/Ethan-Lucent/Lucense/actions/workflows/security-scan.yml/badge.svg)](https://github.com/Ethan-Lucent/Lucense/actions/workflows/security-scan.yml)
 [![Website](https://img.shields.io/badge/website-ethan--lucent.github.io%2FLucense-22d3ee?style=flat-square)](https://ethan-lucent.github.io/Lucense/)
+[![Wiki](https://img.shields.io/badge/wiki-docs%20%26%20history-268bd2?style=flat-square)](https://ethan-lucent.github.io/Lucense/wiki/)
 [![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android-a78bfa?style=flat-square)](https://github.com/Ethan-Lucent/Lucense/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-22c55e?style=flat-square)](LICENSE)
 
 **Lucense** is a **free, open-source, offline-first cross-platform music player** for **Windows**, **macOS**, **Linux**, and **Android** — built with **Kotlin** and **Compose Multiplatform**. It is a full-featured, local-first alternative to ad-heavy streaming apps, combining a **Hybrid Liquid Glass UI** and audio-reactive shaders with an **offline AI Stem Splitter / Vocal Remover**, **FLAC / gapless / ReplayGain / AutoEQ / Slowed + Reverb DSP**, **synced & translated lyrics**, **Shazam acoustic identification**, **built-in `yt-dlp` downloads & playlist import**, **Listening Party**, and **private Wi-Fi LAN Sync** — with no account, no API keys, no ads, no telemetry, and no subscription.
 
-**[Visit the Website →](https://ethan-lucent.github.io/Lucense/)** &nbsp;·&nbsp; **[Download Latest Release →](https://github.com/Ethan-Lucent/Lucense/releases/latest)** &nbsp;·&nbsp; **[All Releases & Checksums →](https://github.com/Ethan-Lucent/Lucense/releases)**
+**[Visit the Website →](https://ethan-lucent.github.io/Lucense/)** &nbsp;·&nbsp; **[Read the Wiki →](https://ethan-lucent.github.io/Lucense/wiki/)** &nbsp;·&nbsp; **[Download Latest Release →](https://github.com/Ethan-Lucent/Lucense/releases/latest)** &nbsp;·&nbsp; **[All Releases & Checksums →](https://github.com/Ethan-Lucent/Lucense/releases)**
 
 > **4-Platform Support:** Full native desktop builds for **Windows 10/11 (x64)**, **macOS (Apple Silicon `arm64` & Intel `x64`)**, and **Linux (x64 `.deb`, `.rpm`, Arch `.pkg.tar.zst`, portable `.tar.gz`)**, plus **signed Android APKs** (`arm64-v8a`, `armeabi-v7a`, `x86_64`, `x86`, `universal`) with a built-in resumable, SHA-256 verified self-updater.
 
@@ -203,6 +206,26 @@ Lucense is **local-first**: there is no telemetry, analytics, crash reporting se
 - **Updates:** queries `https://api.github.com/repos/Ethan-Lucent/Lucense/releases` and verifies downloaded files against SHA-256 hashes over HTTPS. Desktop installers are not yet Authenticode/Apple-notarized; Android release APKs are signed with Lucense's pinned 4096-bit RSA release keystore.
 - **DRM notice:** Lucense does not bypass DRM. Encrypted services (Apple Music, Deezer, NetEase) are used for metadata/previews only; Spotify track, album, and playlist links read public track metadata and fetch matching recordings from YouTube via `yt-dlp` (with `spotdl` as fallback).
 - **Reporting security issues:** please see [SECURITY.md](SECURITY.md) for private disclosure instructions.
+
+### Security Audits & VirusTotal Verification (`v1.67.2`)
+
+Lucense source code and release binaries are continuously scanned by public, independently verifiable tools:
+
+- **[OpenSSF Scorecard (`v5.7.0`)](https://scorecard.dev/viewer/?uri=github.com/Ethan-Lucent/Lucense):** **6.2 / 10** overall (**10/10** on `Binary-Artifacts`, `CI-Tests`, `Dangerous-Workflow`, `Dependency-Update-Tool`, `License`, `Maintained`, `SAST`, `Security-Policy`, and `Vulnerabilities`).
+- **[GitHub CodeQL](https://github.com/Ethan-Lucent/Lucense/security/code-scanning):** **0 open alerts** across `actions`, `c-cpp`, `csharp`, and `python`.
+- **[Aqua Trivy, Google OSV-Scanner & Gitleaks](https://github.com/Ethan-Lucent/Lucense/actions/workflows/security-scan.yml):** Passing on every PR, push to `master`, and weekly schedule (0 open Trivy/OSV code-scanning alerts).
+- **SLSA Build Provenance:** Enabled across Windows, Linux, and macOS release workflows for `v1.67.3+` (`gh attestation verify <file> --owner Ethan-Lucent`).
+
+| Platform | Release Binary (`v1.67.2`) | Detections | VirusTotal Report |
+|---|---|---:|---|
+| Windows Installer | `Lucense-1.67.2-Setup.exe` | **1/51*** | [View report →](https://www.virustotal.com/gui/file/2974643ab0ad67b2a0a9c3bcf00aae4e1d7f493cf638193bbc19b0351e0d867c) |
+| Windows MSI | `Lucense-1.67.2.msi` | **0/46** | [View report →](https://www.virustotal.com/gui/file/12c2b06f7909bc8b84b26eade0b61ef7315f053d23c96b773035a63cacd07241) |
+| macOS (Apple Silicon) | `Lucense-1.67.2-macos-arm64.dmg` | **0/52** | [View report →](https://www.virustotal.com/gui/file/1cbe707d5e190ac2563a28242395938ef483b071fcafd83aa15fc4f3d3b37197) |
+| macOS (Intel) | `Lucense-1.67.2-macos-x64.dmg` | **0/37** | [View report →](https://www.virustotal.com/gui/file/8b3da827a644a8770ba144a1693ed6f1625264f87f081916c4a21387fcc8f8b4) |
+| Linux (Debian/Ubuntu) | `lucense_1.67.2_amd64.deb` | **0/47** | [View report →](https://www.virustotal.com/gui/file/7d6383bf32cac40cc9b5f2e19f51b26f2e9340cb3573471ef0373993d2030e22) |
+| Android (arm64-v8a) | `lucense-arm64-v8a-release.apk` | **0/66** | [View report →](https://www.virustotal.com/gui/file/9203f276e9112999899fcd6b1524c2fe4e92f01e3ed069c162cf7a9ffb011475) |
+
+*\*`Lucense-1.67.2-Setup.exe` triggers a single generic heuristic (`Avira: TR/Crypt.OPACK.Gen`) common to unsigned self-extracting installer wrappers; the exact MSI payload inside it (`Lucense-1.67.2.msi`) scores **0/46**. See [Security & Privacy in the Wiki](https://ethan-lucent.github.io/Lucense/wiki/#security-privacy) and [SHA256SUMS verification](SECURITY.md).*
 
 ---
 
