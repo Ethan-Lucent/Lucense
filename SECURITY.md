@@ -80,6 +80,7 @@ Lucense runs public automated security checks on source code, dependencies, work
 | Tool | Scope | Status / Result |
 |---|---|---|
 | [OpenSSF Scorecard (`v5.7.0`)](https://scorecard.dev/viewer/?uri=github.com/Ethan-Lucent/Lucense) | Supply-chain & repo posture | **7.8 / 10** (**12 checks at 10/10**: `Binary-Artifacts`, `CI-Tests`, `Dangerous-Workflow`, `Dependency-Update-Tool`, `Fuzzing`, `License`, `Maintained`, `Pinned-Dependencies`, `SAST`, `Security-Policy`, `Token-Permissions`, `Vulnerabilities`; `Branch-Protection` **8/10**) |
+| [OpenSSF Best Practices](https://www.bestpractices.dev/projects/18521) | FLOSS security & quality criteria | **Passing (100%)** |
 | [GitHub CodeQL](https://github.com/Ethan-Lucent/Lucense/security/code-scanning) | Static analysis (`actions`, `c-cpp`, `csharp`, `python`) | **0 open alerts** |
 | [Aqua Trivy](https://github.com/Ethan-Lucent/Lucense/actions/workflows/security-scan.yml) | Filesystem vulns, secrets, misconfigurations | **Passing** (0 open code-scanning alerts) |
 | [Google OSV-Scanner](https://github.com/Ethan-Lucent/Lucense/actions/workflows/security-scan.yml) | Known vulnerable dependencies | **Passing** (0 open code-scanning alerts) |

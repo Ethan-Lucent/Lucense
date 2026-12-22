@@ -1047,4 +1047,47 @@ class StemSplitterTest {
             com.exo.musicplayer.desktop.audio.StemHardwareProbe.pickNvidiaAdapterName(emptyList())
         )
     }
+
+    @Test
+    fun legacyPythonDemucsExtractsMeaningfulErrorAndSkipsBanner() {
+        val withErr = listOf(
+            "Selected model is a bag of 1 models. You will see that many progress bars per track.",
+            "Separated tracks will be stored in C:\\Users\\hooma\\AppData\\Local\\Lucense\\stems\\.tmp-py-123\\htdemucs_6s",
+            "Traceback (most recent call last):",
+            "UnicodeEncodeError: 'charmap' codec can't encode characters in position 15-18",
+            "Separated tracks will be stored in C:\\Users\\hooma\\AppData\\Local\\Lucense\\stems\\.tmp-py-123\\htdemucs_6s"
+        )
+        val detail = com.exo.musicplayer.desktop.audio.LegacyPythonDemucs.extractErrorDetail(withErr, 1)
+        assertTrue(detail.contains("UnicodeEncodeError"), "Expected real error in: $detail")
+        assertTrue(detail.endsWith("(exit 1)"), "Expected exit code suffix in: $detail")
+        assertFalse(detail.contains("Separated tracks will be stored in"), "Banner should be skipped: $detail")
+
+        val onlyBanners = listOf(
+            "Selected model is a bag of 1 models.",
+            "Separated tracks will be stored in C:\\tmp\\htdemucs_6s"
+        )
+        assertEquals(
+            "exit code 2",
+            com.exo.musicplayer.desktop.audio.LegacyPythonDemucs.extractErrorDetail(onlyBanners, 2)
+        )
+    }
+
+    @Test
+    fun legacyPythonDemucsStagesUnicodeFileToAsciiPath() {
+        val dir = Files.createTempDirectory("lucense-py-stage").toFile()
+        try {
+            val src = File(dir, "Dokhtare Khoob - آهنگ جدید.mp3")
+            val payload = "sample-audio-bytes-12345".toByteArray()
+            src.writeBytes(payload)
+            val tmpDir = File(dir, "tmp").apply { mkdirs() }
+
+            val staged = com.exo.musicplayer.desktop.audio.LegacyPythonDemucs.stageAsciiInput(src, tmpDir)
+            assertEquals("input.mp3", staged.name)
+            assertEquals(tmpDir.absolutePath, staged.parentFile.absolutePath)
+            assertTrue(staged.name.all { it.code < 128 })
+            assertContentEquals(payload, staged.readBytes())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

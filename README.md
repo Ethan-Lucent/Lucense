@@ -3,6 +3,7 @@
 [![Latest Release](https://img.shields.io/github/v/release/Ethan-Lucent/Lucense?style=flat-square&color=7c3aed)](https://github.com/Ethan-Lucent/Lucense/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/Ethan-Lucent/Lucense/total?style=flat-square&color=0ea5e9)](https://github.com/Ethan-Lucent/Lucense/releases)
 [![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/Ethan-Lucent/Lucense/badge)](https://scorecard.dev/viewer/?uri=github.com/Ethan-Lucent/Lucense)
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/18521/badge)](https://www.bestpractices.dev/projects/18521)
 [![Security Scan](https://github.com/Ethan-Lucent/Lucense/actions/workflows/security-scan.yml/badge.svg)](https://github.com/Ethan-Lucent/Lucense/actions/workflows/security-scan.yml)
 [![Website](https://img.shields.io/badge/website-ethan--lucent.github.io%2FLucense-22d3ee?style=flat-square)](https://ethan-lucent.github.io/Lucense/)
 [![Wiki](https://img.shields.io/badge/wiki-docs%20%26%20history-268bd2?style=flat-square)](https://ethan-lucent.github.io/Lucense/wiki/)
@@ -212,6 +213,7 @@ Lucense is **local-first**: there is no telemetry, analytics, crash reporting se
 Lucense source code and release binaries are continuously scanned by public, independently verifiable tools:
 
 - **[OpenSSF Scorecard (`v5.7.0`)](https://scorecard.dev/viewer/?uri=github.com/Ethan-Lucent/Lucense):** **7.8 / 10** overall (**12 checks at 10/10**: `Binary-Artifacts`, `CI-Tests`, `Dangerous-Workflow`, `Dependency-Update-Tool`, `Fuzzing`, `License`, `Maintained`, `Pinned-Dependencies`, `SAST`, `Security-Policy`, `Token-Permissions`, `Vulnerabilities`; `Branch-Protection` **8/10**).
+- **[OpenSSF Best Practices Badge](https://www.bestpractices.dev/projects/18521):** **Passing** (`100%`).
 - **[GitHub CodeQL](https://github.com/Ethan-Lucent/Lucense/security/code-scanning):** **0 open alerts** across `actions`, `c-cpp`, `csharp`, and `python`.
 - **[Aqua Trivy, Google OSV-Scanner & Gitleaks](https://github.com/Ethan-Lucent/Lucense/actions/workflows/security-scan.yml):** Passing on every PR, push to `master`, and weekly schedule (0 open Trivy/OSV code-scanning alerts).
 - **SLSA Build Provenance:** Enabled across Windows, Linux, and macOS release workflows for `v1.67.3+` (`gh attestation verify <file> --owner Ethan-Lucent`).

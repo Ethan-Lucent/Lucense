@@ -9,6 +9,7 @@ Lucense is **local-first**, **MIT open source**, and continuously audited by ind
 | Check | Status | Public Link |
 |---|---|---|
 | **OpenSSF Scorecard (`v5.7.0`)** | **7.8 / 10** (12 checks at **10/10**, `Branch-Protection` **8/10**) | [scorecard.dev/viewer](https://scorecard.dev/viewer/?uri=github.com/Ethan-Lucent/Lucense) |
+| **OpenSSF Best Practices** | **Passing (100%)** | [bestpractices.dev/projects/18521](https://www.bestpractices.dev/projects/18521) |
 | **GitHub CodeQL** | **0 open alerts** (actions, c-cpp, csharp, python) | [Security Tab](https://github.com/Ethan-Lucent/Lucense/security/code-scanning) |
 | **Aqua Trivy** | **Passing** (vulns, secrets, misconfigs) | [Security Scan runs](https://github.com/Ethan-Lucent/Lucense/actions/workflows/security-scan.yml) |
 | **Google OSV-Scanner** | **Passing** (0 open alerts) | [Security Scan runs](https://github.com/Ethan-Lucent/Lucense/actions/workflows/security-scan.yml) |
