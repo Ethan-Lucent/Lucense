@@ -19,6 +19,8 @@ on:
 
 permissions:
   contents: write
+  id-token: write
+  attestations: write
 
 jobs:
   build:
@@ -109,6 +111,17 @@ jobs:
         with:
           name: test-reports
           path: desktop/build/reports/tests/
+
+      - name: Attest SLSA build provenance
+        if: env.RELEASE_TAG != ''
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            out/*.deb
+            out/*.rpm
+            out/*.pkg.tar.zst
+            out/*.tar.gz
+            out/*.zip
 
       - name: Attach Linux assets to GitHub Release
         if: env.RELEASE_TAG != ''
