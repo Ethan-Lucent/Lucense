@@ -6,13 +6,14 @@
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/18521/badge)](https://www.bestpractices.dev/projects/18521)
 [![Security Scan](https://github.com/Ethan-Lucent/Lucense/actions/workflows/security-scan.yml/badge.svg)](https://github.com/Ethan-Lucent/Lucense/actions/workflows/security-scan.yml)
 [![Website](https://img.shields.io/badge/website-ethan--lucent.github.io%2FLucense-22d3ee?style=flat-square)](https://ethan-lucent.github.io/Lucense/)
+[![Lucense Mixer](https://img.shields.io/badge/companion-Lucense%20Mixer-ff742e?style=flat-square)](https://github.com/Ethan-Lucent/Lucense-Mixer)
 [![Wiki](https://img.shields.io/badge/wiki-docs%20%26%20history-268bd2?style=flat-square)](https://ethan-lucent.github.io/Lucense/wiki/)
 [![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android-a78bfa?style=flat-square)](https://github.com/Ethan-Lucent/Lucense/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-22c55e?style=flat-square)](LICENSE)
 
 **Lucense** is a **free, open-source, offline-first cross-platform music player** for **Windows**, **macOS**, **Linux**, and **Android** — built with **Kotlin** and **Compose Multiplatform**. It is a full-featured, local-first alternative to ad-heavy streaming apps, combining a **Hybrid Liquid Glass UI** and audio-reactive shaders with an **offline AI Stem Splitter / Vocal Remover**, **FLAC / gapless / ReplayGain / AutoEQ / Slowed + Reverb DSP**, **synced & translated lyrics**, **Shazam acoustic identification**, **built-in `yt-dlp` downloads & playlist import**, **Listening Party**, and **private Wi-Fi LAN Sync** — with no account, no API keys, no ads, no telemetry, and no subscription.
 
-**[Visit the Website →](https://ethan-lucent.github.io/Lucense/)** &nbsp;·&nbsp; **[Read the Wiki →](https://ethan-lucent.github.io/Lucense/wiki/)** &nbsp;·&nbsp; **[Download Latest Release →](https://github.com/Ethan-Lucent/Lucense/releases/latest)** &nbsp;·&nbsp; **[All Releases & Checksums →](https://github.com/Ethan-Lucent/Lucense/releases)**
+**[Visit the Website →](https://ethan-lucent.github.io/Lucense/)** &nbsp;·&nbsp; **[Lucense Mixer (Companion Studio) →](https://ethan-lucent.github.io/Lucense-Mixer/)** &nbsp;·&nbsp; **[Read the Wiki →](https://ethan-lucent.github.io/Lucense/wiki/)** &nbsp;·&nbsp; **[Download Latest Release →](https://github.com/Ethan-Lucent/Lucense/releases/latest)** &nbsp;·&nbsp; **[All Releases & Checksums →](https://github.com/Ethan-Lucent/Lucense/releases)**
 
 > **4-Platform Support:** Full native desktop builds for **Windows 10/11 (x64)**, **macOS (Apple Silicon `arm64` & Intel `x64`)**, and **Linux (x64 `.deb`, `.rpm`, Arch `.pkg.tar.zst`, portable `.tar.gz`)**, plus **signed Android APKs** (`arm64-v8a`, `armeabi-v7a`, `x86_64`, `x86`, `universal`) with a built-in resumable, SHA-256 verified self-updater.
 
@@ -228,6 +229,19 @@ Lucense source code and release binaries are continuously scanned by public, ind
 | Android (arm64-v8a) | `lucense-arm64-v8a-release.apk` | **0/66** | [View report →](https://www.virustotal.com/gui/file/9203f276e9112999899fcd6b1524c2fe4e92f01e3ed069c162cf7a9ffb011475) |
 
 *\*`Lucense-1.67.2-Setup.exe` triggers a single generic heuristic (`Avira: TR/Crypt.OPACK.Gen`) common to unsigned self-extracting installer wrappers; the exact MSI payload inside it (`Lucense-1.67.2.msi`) scores **0/46**. See [Security & Privacy in the Wiki](https://ethan-lucent.github.io/Lucense/wiki/#security-privacy) and [SHA256SUMS verification](SECURITY.md).*
+
+---
+
+## Companion App: Lucense Mixer
+
+Need to edit voice recordings, stitch sound effects, or mix & master stems exported from Lucense's AI Stem Splitter? Check out **[Lucense Mixer](https://ethan-lucent.github.io/Lucense-Mixer/)** — a free, open-source companion studio for **Windows** and **Linux**:
+
+- **Premiere-Style Voice & FX Timeline:** Sample-accurate multi-track editing with Razor (`C`), edge trimming, fade curves, magnetic snap, ripple delete, markers, and 60-step undo/redo.
+- **Built-in SFX & Ambient Noise Bin (16 sounds):** One-click stitch transitions (*Whoosh*, *Riser*, *Tape Stop*, *Sub Boom*, *Chime*), ambient beds (*Vinyl Crackle*, *Soft Rain*, *Room Tone*, *Tape Hiss*, *Wind*), and voice SFX (*Censor Beep*, *Shutter*, *Pop*, *Heartbeat*) directly at the playhead.
+- **Voice Cleanup & Essential Sound Auto-Ducking:** Noise Gate, De-Esser, Radio/Telephone/Broadcast character FX, and automatic music ducking under speech (ported from [FilmCraft](https://github.com/storytold/filmcraft)).
+- **One-Click Auto-Balance & Auto-Master:** ITU-R BS.1770-4 LUFS metering, 4× True Peak limiter, and 24-bit WAV / FLAC / MP3 320 kbps export across 12 Lucense themes.
+
+**[Open Lucense Mixer Website →](https://ethan-lucent.github.io/Lucense-Mixer/)** &nbsp;·&nbsp; **[View Source & Releases on GitHub →](https://github.com/Ethan-Lucent/Lucense-Mixer)**
 
 ---
 
