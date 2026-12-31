@@ -421,7 +421,7 @@ private fun SpeedDialTile(
                 },
                 shape
             )
-            .dragOutFiles { listOf(track.file) }
+            .dragOutFiles(label = { track.title }) { listOf(track.file) }
             .hoverable(interaction)
             .clickable(onClick = onClick)
             .padding(8.dp),
@@ -538,7 +538,7 @@ private fun HomeShelfCard(
             .clip(shape)
             .background(if (hovered) Palette.Hover else Palette.Raised.copy(alpha = 0.72f))
             .border(1.dp, if (hovered || isCurrent) Palette.Accent.copy(alpha = 0.32f) else Palette.Line.copy(alpha = 0.65f), shape)
-            .then(if (dragFile != null) Modifier.dragOutFiles { listOf(dragFile) } else Modifier)
+            .then(if (dragFile != null) Modifier.dragOutFiles(label = { title }) { listOf(dragFile) } else Modifier)
             .hoverable(interaction)
             .clickable(onClick = onClick)
             .padding(10.dp)

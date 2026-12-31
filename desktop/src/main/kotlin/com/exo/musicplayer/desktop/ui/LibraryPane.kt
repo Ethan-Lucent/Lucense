@@ -421,7 +421,7 @@ private fun TrackRow(
                 .hoverable(interaction)
                 // Dragged out of the window, the song goes as its file - or, from
                 // a picked row, every picked song does.
-                .dragOutFiles {
+                .dragOutFiles(label = { if (isSelected && controller.selectedPaths.size > 1) null else track.title }) {
                     if (isSelected) controller.selectedPaths.map(::File) else listOf(track.file)
                 }
                 // Ctrl and Shift are read from the click itself. They used to come

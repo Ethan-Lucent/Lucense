@@ -701,7 +701,7 @@ private fun SongRow(
                 .hoverable(interaction)
                 .testTag("song:" + track.file.absolutePath)
                 // Dragged by the row itself, the song goes out of Lucense as its file.
-                .dragOutFiles { listOf(track.file) }
+                .dragOutFiles(label = { track.title }) { listOf(track.file) }
                 .clickable(onClick = onPlay)
                 .padding(horizontal = 8.dp, vertical = if (artistPage) 6.dp else 9.dp),
             verticalAlignment = Alignment.CenterVertically
