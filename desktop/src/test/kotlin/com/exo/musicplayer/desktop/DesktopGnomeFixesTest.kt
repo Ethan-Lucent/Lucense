@@ -30,6 +30,7 @@ import com.exo.musicplayer.desktop.ui.DragOut
 import com.exo.musicplayer.desktop.ui.LucenseDesktopTheme
 import com.exo.musicplayer.desktop.ui.SidePanelKind
 import com.exo.musicplayer.desktop.system.NativeFileDialogs
+import com.exo.musicplayer.desktop.ui.clampDragOverlayPosition
 import com.exo.musicplayer.desktop.ui.dragLabelFor
 import com.exo.musicplayer.desktop.ui.dragOutFiles
 import com.exo.musicplayer.desktop.ui.fitScale
@@ -37,6 +38,8 @@ import com.exo.musicplayer.desktop.ui.lyricsToggleHighlighted
 import com.exo.musicplayer.desktop.ui.parseUriListFiles
 import com.exo.musicplayer.desktop.ui.renderDragBadge
 import com.exo.musicplayer.desktop.ui.shouldBeginFileDrag
+import java.awt.Point
+import java.awt.Rectangle
 import java.awt.image.BufferedImage
 import java.io.File
 import java.nio.file.Files
@@ -339,14 +342,30 @@ class DesktopGnomeFixesTest {
         val allowed = renderDragBadge("Chocolate Matter", dropAllowed = true)
         val blocked = renderDragBadge("Chocolate Matter", dropAllowed = false)
         assertTrue(allowed.width >= 112)
-        assertTrue(allowed.width > blocked.width)
+        // Fixed dimensions prevent mid-drag popup window resizing and XWayland flicker.
+        assertEquals(allowed.width, blocked.width)
         assertEquals(34, allowed.height)
         assertEquals(34, blocked.height)
         assertEquals(BufferedImage.TYPE_INT_ARGB, allowed.type)
         assertEquals(BufferedImage.TYPE_INT_ARGB, blocked.type)
+        // Outer corner pixel must be fully transparent so rounded corners never show a box.
+        assertEquals(0, (allowed.getRGB(0, 0) ushr 24) and 0xFF)
+        assertEquals(0, (blocked.getRGB(0, 0) ushr 24) and 0xFF)
         // Centre pixel has opaque rendered fill/text rather than an empty image.
         val centerAlpha = (allowed.getRGB(allowed.width / 2, allowed.height / 2) ushr 24) and 0xFF
         assertTrue(centerAlpha > 0)
+    }
+
+    @Test
+    fun dragOverlayPositionFlipsAtMonitorEdgesAndClampsInsideBounds() {
+        val screen = Rectangle(0, 0, 1920, 1080)
+        assertEquals(Point(218, 318), clampDragOverlayPosition(200, 300, 180, 34, screen))
+        assertEquals(Point(1706, 1012), clampDragOverlayPosition(1900, 1060, 180, 34, screen))
+        assertEquals(Point(0, 0), clampDragOverlayPosition(-30, -30, 180, 34, Rectangle(0, 0, 100, 100)))
+
+        val secondMonitor = Rectangle(1920, 0, 1920, 1080)
+        assertEquals(Point(3418, 518), clampDragOverlayPosition(3400, 500, 180, 34, secondMonitor))
+        assertEquals(Point(3636, 1022), clampDragOverlayPosition(3830, 1070, 180, 34, secondMonitor))
     }
 
     @Test

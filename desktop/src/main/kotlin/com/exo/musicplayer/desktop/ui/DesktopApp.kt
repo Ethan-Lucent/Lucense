@@ -237,7 +237,7 @@ fun DesktopApp(
     Box(
         Modifier
             .fillMaxSize()
-            .dragAndDropTarget(shouldStartDragAndDrop = { true }, target = dropTarget)
+            .dragAndDropTarget(shouldStartDragAndDrop = { !DragOut.active }, target = dropTarget)
     ) {
         // Liquid glass: panes that frost what is behind them, over a field of
         // the theme's colours or the wallpaper. Otherwise the solid layers.
