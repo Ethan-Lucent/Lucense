@@ -154,7 +154,7 @@ internal fun TransportBar(
                                             Modifier
                                         }
                                     )
-                                    .dragOutFiles { listOfNotNull(track?.file) }
+                                    .dragOutFiles(label = { track?.title }) { listOfNotNull(track?.file) }
                             )
                         }
                     },
@@ -166,7 +166,7 @@ internal fun TransportBar(
                         inLibrary -> artistLinks(track) { onOpenGroup(CollectionKind.ARTISTS, it) }
                         else -> NameLinks.plain(track.displayArtist)
                     },
-                    titleModifier = Modifier.dragOutFiles { listOfNotNull(track?.file) },
+                    titleModifier = Modifier.dragOutFiles(label = { track?.title }) { listOfNotNull(track?.file) },
                     favourite = track?.let { it.file.absolutePath in controller.favourites },
                     onFavourite = { track?.let { controller.toggleFavourite(it) } }
                 )

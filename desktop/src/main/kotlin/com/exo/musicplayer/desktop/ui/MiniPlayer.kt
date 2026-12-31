@@ -184,7 +184,7 @@ fun MiniPlayerCard(
                 corner = 10.dp,
                 modifier = Modifier
                     .border(1.dp, coverRim, MINI_ART_SHAPE)
-                    .dragOutFiles { listOfNotNull(track?.file) }
+                    .dragOutFiles(label = { track?.title }) { listOfNotNull(track?.file) }
             )
             Spacer(Modifier.width(13.dp))
             Column(Modifier.weight(1f)) {
