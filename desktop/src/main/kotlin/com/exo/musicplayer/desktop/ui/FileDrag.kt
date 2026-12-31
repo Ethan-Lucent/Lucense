@@ -11,16 +11,25 @@ import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.isTertiaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
+import com.exo.musicplayer.desktop.system.Platform
 import com.exo.musicplayer.desktop.system.SandboxShare
+import java.awt.AlphaComposite
 import java.awt.BasicStroke
 import java.awt.Color
 import java.awt.Component
+import java.awt.Cursor
 import java.awt.Font
+import java.awt.Graphics
 import java.awt.Graphics2D
+import java.awt.GraphicsConfiguration
+import java.awt.GraphicsDevice
+import java.awt.GraphicsEnvironment
 import java.awt.KeyboardFocusManager
 import java.awt.MouseInfo
 import java.awt.Point
+import java.awt.Rectangle
 import java.awt.RenderingHints
+import java.awt.Toolkit
 import java.awt.Window
 import java.awt.datatransfer.DataFlavor
 import java.awt.datatransfer.Transferable
@@ -33,6 +42,7 @@ import java.awt.dnd.DragSourceAdapter
 import java.awt.dnd.DragSourceDragEvent
 import java.awt.dnd.DragSourceDropEvent
 import java.awt.dnd.DragSourceEvent
+import java.awt.dnd.DragSourceMotionListener
 import java.awt.event.InputEvent
 import java.awt.event.MouseEvent
 import java.awt.geom.AffineTransform
@@ -41,7 +51,12 @@ import java.awt.geom.Path2D
 import java.awt.geom.RoundRectangle2D
 import java.awt.image.BufferedImage
 import java.io.File
+import javax.swing.JPanel
+import javax.swing.JWindow
 import javax.swing.SwingUtilities
+import javax.swing.Timer
+
+private const val DRAG_BADGE_WINDOW_NAME = "lucense-drag-badge"
 
 /**
  * Songs dragged out of Lucense as their files: onto the desktop or into a
@@ -61,15 +76,58 @@ object DragOut {
     /** Starts the OS drag; replaced in a test, which can't let one start on a live desktop. */
     internal var start: (DragGestureEvent, Transferable) -> Unit = { gesture, files ->
         val label = (files as? FileList)?.let { dragLabelFor(it.files, it.displayLabel) } ?: "Song"
-        val copyCursor = DragSource.DefaultCopyDrop
-        val noDropCursor = DragSource.DefaultCopyNoDrop
-        var lastDropAllowed: Boolean? = true
+        val accentArgb = runCatching { Palette.Accent.toArgb() }.getOrDefault(0xFFB078FF.toInt())
+        val surfaceArgb = runCatching { Palette.Raised.toArgb() }.getOrDefault(0xFF1A1A22.toInt())
+        val textArgb = runCatching { Palette.Text.toArgb() }.getOrDefault(0xFFF5F5F5.toInt())
+        val owner = (gesture.component as? Window) ?: SwingUtilities.getWindowAncestor(gesture.component)
+        val initialScreen = MouseInfo.getPointerInfo()?.location
+            ?: Point(gesture.dragOrigin).also {
+                runCatching { SwingUtilities.convertPointToScreen(it, gesture.component) }
+            }
+
+        val nativeImageSupported = DragSource.isDragImageSupported()
+        val overlay = if (!nativeImageSupported && !GraphicsEnvironment.isHeadless()) {
+            runCatching {
+                DragBadgeOverlay(
+                    owner = owner,
+                    initialScreen = initialScreen,
+                    label = label,
+                    accentArgb = accentArgb,
+                    surfaceArgb = surfaceArgb,
+                    textArgb = textArgb
+                ).also { it.showAt(initialScreen) }
+            }.getOrNull()
+        } else {
+            null
+        }
+
+        // On Linux X11/XWayland, OpenJDK's Toolkit.getMaximumCursorColors() is 2, so
+        // DefaultCopyDrop/NoDrop render as dated 1-bit monochrome Motif cursors. When our
+        // 32-bit ARGB badge is visible beside the pointer, keep the crisp native desktop
+        // pointer cursor and let the badge communicate copy (+) vs blocked state cleanly.
+        val useNativeDefaultCursor = Platform.isLinux && overlay != null
+        val copyCursor = if (useNativeDefaultCursor) {
+            Cursor.getPredefinedCursor(Cursor.DEFAULT_CURSOR)
+        } else {
+            DragSource.DefaultCopyDrop
+        }
+        val noDropCursor = if (useNativeDefaultCursor) {
+            copyCursor
+        } else {
+            DragSource.DefaultCopyNoDrop
+        }
+        val swapCursors = copyCursor != noDropCursor
+        var lastDropAllowed: Boolean? = if (Platform.isLinux) false else true
+        overlay?.setDropAllowed(lastDropAllowed == true)
 
         fun applyDropState(dsde: DragSourceDragEvent) {
             val allowed = dsde.dropAction != DnDConstants.ACTION_NONE
             if (allowed != lastDropAllowed) {
                 lastDropAllowed = allowed
-                dsde.dragSourceContext.cursor = if (allowed) copyCursor else noDropCursor
+                if (swapCursors) {
+                    dsde.dragSourceContext.cursor = if (allowed) copyCursor else noDropCursor
+                }
+                overlay?.setDropAllowed(allowed)
             }
         }
 
@@ -81,30 +139,36 @@ object DragOut {
             override fun dragExit(dse: DragSourceEvent) {
                 if (lastDropAllowed != false) {
                     lastDropAllowed = false
-                    dse.dragSourceContext.cursor = noDropCursor
+                    if (swapCursors) {
+                        dse.dragSourceContext.cursor = noDropCursor
+                    }
+                    overlay?.setDropAllowed(false)
                 }
             }
 
             override fun dragDropEnd(event: DragSourceDropEvent) {
                 active = false
+                overlay?.close()
             }
         }
 
-        val dragImage = if (DragSource.isDragImageSupported()) {
-            val accentArgb = runCatching { Palette.Accent.toArgb() }.getOrDefault(0xFFB078FF.toInt())
-            val surfaceArgb = runCatching { Palette.Raised.toArgb() }.getOrDefault(0xFF1A1A22.toInt())
-            val textArgb = runCatching { Palette.Text.toArgb() }.getOrDefault(0xFFF5F5F5.toInt())
-            renderDragBadge(
-                label = label,
-                accentArgb = accentArgb,
-                surfaceArgb = surfaceArgb,
-                textArgb = textArgb,
-                dropAllowed = true
-            )
-        } else {
-            null
+        try {
+            val dragImage = if (nativeImageSupported) {
+                renderDragBadge(
+                    label = label,
+                    accentArgb = accentArgb,
+                    surfaceArgb = surfaceArgb,
+                    textArgb = textArgb,
+                    dropAllowed = true
+                )
+            } else {
+                null
+            }
+            gesture.startDrag(copyCursor, dragImage, Point(-14, -14), files, listener)
+        } catch (t: Throwable) {
+            overlay?.close()
+            throw t
         }
-        gesture.startDrag(copyCursor, dragImage, Point(-14, -14), files, listener)
     }
 
     /** Entry point from [dragOutFiles]; replaced in headless UI tests. */
@@ -114,9 +178,9 @@ object DragOut {
     internal fun begin(files: List<File>, label: String? = null) {
         if (active) return
         val screen = MouseInfo.getPointerInfo()?.location ?: return
-        val candidates = Window.getWindows().filter { it.isShowing }
+        val candidates = Window.getWindows().filter { it.isShowing && it.name != DRAG_BADGE_WINDOW_NAME }
         val activeWin = KeyboardFocusManager.getCurrentKeyboardFocusManager().activeWindow
-            ?.takeIf { it.isShowing }
+            ?.takeIf { it.isShowing && it.name != DRAG_BADGE_WINDOW_NAME }
         // The mini player stays on top, so it comes first when overlapping windows contain the pointer.
         val window = candidates.filter { it.bounds.contains(screen) }
             .maxByOrNull {
@@ -154,7 +218,51 @@ object DragOut {
     }
 }
 
-/** Human-readable label shown on the native drag-out badge next to the cursor. */
+/**
+ * Picks a 32-bit ARGB [GraphicsConfiguration] on [device] so floating popup badges have
+ * true per-pixel alpha corners on X11/XWayland instead of inheriting the opaque 24-bit
+ * visual from Compose's main window.
+ */
+internal fun findTranslucentConfig(device: GraphicsDevice?): GraphicsConfiguration? {
+    val dev = device ?: runCatching {
+        GraphicsEnvironment.getLocalGraphicsEnvironment().defaultScreenDevice
+    }.getOrNull() ?: return null
+    val supported = runCatching {
+        dev.isWindowTranslucencySupported(GraphicsDevice.WindowTranslucency.PERPIXEL_TRANSLUCENT)
+    }.getOrDefault(false)
+    if (!supported) return null
+    return runCatching {
+        dev.configurations.firstOrNull { it.isTranslucencyCapable }
+    }.getOrNull()
+}
+
+/** Positions the drag badge beside the cursor, flipping cleanly near monitor edges. */
+internal fun clampDragOverlayPosition(
+    pointerX: Int,
+    pointerY: Int,
+    overlayWidth: Int,
+    overlayHeight: Int,
+    screenBounds: Rectangle
+): Point {
+    val offsetX = 18
+    val offsetY = 18
+    val flipX = 14
+    val flipY = 14
+
+    var tx = pointerX + offsetX
+    var ty = pointerY + offsetY
+    if (tx + overlayWidth > screenBounds.x + screenBounds.width) {
+        tx = pointerX - overlayWidth - flipX
+    }
+    if (ty + overlayHeight > screenBounds.y + screenBounds.height) {
+        ty = pointerY - overlayHeight - flipY
+    }
+    val maxX = (screenBounds.x + screenBounds.width - overlayWidth).coerceAtLeast(screenBounds.x)
+    val maxY = (screenBounds.y + screenBounds.height - overlayHeight).coerceAtLeast(screenBounds.y)
+    return Point(tx.coerceIn(screenBounds.x, maxX), ty.coerceIn(screenBounds.y, maxY))
+}
+
+/** Human-readable label shown on the drag-out badge next to the cursor. */
 internal fun dragLabelFor(files: List<File>, preferredLabel: String? = null): String = when (files.size) {
     0 -> "Song"
     1 -> {
@@ -166,7 +274,11 @@ internal fun dragLabelFor(files: List<File>, preferredLabel: String? = null): St
     else -> "${files.size} songs"
 }
 
-/** Renders a crisp floating pill badge showing the track name / count being dragged out. */
+/**
+ * Renders a crisp floating pill badge showing the track name / count being dragged out.
+ * Both [dropAllowed] states produce the exact same pixel dimensions so switching between
+ * valid and blocked drop targets never resizes the floating window mid-drag.
+ */
 internal fun renderDragBadge(
     label: String,
     accentArgb: Int = 0xFFB078FF.toInt(),
@@ -183,8 +295,8 @@ internal fun renderDragBadge(
     val textW = fm.stringWidth(cleanLabel)
     probeG.dispose()
 
-    val copyChipReserve = if (dropAllowed) 24 else 8
-    val width = (textW + 46 + copyChipReserve).coerceIn(112, 300)
+    // Fixed right-side status chip reserve keeps allowed/blocked dimensions identical.
+    val width = (textW + 70).coerceIn(112, 300)
     val height = 34
     val image = BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB)
     val g: Graphics2D = image.createGraphics()
@@ -216,7 +328,7 @@ internal fun renderDragBadge(
     }
     g.draw(shape)
 
-    // Circular icon well + vector eighth-note (avoids font glyph fallback issues).
+    // Circular icon well + vector eighth-note (avoids font glyph fallback issues on Linux).
     g.color = if (dropAllowed) {
         Color(accent.red, accent.green, accent.blue, 52)
     } else {
@@ -237,27 +349,165 @@ internal fun renderDragBadge(
     }
     g.draw(flag)
 
-    val labelRightPad = if (dropAllowed) 30 else 12
-    g.setClip(35, 0, (width - 35 - labelRightPad).coerceAtLeast(16), height)
+    g.setClip(35, 0, (width - 35 - 30).coerceAtLeast(16), height)
     g.color = textColor
     g.font = font
     val baseline = ((height - fm.height) / 2) + fm.ascent
     g.drawString(cleanLabel, 35, baseline)
     g.clip = prevClip
 
+    val chipCx = width - 16
+    val chipCy = height / 2
     if (dropAllowed) {
-        val chipCx = width - 16
-        val chipCy = height / 2
         g.color = Color(accent.red, accent.green, accent.blue, 220)
         g.fillOval(chipCx - 8, chipCy - 8, 16, 16)
         g.stroke = BasicStroke(1.6f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND)
         g.color = Color(255, 255, 255, 245)
         g.drawLine(chipCx - 3, chipCy, chipCx + 3, chipCy)
         g.drawLine(chipCx, chipCy - 3, chipCx, chipCy + 3)
+    } else {
+        g.color = Color(255, 255, 255, 24)
+        g.fillOval(chipCx - 8, chipCy - 8, 16, 16)
+        g.stroke = BasicStroke(1.4f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND)
+        g.color = Color(210, 210, 220, 150)
+        g.drawOval(chipCx - 5, chipCy - 5, 10, 10)
+        g.drawLine(chipCx - 3, chipCy + 3, chipCx + 3, chipCy - 3)
     }
 
     g.dispose()
     return image
+}
+
+/**
+ * True 32-bit ARGB floating track badge used on X11/XWayland toolkits where
+ * [DragSource.isDragImageSupported] is false. Constructed with an explicit translucent
+ * [GraphicsConfiguration] (never owning Compose's opaque 24-bit window) so rounded
+ * corners are genuinely transparent with zero white box.
+ */
+private class DragBadgeOverlay(
+    owner: Window?,
+    initialScreen: Point,
+    label: String,
+    accentArgb: Int,
+    surfaceArgb: Int,
+    textArgb: Int
+) {
+    private val dragSource = DragSource.getDefaultDragSource()
+    private val allowedBadge = renderDragBadge(label, accentArgb, surfaceArgb, textArgb, dropAllowed = true)
+    private val blockedBadge = renderDragBadge(label, accentArgb, surfaceArgb, textArgb, dropAllowed = false)
+
+    private val translucentGc: GraphicsConfiguration = run {
+        val deviceAtPointer = deviceAt(initialScreen.x, initialScreen.y)
+            ?: owner?.graphicsConfiguration?.device
+        findTranslucentConfig(deviceAtPointer)
+            ?: findTranslucentConfig(null)
+            ?: error("No translucent GraphicsConfiguration available")
+    }
+
+    @Volatile
+    private var currentBadge: BufferedImage = blockedBadge
+
+    @Volatile
+    private var closed = false
+
+    private val panel = object : JPanel() {
+        init {
+            isOpaque = false
+        }
+
+        override fun paintComponent(g: Graphics) {
+            val g2 = g.create() as Graphics2D
+            try {
+                g2.composite = AlphaComposite.Clear
+                g2.fillRect(0, 0, width, height)
+                g2.composite = AlphaComposite.SrcOver
+                g2.drawImage(currentBadge, 0, 0, null)
+            } finally {
+                g2.dispose()
+            }
+        }
+    }
+
+    private val window = JWindow(null, translucentGc).apply {
+        name = DRAG_BADGE_WINDOW_NAME
+        type = Window.Type.POPUP
+        focusableWindowState = false
+        isAutoRequestFocus = false
+        isAlwaysOnTop = true
+        background = Color(0, 0, 0, 0)
+        rootPane.isOpaque = false
+        setSize(allowedBadge.width, allowedBadge.height)
+        contentPane = panel
+    }
+
+    private val motionListener = DragSourceMotionListener { event ->
+        moveTo(event.x, event.y)
+    }
+
+    // Safety watchdog in case a compositor never delivers dragDropEnd.
+    private val watchdogTimer = Timer(120) {
+        if (!DragOut.active) close()
+    }
+
+    fun showAt(initialScreen: Point) {
+        val showWork = Runnable {
+            if (closed) return@Runnable
+            moveTo(initialScreen.x, initialScreen.y)
+            dragSource.addDragSourceMotionListener(motionListener)
+            window.isVisible = true
+            LinuxFrame.configureDragGhost(window)
+            watchdogTimer.start()
+        }
+        if (SwingUtilities.isEventDispatchThread()) showWork.run()
+        else runCatching { SwingUtilities.invokeAndWait(showWork) }
+    }
+
+    fun setDropAllowed(allowed: Boolean) {
+        if (closed) return
+        val next = if (allowed) allowedBadge else blockedBadge
+        if (currentBadge === next) return
+        currentBadge = next
+        val update = Runnable {
+            if (closed) return@Runnable
+            panel.repaint()
+        }
+        if (SwingUtilities.isEventDispatchThread()) update.run() else SwingUtilities.invokeLater(update)
+    }
+
+    private fun moveTo(screenX: Int, screenY: Int) {
+        if (closed) return
+        val bounds = screenBoundsAt(screenX, screenY)
+        val pos = clampDragOverlayPosition(screenX, screenY, window.width, window.height, bounds)
+        if (window.x != pos.x || window.y != pos.y) {
+            window.setLocation(pos.x, pos.y)
+        }
+    }
+
+    private fun deviceAt(x: Int, y: Int): GraphicsDevice? {
+        val devices = runCatching { GraphicsEnvironment.getLocalGraphicsEnvironment().screenDevices }.getOrNull()
+            ?: return null
+        return devices.firstOrNull { it.defaultConfiguration.bounds.contains(x, y) } ?: devices.firstOrNull()
+    }
+
+    private fun screenBoundsAt(x: Int, y: Int): Rectangle {
+        deviceAt(x, y)?.defaultConfiguration?.bounds?.let { return it }
+        val size = Toolkit.getDefaultToolkit().screenSize
+        return Rectangle(0, 0, size.width, size.height)
+    }
+
+    fun close() {
+        if (closed) return
+        closed = true
+        val disposeWork = Runnable {
+            watchdogTimer.stop()
+            runCatching { dragSource.removeDragSourceMotionListener(motionListener) }
+            runCatching {
+                window.isVisible = false
+                window.dispose()
+            }
+        }
+        if (SwingUtilities.isEventDispatchThread()) disposeWork.run() else SwingUtilities.invokeLater(disposeWork)
+    }
 }
 
 internal val DRAG_OUT_THRESHOLD = 12.dp
